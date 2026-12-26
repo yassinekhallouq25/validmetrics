@@ -1,0 +1,216 @@
+"""Has a column drifted? The methods that answer it, and how they decide."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Callable, NamedTuple, Optional, Union
+
+import pandas as pd
+from scipy import stats as sps
+
+from ..errors import Unavailable
+from . import distances as D
+from . import significance as S
+from .counts import binned, counts_of
+from .kinds import CAT, NUM
+from .values import categories, finite
+
+# ---- the methods. To add one, write a distance or a test, and give it a line here ----
+
+
+class Method(NamedTuple):
+    """One way to compare two samples of a column.
+
+    ``measure`` gets the reference and the current sample. A distance returns one
+    number; a test returns (statistic, p-value) and also gets the number of
+    comparisons being made.
+    """
+
+    kinds: tuple  # the kinds of column it works for
+    threshold: float
+    is_test: bool  # decides on a p-value instead of a distance
+    title: str
+    measure: Callable
+    counts: bool = False  # measure() gets rows per bin or category instead of single values
+
+
+NUMBERS, CATEGORIES, BOTH = (NUM,), (CAT,), (NUM, CAT)
+
+METHODS = {
+    # distances: how large is the change?
+    "wasserstein": Method(
+        NUMBERS, 0.1, False, "Wasserstein distance", D.in_spreads(sps.wasserstein_distance)
+    ),
+    "energy": Method(NUMBERS, 0.1, False, "Energy distance", D.in_spreads(sps.energy_distance)),
+    "psi": Method(BOTH, 0.2, False, "PSI", D.psi, counts=True),
+    "js": Method(BOTH, 0.1, False, "Jensen-Shannon distance", D.js, counts=True),
+    "kl": Method(BOTH, 0.1, False, "KL divergence", D.kl, counts=True),
+    "hellinger": Method(BOTH, 0.1, False, "Hellinger distance", D.hellinger, counts=True),
+    "tvd": Method(BOTH, 0.1, False, "Total variation distance", D.total_variation, counts=True),
+    "cramers_v": Method(CATEGORIES, 0.1, False, "Cramér's V", D.link_with_side, counts=True),
+    # tests: could the change be chance?
+    "ks": Method(NUMBERS, 0.05, True, "Kolmogorov-Smirnov", S.from_scipy(sps.ks_2samp)),
+    "anderson": Method(NUMBERS, 0.05, True, "Anderson-Darling", S.anderson),
+    "cramer_von_mises": Method(
+        NUMBERS,
+        0.05,
+        True,
+        "Cramér-von Mises",
+        S.from_scipy(sps.cramervonmises_2samp, S.without_ties),
+    ),
+    "mann_whitney": Method(NUMBERS, 0.05, True, "Mann-Whitney", S.from_scipy(sps.mannwhitneyu)),
+    "t_test": Method(
+        NUMBERS, 0.05, True, "Welch's t", S.from_scipy(sps.ttest_ind, equal_var=False)
+    ),
+    "mmd": Method(NUMBERS, 0.05, True, "Maximum mean discrepancy", S.mmd_test),
+    "chi2": Method(CATEGORIES, 0.05, True, "Chi-squared", S.on_counts(S.chi2), counts=True),
+    "g_test": Method(CATEGORIES, 0.05, True, "G", S.on_counts(S.g_test), counts=True),
+    "fisher": Method(
+        CATEGORIES, 0.05, True, "Fisher's exact", S.on_counts(S.fisher, "fisher"), counts=True
+    ),
+    # For two categories, the z test on proportions is the same test as chi-squared.
+    "z_test": Method(CATEGORIES, 0.05, True, "Z", S.on_counts(S.chi2, "z_test"), counts=True),
+}
+
+
+@dataclass(frozen=True)
+class Drift:
+    score: float
+    drifted: bool
+    method: str
+    threshold: float
+    p_value: Optional[float]
+    strength: float  # 1.0 is exactly at the threshold, whatever the method
+
+    @property
+    def title(self) -> str:
+        return METHODS[self.method].title if self.method in METHODS else self.method
+
+    @property
+    def is_test(self) -> bool:
+        return self.method in METHODS and METHODS[self.method].is_test
+
+    @property
+    def within_chance(self) -> bool:
+        """Whether the change is large, and still no more than chance explains."""
+        return not self.is_test and not self.drifted and self.score > self.threshold
+
+    @property
+    def said(self) -> str:
+        """The measurement in words."""
+        if self.is_test:
+            return f"{self.title} test, p = {self.p_value:.2g}, limit {self.threshold:.2g}"
+        size, limit = f"{self.title} {self.score:.3g}", f"{self.threshold:.3g}"
+        if self.within_chance:
+            return f"{size}, above the limit of {limit} but within what chance explains"
+        return f"{size}, limit {limit}"
+
+
+def measure_drift(
+    ref: pd.Series,
+    cur: pd.Series,
+    kind: str,
+    method: Union[str, dict, Callable] = "auto",
+    threshold: Optional[float] = None,
+    comparisons: int = 1,
+) -> Drift:
+    """Compare two samples of one column. Raises ``Unavailable`` when they can't tell, such as a
+    handful of rows.
+
+    ``auto`` asks two questions and needs a yes to both. Is the change large
+    enough to matter (a distance)? Is it larger than chance explains (a test at
+    1%, divided by ``comparisons``)? A distance alone raises false alarms on small
+    samples, and a test alone flags trivial changes on large ones.
+
+    A method you name decides on its own, at its usual threshold.
+    """
+    if isinstance(method, dict):
+        method = method.get(kind, "auto")
+    a, b = (finite(s) if kind == NUM else s for s in (ref, cur))
+    for side, values in (("the reference", a), ("the current data", b)):
+        if not len(values):
+            raise Unavailable(f"no values in {side}")
+    if callable(method):
+        return _by_function(method, a, b, threshold)
+    if method == "auto":
+        return _by_size_and_evidence(ref, cur, kind, threshold, comparisons)
+    if method not in METHODS:
+        raise ValueError(
+            f"Unknown drift method {method!r}; choose from {sorted(METHODS)} or 'auto'"
+        )
+    how = METHODS[method]
+    if kind not in how.kinds:  # the threshold was meant for the other kind of column
+        return _by_size_and_evidence(ref, cur, kind, None, comparisons)
+    limit = how.threshold if threshold is None else threshold
+    if not how.is_test:
+        return _by_size(how.measure(*_as_wanted(how, kind, a, b)), method, limit)
+    limit = limit / max(1, comparisons)
+    if S.least_p(len(a), len(b)) >= limit:
+        raise Unavailable("too few rows to tell")
+    score, p = how.measure(*_as_wanted(how, kind, a, b), comparisons)
+    return Drift(score, p < limit, method, limit, p, math.log(max(p, 1e-300)) / math.log(limit))
+
+
+def _as_wanted(how: Method, kind: str, a, b) -> tuple:
+    """Both samples as the method gets them: single values, or rows per bin or category."""
+    if not how.counts:
+        return a, b
+    if kind == NUM:
+        return binned(a, b)
+    # A test gets every category. To pick some that differ would make chance look like drift.
+    return counts_of(a, b, None if how.is_test else 20)[1:]
+
+
+def _by_size(score: float, method: str, limit: float) -> Drift:
+    strength = score / limit if limit else math.inf
+    return Drift(score, score > limit, method, limit, None, strength)
+
+
+def _by_size_and_evidence(ref, cur, kind, threshold, comparisons) -> Drift:
+    distance, test = {NUM: ("wasserstein", "ks"), CAT: ("js", "chi2")}[kind]
+    size = measure_drift(ref, cur, kind, distance, threshold)
+    sure = measure_drift(ref, cur, kind, test, 0.01, comparisons)
+    return Drift(
+        size.score,
+        size.drifted and sure.drifted,
+        size.method,
+        size.threshold,
+        sure.p_value,
+        min(size.strength, sure.strength),
+    )
+
+
+def _by_function(fn: Callable, a, b, threshold) -> Drift:
+    if threshold is None:
+        raise ValueError("A custom drift function needs a threshold")
+    return _by_size(float(fn(a, b)), getattr(fn, "__name__", "custom"), threshold)
+
+
+class ClassChange(NamedTuple):
+    """How much more or less common one class became."""
+
+    name: str
+    before: float  # share of the rows
+    now: float
+    factor: float  # 2 is twice as common, or half as common
+
+
+def class_change(ref: pd.Series, cur: pd.Series) -> Optional[ClassChange]:
+    """The class whose share changed by the largest factor, beyond what chance explains.
+
+    A distance between two distributions hardly moves when a rare class triples. Classes that the
+    reference never had are left out, because no factor describes them.
+    """
+    old, new = categories(ref).value_counts(), categories(cur).value_counts()
+    n, m = int(old.sum()), int(new.sum())
+    best = None
+    for name, a in old.items():
+        b = int(new.get(name, 0))
+        ratio = (max(b, 0.5) / m) / (a / n)  # half a row, so that a class can disappear
+        factor = float(max(ratio, 1 / ratio))
+        if best is not None and factor <= best.factor:
+            continue
+        if sps.fisher_exact([[a, n - a], [b, m - b]])[1] < 0.01 / len(old):
+            best = ClassChange(name, a / n, b / m, factor)
+    return best

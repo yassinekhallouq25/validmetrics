@@ -1,0 +1,208 @@
+/* notebooks, narrow windows, phones, paper, and people who want no movement */
+.compact body {
+  background: transparent;
+}
+/* It brings its own background, to stay readable whatever the color of the notebook. */
+.compact #app {
+  padding: 16px 18px 18px;
+  max-width: none;
+  background: var(--paper);
+  border-radius: 5px;
+}
+.compact .top h1 {
+  font-size: 20px;
+}
+.compact .stone {
+  margin: 12px 0;
+}
+.compact .panes {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.compact .side {
+  display: none;
+}
+.compact .find {
+  max-width: 340px;
+}
+.compact .slab {
+  --least: 14.5px;
+}
+.compact .streaks {
+  height: 60px;
+}
+.compact .streak svg {
+  width: 14px;
+  height: 58px;
+  shape-rendering: auto;
+}
+
+@media (max-width: 1120px) {
+  .slab {
+    --least: 15px;
+  }
+  .streak svg {
+    width: 14px;
+    shape-rendering: auto;
+  }
+}
+/* No room for the list: the sheet takes its place, and the search stands above. */
+@media (max-width: 980px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .side {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  #app {
+    padding: 16px 14px 30px;
+  }
+  .top h1 {
+    font-size: 23px;
+  }
+  .slab {
+    --least: 0px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 16px 18px;
+  }
+  .vein {
+    min-width: 0;
+  }
+  .stone .streaks {
+    height: 46px;
+  }
+  .stone .streak svg {
+    width: 80%;
+    max-width: 14px;
+    height: 44px;
+    shape-rendering: auto;
+  }
+  .figures {
+    display: block;
+  }
+  .figure + .figure {
+    display: none;
+  }
+  .foot {
+    flex-flow: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 9px 16px 2px;
+  }
+  .caption {
+    flex: none;
+    padding: 0;
+  }
+  .filters {
+    gap: 0 16px;
+  }
+  .widget:is(.pictured, .quiet):not(.open) {
+    grid-template: "head" auto "finding" auto "glance" auto / minmax(0, 1fr);
+    padding-right: 48px;
+  }
+  .glance {
+    max-width: 276px;
+    padding: 0 0 13px 44px;
+    margin-top: -4px;
+  }
+  .quiet:not(.open) > .glance {
+    padding: 0 0 9px 44px;
+    width: auto;
+  }
+  .open > .finding {
+    padding-left: 18px;
+  }
+  .body {
+    padding: 0 18px 20px;
+  }
+  .row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .rtext {
+    grid-column: 2;
+  }
+  .code > pre {
+    grid-area: 2 / 1 / auto / span 2;
+    border-radius: 5px;
+  }
+  .code > p {
+    grid-column: 1;
+    align-self: end;
+  }
+  .code > .copy {
+    grid-area: 1 / 2;
+    align-self: end;
+    border-radius: 5px;
+  }
+  .conditions thead {
+    display: none;
+  }
+  .conditions tr {
+    display: grid;
+    grid-template-columns: 27px minmax(0, 1fr) auto;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .conditions td {
+    grid-column: 2 / -1;
+    padding: 0;
+    border: 0;
+  }
+  .conditions td:first-child {
+    grid-area: 1 / 1;
+  }
+  .conditions td:nth-child(2) {
+    grid-area: 1 / 2;
+  }
+  .conditions td.n {
+    grid-area: 1 / 3;
+    padding: 0;
+  }
+  .gauge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .explore,
+  .thr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .picks {
+    max-height: 210px;
+  }
+  .heat.tight .c {
+    min-width: 30px;
+    font-size: 11px;
+  }
+  .hbars {
+    grid-template-columns: minmax(60px, 34%) minmax(60px, 1fr) max-content;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media print {
+  main {
+    min-height: 0 !important;
+  }
+  .side,
+  .find,
+  .filters,
+  .open > .head > .pager,
+  .start,
+  .unfold,
+  .copy,
+  .theme {
+    display: none;
+  }
+  .panes {
+    display: block;
+  }
+}

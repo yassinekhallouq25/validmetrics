@@ -1,0 +1,291 @@
+"""The model itself: what it relies on, how it was trained, its speed and its settings."""
+
+from __future__ import annotations
+
+import inspect
+import time
+from typing import Any, NamedTuple
+
+import numpy as np
+import pandas as pd
+
+from ...calc.kinds import CAT, NUM
+from ...calc.relations import associations
+from ...calc.scores import f1, rmse
+from ...core import WARN, Condition, Measured, Shown, lt
+from ...display import blocks as B
+from ...errors import NotApplicable, Unavailable
+from ...wording import fmt_value, plural
+from .base import ModelCheck
+
+
+class _Feature(NamedTuple):
+    name: Any
+    lost: float  # quality, when it is shuffled
+    is_used: bool
+    twins: list  # features that nearly repeat it, and were shuffled with it
+
+
+class FeatureImportance(ModelCheck):
+    name = "Feature importance"
+    aka = "unused features, permutation importance"
+    question = "Which features does the model actually rely on?"
+    requires = ("model", "label", "predictions")
+    labels = {"unused_features": ("Features with no measurable effect", "int")}
+
+    def __init__(self, sample: int = 2000, repeats: int = 5):
+        super().__init__()
+        self.sample, self.repeats = sample, repeats
+
+    def measure(self, ctx):
+        ds, classify = ctx.current, ctx.task == "classification"
+        df = ctx.sample(ctx.labelled(), self.sample)
+        y, X = ctx.target.comparable(df[ds.label]), df[ds.inputs].reset_index(drop=True)
+
+        def score(table):
+            # Only ``predict`` is needed, so any wrapper object works, not just scikit-learn models.
+            p = ctx.predictions.answers(table)
+            return f1(y, p) if classify else -rmse(y, p)
+
+        base, rng = score(X), np.random.default_rng(ctx.seed)
+        features, wanted = [], set(ds.features)
+        kinds = {c: ctx.kinds.get(c) or ds.kind(c) for c in ds.inputs}
+        for group in self._repeats(X, kinds):
+            if not wanted & set(group):
+                continue
+            runs = []
+            for _ in range(self.repeats):
+                mixed, order = X.copy(), rng.permutation(len(X))
+                for c in group:
+                    mixed[c] = X[c].take(order).reset_index(drop=True)
+                runs.append(base - score(mixed))
+            spread = np.std(runs, ddof=1) / np.sqrt(len(runs)) if len(runs) > 1 else 0.0
+            lost = float(np.mean(runs))
+            # Shuffling an irrelevant feature still moves the score a little, so compare with that.
+            features += [
+                _Feature(c, lost, lost > 2 * float(spread), [str(k) for k in group if k != c])
+                for c in group
+                if c in wanted
+            ]
+        if not features:
+            raise Unavailable("Needs a feature")
+        features.sort(key=lambda f: -f.lost)
+        unused = sum(not f.is_used for f in features)
+        metrics = {"unused_features": unused, "top_importance": features[0].lost}
+        return Measured(metrics, features=features, classify=classify)
+
+    @staticmethod
+    def _repeats(X: pd.DataFrame, kinds: dict, limit: float = 0.9) -> list:
+        """Groups of features that nearly repeat each other.
+
+        Shuffled one at a time, each of two copies looks useless, because the model
+        still reads the other one. They are shuffled together instead.
+        """
+        cols = [c for c in X.columns if kinds[c] in (NUM, CAT)]
+        groups = {c: {c} for c in X.columns}
+        if 1 < len(cols) <= 80:
+            links = np.abs(np.nan_to_num(associations(X[cols], kinds)))
+            for i, j in zip(*np.where(np.triu(links, 1) > limit)):
+                both = groups[cols[i]] | groups[cols[j]]
+                for c in both:
+                    groups[c] = both
+        distinct = {id(g): g for g in groups.values()}
+        return [[c for c in X.columns if c in g] for g in distinct.values()]
+
+    def show(self, found):
+        features, unused, notes = found.features, found.metrics["unused_features"], {}
+        for i, f in enumerate(features, 1):
+            others = ", ".join(f.twins[:3])
+            if f.is_used:
+                text = f"Number {i} of {len(features)} in importance to the model"
+                text += f", together with {others}" if others else ""
+            else:
+                text = "No measurable effect on the model"
+                text += f", even together with {others}" if others else ""
+            notes[str(f.name)] = [(text, False)]
+        summary = f"The model leans most on {features[0].name}."
+        if unused:
+            summary += f" {plural(unused, 'feature')} had no measurable effect."
+        note = f"{'F1 lost' if found.classify else 'RMSE added'} when the feature is shuffled."
+        if any(f.twins for f in features):
+            note += (
+                " Features that nearly repeat each other are shuffled together and share one value."
+            )
+        items = [B.item(str(f.name), max(0.0, f.lost)) for f in features[:20]]
+        chart = B.bars("Feature importance", items, "num", features=True, note=note)
+        return Shown(summary, [chart], notes)
+
+
+class TrainingCurve(ModelCheck):
+    name = "Boosting rounds"
+    aka = "boosting overfit, learning curve"
+    question = "Did the boosted model keep training after it stopped improving?"
+    advice = (
+        "Use early stopping on validation data, or lower the number of rounds to about the best "
+        "value shown."
+    )
+    requires = ("model", "label", "reference_label")
+    labels = {
+        "decline": ("Quality lost by training past the best round", "pct"),
+        "best_rounds": ("Best number of rounds", "int"),
+        "rounds": ("Rounds trained", "int"),
+    }
+
+    def __init__(self, steps: int = 20):
+        super().__init__()
+        self.steps = steps
+
+    def default_conditions(self, found):
+        return [Condition("decline", lt(0.05), WARN)]
+
+    def measure(self, ctx):
+        classify, curves = ctx.task == "classification", {}
+        for side in ("current", "reference"):
+            curves[side], total = self._curve(ctx, side, classify)
+        now = curves["current"]
+        rounds, best = (max if classify else min)(now, key=lambda p: p[1])
+        end = now[-1][1]
+        lost = float(max(0.0, best - end if classify else end - best) / best) if best else 0.0
+        metrics = {"decline": lost, "best_rounds": rounds, "rounds": total}
+        return Measured(metrics, curves=curves, classify=classify)
+
+    def _curve(self, ctx, which: str, classify: bool) -> tuple:
+        """(points of (rounds, score), rounds trained) for one side."""
+        ds = ctx.side(which)
+        df = ctx.sample(ctx.labelled(which), 10000)
+        y = ctx.target.comparable(df[ds.label])
+        total, predict_at = self._stages(ctx.model, df[ds.inputs])
+        points = []
+        for k in np.unique(np.linspace(1, total, min(self.steps, total)).astype(int)):
+            p = ctx.target.comparable(predict_at(int(k)))
+            points.append([int(k), f1(y, p) if classify else rmse(y, p)])
+        return points, total
+
+    @staticmethod
+    def _stages(model, X) -> tuple:
+        """(rounds, predict_at): predictions using only the first k rounds."""
+        if hasattr(model, "steps"):  # a pipeline: prepare the data, then look at the last step
+            X = model[:-1].transform(X) if len(model.steps) > 1 else X
+            model = model[-1]
+        library = type(model).__module__.split(".")[0]
+        if hasattr(model, "staged_predict"):
+            stages = list(model.staged_predict(X))
+            return len(stages), lambda k: stages[k - 1]
+        if library == "xgboost":
+            rounds = model.get_booster().num_boosted_rounds()
+            return rounds, lambda k: model.predict(X, iteration_range=(0, k))
+        if library == "lightgbm":
+            rounds = model.booster_.current_iteration()
+            return rounds, lambda k: model.predict(X, num_iteration=k)
+        if library == "catboost":
+            return model.tree_count_, lambda k: model.predict(X, ntree_end=k)
+        raise NotApplicable("Only applies to boosted models")
+
+    def show(self, found):
+        lost = found.metrics["decline"]
+        summary = "Quality peaks at {best_rounds} of {rounds} rounds".format(**found.metrics)
+        summary += f" and then drops by {fmt_value(lost, 'pct')}." if lost > 0.001 else "."
+        series = [{"role": side, "points": points} for side, points in found.curves.items()]
+        title = f"Training curve: {'F1 (macro)' if found.classify else 'RMSE'} by rounds"
+        return Shown(summary, [B.line(title, series, "Rounds")])
+
+
+class PredictionSpeed(ModelCheck):
+    name = "Prediction speed"
+    aka = "model inference time, latency"
+    question = "How long does the model take to answer?"
+    advice = (
+        "If single answers are slow but batches are fast, the time goes into overhead: group "
+        "requests or export the model."
+    )
+    requires = ("model",)
+    labels = {
+        "batch_ms_per_row": ("Milliseconds per row in a batch", "num"),
+        "single_ms": ("Milliseconds for one row", "num"),
+        "single_ms_p95": ("Milliseconds for one row, slowest 5%", "num"),
+    }
+
+    def __init__(self, rows: int = 1000, single_calls: int = 30):
+        super().__init__()
+        self.rows, self.single_calls = rows, single_calls
+
+    def measure(self, ctx):
+        X = ctx.sample(ctx.current.df[ctx.current.inputs], self.rows)
+        ctx.model.predict(X.iloc[:1])  # the first call often includes loading
+
+        def clock(part):
+            start = time.perf_counter()
+            ctx.model.predict(part)
+            return (time.perf_counter() - start) * 1000
+
+        batch = float(np.median([clock(X) for _ in range(3)])) / len(X)
+        calls = range(min(self.single_calls, len(X)))
+        single = np.array([clock(X.iloc[i : i + 1]) for i in calls])
+        return Measured(
+            {
+                "batch_ms_per_row": batch,
+                "single_ms": float(np.median(single)),
+                "single_ms_p95": float(np.quantile(single, 0.95)),
+            },
+            batch=len(X),
+        )
+
+    def show(self, found):
+        one, many = (fmt_value(found.metrics[k]) for k in ("single_ms", "batch_ms_per_row"))
+        return Shown(
+            f"One answer takes {one} ms, or {many} ms per row in batches of {found.batch:,}."
+        )
+
+
+class _Setting(NamedTuple):
+    step: str
+    name: str
+    value: str
+    changed: bool  # from the default
+
+
+class ModelInfo(ModelCheck):
+    name = "Model settings"
+    aka = "model info, hyperparameters"
+    question = "Which model is this, exactly?"
+    requires = ("model",)
+
+    def measure(self, ctx):
+        steps = getattr(ctx.model, "steps", None)
+        parts = steps if isinstance(steps, list) else [("model", ctx.model)]
+        settings = [
+            _Setting(str(name), key, repr(value)[:120], self._changed(part, key, value))
+            for name, part in parts
+            for key, value in self._settings(part)
+        ]
+        settings.sort(key=lambda s: not s.changed)
+        last = type(parts[-1][1])
+        what = f"{last.__module__.split('.')[0]} {last.__name__}"
+        return Measured(
+            {"settings": len(settings)}, model=what, steps=len(parts), settings=settings
+        )
+
+    @staticmethod
+    def _settings(part) -> list:
+        try:
+            return sorted(part.get_params(deep=False).items())
+        except (AttributeError, TypeError):
+            return []
+
+    @staticmethod
+    def _changed(part, key, value) -> bool:
+        try:
+            default = inspect.signature(type(part).__init__).parameters[key].default
+        except (KeyError, ValueError, TypeError):
+            return False
+        return default is not inspect.Parameter.empty and repr(default) != repr(value)
+
+    def show(self, found):
+        summary = f"The model is a {found.model}"
+        summary += f", at the end of {found.steps} steps." if found.steps > 1 else "."
+        if not found.settings:
+            return Shown(summary)
+        cols = [("Step", "str"), ("Setting", "str"), ("Value", "str")]
+        cols.append(("Changed from default", "str"))
+        rows = [[*s[:3], "yes" if s.changed else ""] for s in found.settings]
+        return Shown(summary, [B.table("Settings", cols, rows, limit=100)])

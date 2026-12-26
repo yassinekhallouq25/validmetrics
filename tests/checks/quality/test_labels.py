@@ -1,0 +1,41 @@
+"""Conflicts, balance and gaps in the label."""
+
+import numpy as np
+import pandas as pd
+
+import validmetrics as vm
+from samples import ds, frame
+
+
+def test_conflicting_labels():
+    df = pd.DataFrame({"a": [1, 1, 2, 3], "y": ["p", "q", "p", "p"]})
+    res = vm.ConflictingLabels().run(vm.Dataset(df, "y"))
+    assert res.metrics["conflict_share"] == 0.5 and res.metrics["conflict_groups"] == 1
+    df = frame(500)
+    again = df.head(30).assign(y=df["y"].head(30).map({"yes": "no", "no": "yes"}))
+    res = vm.ConflictingLabels().run(ds(pd.concat([df, again], ignore_index=True)))
+    assert res.status == "fail" and res.rows.sum() == 60
+
+
+def test_a_single_class_is_nothing_to_learn():
+    res = vm.ClassBalance().run(ds(frame().assign(y="yes")))
+    assert res.status == "warn" and res.summary == "Every label is yes."
+    assert vm.ClassBalance().run(ds(frame())).status == "pass"
+
+
+def test_none_of_many_equal_classes_is_rare():
+    y = pd.Series([f"c{i}" for i in range(40)] * 25)
+    even = pd.DataFrame({"a": np.arange(1000.0), "y": y})
+    assert vm.ClassBalance().run(ds(even)).status == "pass"
+    odd = vm.ClassBalance().run(ds(even[(y != "c7") | (even.a < 300)]))
+    assert odd.status == "warn" and "c7" in odd.summary
+
+
+def test_unlabelled_segments():
+    df = frame(3000)
+    rng = np.random.default_rng(0)
+    even = df.assign(y=df["y"].where(rng.random(len(df)) > 0.1))
+    assert vm.UnlabelledSegments().run(ds(even)).status == "pass"
+    gone = df.assign(y=df["y"].where(rng.random(len(df)) > np.where(df["g"] == "z", 0.6, 0.05)))
+    res = vm.UnlabelledSegments().run(ds(gone))
+    assert res.status == "warn" and "g is z" in res.summary

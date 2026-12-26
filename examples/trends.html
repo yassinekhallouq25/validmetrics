@@ -1,0 +1,5140 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Monitoring over time</title>
+    <style>
+/* Touchstone: an assayer drags metal across dark stone and reads the streak.
+   The slab at the top holds one streak per check. Everything else stays quiet. */
+:root {
+  --paper: #e8ecf0;
+  --sheet: #ffffff;
+  --well: #f1f4f7;
+  --ink: #0f1921;
+  --ink2: #465561;
+  --line: #d4dbe1;
+  --edge: #b9c4cd;
+  --slab: #18222a;
+  --slab-ink: #f1f5f8;
+  --slab-ink2: #a9b8c4;
+  --cur: #2c45d0;
+  --heat: #6480dd;
+  --heat-neg: #c98b62;
+  --cur-soft: #2c45d01c;
+  --ref: #94a3b0;
+  --mid: #e8ecef;
+  --pass: #0d7f58;
+  --warn: #b26b00;
+  --fail: #cc1f3a;
+  --info: #566773;
+  --on: #ffffff;
+  --z-pass: #8fd0b6;
+  --z-warn: #ecc06a;
+  --z-fail: #ee95a1;
+  --s-pass: #3fd39d;
+  --s-warn: #ffc233;
+  --s-fail: #ff5b70;
+  --s-info: #7e909d;
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: #0f151a;
+  --sheet: #182128;
+  --well: #212c34;
+  --ink: #f1f5f8;
+  --ink2: #abbac5;
+  --line: #2f3d47;
+  --edge: #465762;
+  --slab: #070b0e;
+  --slab-ink: #f1f5f8;
+  --slab-ink2: #9fafbb;
+  --cur: #8c9dff;
+  --heat: #5a6ba8;
+  --heat-neg: #8a664e;
+  --cur-soft: #8c9dff2e;
+  --ref: #6d7f8c;
+  --mid: #2a363f;
+  --pass: #45cc98;
+  --warn: #f8b93a;
+  --fail: #ff6f81;
+  --info: #9aabb6;
+  --on: #182128;
+  --z-pass: #2f7d61;
+  --z-warn: #8d6a22;
+  --z-fail: #94394a;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.5 "Avenir Next",
+    Avenir,
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    "Noto Sans",
+    Ubuntu,
+    Roboto,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+:focus-visible {
+  outline: 2px solid var(--cur);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+#app {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 22px 24px 40px;
+}
+
+/* header */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  justify-content: space-between;
+}
+.top h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+.lead {
+  margin-top: 6px;
+  font-size: 17px;
+  line-height: 1.45;
+  max-width: 78ch;
+}
+.lead strong {
+  font-weight: 600;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.facts div {
+  display: flex;
+  gap: 6px;
+}
+.facts dt {
+  color: var(--ink2);
+}
+.facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.theme {
+  flex: none;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 5px 11px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.theme:hover {
+  color: var(--ink);
+  border-color: var(--ink2);
+}
+
+/* slab */
+.stone {
+  margin: 18px 0 20px;
+  background: var(--slab);
+  border-radius: 5px;
+}
+.slab {
+  --least: 18.5px;
+  --gap: 24px;
+  padding: 16px 18px 8px;
+  display: flex;
+  flex-wrap: wrap; /* so that no family is out of sight */
+  gap: 14px var(--gap);
+  overflow-x: auto;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff3d transparent;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 28px;
+  padding: 0 18px;
+  border-top: 1px solid #ffffff24;
+}
+.caption {
+  display: flex;
+  flex: 1 1 340px; /* below that, the filters get a line of their own */
+  min-width: 0;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--slab-ink2);
+  font-size: 14px;
+}
+.caption strong {
+  color: var(--slab-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vein {
+  display: flex;
+  flex-direction: column;
+  flex: var(--n) 1 0;
+  min-width: max(calc(var(--n) * var(--least)), min(var(--places) * 150px, 100%), var(--title));
+}
+.vein h2 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--slab-ink);
+  white-space: nowrap;
+}
+.vein h2 button {
+  border-bottom: 2px solid transparent;
+}
+.vein h2 button:hover {
+  border-color: #ffffff5c;
+}
+.vein h2 button[aria-pressed="true"] {
+  border-color: var(--slab-ink);
+}
+.vein h2 button:disabled,
+.filters button:disabled,
+.tabs button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.vein h2 button:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.vein h2 span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px 16px;
+  margin: 7px 0 6px;
+}
+.figure {
+  color: var(--slab-ink2);
+  font-size: 13px;
+  line-height: 1.4;
+  align-self: start;
+}
+.figure b {
+  display: block;
+  font-size: 25px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.014em;
+  color: var(--slab-ink);
+}
+.figure small {
+  display: block;
+  font-size: 13px;
+}
+.figure:hover {
+  color: var(--slab-ink);
+}
+.figure:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.streaks {
+  display: flex;
+  height: 78px;
+  align-items: flex-end;
+  border-bottom: 1px solid #ffffff3d;
+}
+.streak {
+  flex: 1 1 0;
+  min-width: var(--least);
+  max-width: var(--wide);
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+  transition: opacity 0.2s;
+}
+.streak svg {
+  width: 18px;
+  height: 76px;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  transform-origin: bottom;
+  transition: transform 0.35s var(--ease);
+}
+.picked .streak {
+  opacity: 0.5;
+}
+.streak:hover,
+.picked .streak[aria-current="true"] {
+  opacity: 1;
+}
+.streak:hover svg {
+  transform: scaleY(1.05);
+}
+.streak[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 3px;
+  background: var(--slab-ink);
+}
+.streak:focus-visible {
+  outline-color: var(--slab-ink);
+  outline-offset: -2px;
+}
+.streak.dim {
+  opacity: 0.16;
+}
+
+/* the list and the sheet */
+.panes {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.side {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100vh - 28px);
+  display: flex;
+  flex-direction: column;
+}
+main > .find {
+  margin-bottom: 10px;
+}
+.find {
+  width: 100%;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 7px 11px;
+  margin-bottom: 6px;
+}
+.find::placeholder {
+  color: var(--ink2);
+}
+
+/* The filters explain the colors of the streaks, so they stand right below them. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  font-size: 14px;
+}
+.filters button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0 7px;
+  color: var(--slab-ink2);
+  border-bottom: 3px solid transparent;
+}
+.filters button:hover {
+  color: var(--slab-ink);
+}
+.filters button[aria-pressed="true"] {
+  color: var(--slab-ink);
+  border-color: var(--slab-ink);
+}
+.filters b {
+  font-weight: 600;
+  color: var(--slab-ink);
+}
+.stone .mark {
+  width: 14px;
+  height: 14px;
+  --on: var(--slab);
+}
+.stone .mark.fail {
+  color: var(--s-fail);
+}
+.stone .mark.warn {
+  color: var(--s-warn);
+}
+.stone .mark.pass {
+  color: var(--s-pass);
+}
+.stone .mark.info {
+  color: var(--slab-ink2);
+}
+.filters button:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.list {
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px 6px;
+  position: relative;
+}
+.list h2 {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin: 13px 4px 3px;
+}
+.foldline {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.foldline .chevron {
+  width: 16px;
+  height: 16px;
+}
+.foldline:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 4px;
+  position: relative;
+  z-index: 1;
+}
+.item:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.item[aria-current="true"] {
+  font-weight: 600;
+}
+.item[aria-current="true"]:hover {
+  background: none;
+}
+.thumb {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  border-radius: 4px;
+  background: var(--sheet);
+  box-shadow:
+    inset 3px 0 0 var(--cur),
+    0 0 0 1px var(--line);
+  transition:
+    transform 0.32s var(--ease),
+    height 0.32s var(--ease);
+}
+.gap {
+  height: 8px;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tally {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--on);
+  background: var(--fail);
+}
+.tally.none {
+  color: var(--ink2);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.tabs button {
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 14.5px;
+  color: var(--ink2);
+}
+.tabs small,
+.tabs b {
+  font-size: 13px;
+  font-weight: 400;
+}
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--cur-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.block .tabs {
+  margin: 8px 0 0 -4px;
+}
+.tabs + div > .block {
+  margin-top: 14px;
+}
+.empty {
+  color: var(--ink2);
+  padding: 14px 6px;
+}
+.mark {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.mark .hollow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.mark .sign {
+  fill: none;
+  stroke: var(--on);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark .hollow + .sign {
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+.chevron.left {
+  transform: rotate(180deg);
+}
+.chevron.down {
+  transform: rotate(90deg);
+}
+.chevron.up {
+  transform: rotate(-90deg);
+}
+
+.mark.fail,
+.mark.error {
+  color: var(--fail);
+}
+.mark.warn {
+  color: var(--warn);
+}
+.mark.pass {
+  color: var(--pass);
+}
+.mark.info,
+.mark.skip {
+  color: var(--info);
+}
+
+/* the sheet and its widgets */
+.sheet {
+  container: sheet / inline-size;
+}
+.section + .section {
+  margin-top: 30px;
+}
+.section > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  min-height: 34px;
+  margin-bottom: 8px;
+}
+.section h2 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-right: auto;
+}
+.section h2 small {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.section .legend {
+  margin: 0;
+}
+.start,
+.unfold,
+.step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px 0 13px;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.start {
+  font-weight: 600;
+}
+.unfold {
+  font-size: 14px;
+  height: 30px;
+}
+.start:hover,
+.unfold:hover,
+.step:hover:enabled {
+  border-color: var(--ink);
+}
+.stack {
+  display: flow-root;
+}
+/* Folded, widgets lie edge to edge. The open one stands apart. */
+.widget {
+  position: relative;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  margin: calc(var(--open, 0) * 13px - 1px) 0 calc(var(--open, 0) * 12px);
+}
+.widget:first-child {
+  border-top-left-radius: 5px;
+  border-top-right-radius: 5px;
+}
+.widget:last-child {
+  border-bottom-left-radius: 5px;
+  border-bottom-right-radius: 5px;
+}
+.widget.open {
+  --open: 1;
+  border-color: var(--edge);
+  border-radius: 5px;
+}
+.widget.moving {
+  overflow: hidden;
+  overflow: clip;
+}
+.widget:not(.open) {
+  cursor: pointer;
+}
+.widget:not(.open):hover {
+  background: color-mix(in srgb, var(--cur) 4%, var(--sheet));
+}
+.widget h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 48px 0 16px;
+}
+.head > .chevron {
+  position: absolute;
+  right: 17px;
+  top: 16px;
+  color: var(--ink2);
+  transition: transform 0.3s var(--ease);
+}
+.widget:hover > .head > .chevron {
+  color: var(--ink);
+}
+.open > .head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 54px;
+  padding-block: 8px;
+  background: var(--sheet);
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* What scrolls below the head fades out under it. */
+.open > .head::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+  background: linear-gradient(var(--sheet), transparent);
+}
+.open > .head > .chevron {
+  top: 19px;
+  transform: rotate(-90deg);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.toggle .tally {
+  margin: 0 -1.5px;
+}
+.toggle small {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.finding {
+  padding: 0 20px 12px 44px;
+  color: var(--ink2);
+  max-width: 84ch;
+  overflow-wrap: anywhere;
+}
+.pictured:not(.open) {
+  display: grid;
+  grid-template: "head glance" auto "finding glance" 1fr / minmax(0, 1fr) 232px;
+  column-gap: 26px;
+  padding-right: 50px;
+}
+.pictured:not(.open) > :is(.head, .finding) {
+  padding-right: 0;
+}
+.open > .finding {
+  color: var(--ink);
+  padding-bottom: 0;
+}
+/* The deciding value on its track, what it measures, and the condition. Or a small chart. */
+.glance {
+  grid-area: glance;
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(50px, max-content) 1fr;
+  align-content: center;
+  align-items: baseline;
+  gap: 1px 9px;
+  font-size: 14px;
+}
+.open > .glance {
+  display: none;
+}
+.glance > svg,
+.glance > small {
+  display: block;
+  grid-column: 1 / -1;
+}
+.glance > svg {
+  max-width: 100%;
+  height: auto;
+}
+.glance > .gtrack {
+  margin: 0;
+  align-self: center;
+}
+.glance > small {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.glance > .measured {
+  color: var(--ink2);
+}
+.glance > strong + .measured {
+  grid-column: 2;
+}
+.glance > svg + strong {
+  margin-top: 3px;
+}
+.body {
+  display: none;
+  padding: 0 24px 24px 44px;
+}
+.open > .body {
+  display: block;
+}
+/* All plots, each as a small copy that leads to it */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 30cqi, 260px), 1fr));
+  gap: 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 16px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.card:hover {
+  border-color: var(--ink2);
+}
+.copy-of {
+  height: 104px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.copy-of > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.copy-of > .hbars {
+  grid-template-columns: minmax(0, max-content) minmax(40%, 1fr);
+  gap: 5px 9px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.copy-of .lab {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy-of .val {
+  display: none;
+}
+.card strong {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.card span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 5px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.card .mark {
+  width: 13px;
+  height: 13px;
+}
+.stack > .cards {
+  padding: 12px 0;
+}
+.chart {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-linecap: butt;
+}
+.chart [d*="v0"] {
+  stroke-linecap: round;
+}
+/* The plot that you went to lights up for a moment. */
+.found {
+  animation: found 1.8s ease-out;
+}
+@keyframes found {
+  from {
+    background: var(--cur-soft);
+    box-shadow: 0 0 0 10px var(--cur-soft);
+  }
+}
+/* A widget that needs nothing takes one line, and so do all of those together. */
+.lot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  margin-top: -1px;
+  padding: 11px 48px 11px 16px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+}
+.lot:first-child {
+  border-radius: 5px 5px 0 0;
+}
+.lot:last-child {
+  border-radius: 0 0 5px 5px;
+}
+.lot:only-child {
+  border-radius: 5px;
+}
+.lot:hover {
+  background: color-mix(in srgb, var(--cur) 4%, var(--sheet));
+}
+.lot strong {
+  flex: none;
+  font-weight: 600;
+}
+.lot .clip {
+  color: var(--ink2);
+}
+.lot .chevron {
+  position: absolute;
+  right: 17px;
+  color: var(--ink2);
+}
+.quiet:not(.open) {
+  display: grid;
+  grid-template: "head finding glance" auto / minmax(150px, 250px) minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: start;
+  padding-right: 50px;
+}
+.quiet:not(.open) > .finding {
+  grid-area: finding;
+}
+.quiet:not(.open) > .glance {
+  width: 232px;
+  padding: 7px 0;
+}
+.quiet:not(.open) .head {
+  padding: 7px 0 7px 16px;
+}
+.quiet:not(.open) .head > .chevron {
+  top: 11px;
+}
+.quiet:not(.open) h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
+.quiet:not(.open) .finding {
+  padding: 7px 0;
+}
+.quiet > .glance > .limit {
+  grid-column: 2;
+  color: var(--ink2);
+}
+/* In a narrow sheet the finding stands below the name, as in the other widgets. */
+@container sheet (max-width: 780px) {
+  .quiet:not(.open) {
+    grid-template: "head glance" auto "finding glance" 1fr / minmax(0, 1fr) auto;
+  }
+  .quiet:not(.open) > .finding {
+    padding: 0 0 8px 44px;
+    margin-top: -5px;
+  }
+}
+.pager {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.open > .head > .pager {
+  display: flex;
+}
+.step {
+  padding: 0 7px;
+  height: 30px;
+}
+.step:disabled {
+  color: var(--edge);
+  cursor: default;
+}
+
+/* the table of all conditions */
+.conditions {
+  margin-top: 14px;
+}
+.conditions .mark {
+  margin-top: 2px;
+}
+.conditions code {
+  display: block;
+  color: var(--ink2);
+}
+.conditions .n {
+  font-weight: 600;
+  padding-right: 24px;
+}
+.broken {
+  color: var(--ink);
+  font-weight: 600;
+}
+.note code {
+  display: block;
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+/* A report of one check */
+.alone .head {
+  position: static;
+  min-height: 62px;
+  cursor: auto;
+}
+.alone .head > .chevron,
+.alone .head::after {
+  display: none;
+}
+.alone h3 {
+  font-size: 24px;
+}
+.alone .toggle {
+  color: inherit;
+  cursor: auto;
+}
+.link {
+  color: var(--cur);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.link:hover {
+  text-decoration-color: currentColor;
+}
+.link.aside {
+  font-weight: 400;
+  font-size: 13px;
+  margin-left: 12px;
+}
+.link.more {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.link.back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 4px -4px;
+  font-size: 14px;
+}
+.link.back .chevron {
+  width: 13px;
+  height: 13px;
+}
+.rows {
+  margin: 8px -10px 0;
+}
+.rows .row {
+  border-radius: 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: 24px minmax(120px, 190px) minmax(0, 1fr);
+  gap: 2px 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 6px;
+  align-items: start;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.row:hover {
+  background: var(--well);
+}
+.row .mark {
+  margin-top: 3px;
+}
+.row .tally {
+  margin-top: 1px;
+  justify-self: start;
+}
+.rname {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rtext {
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.row:hover .rtext {
+  color: var(--ink);
+}
+.gauges {
+  margin-top: 18px;
+  display: grid;
+  gap: 14px;
+}
+.gauge {
+  display: grid;
+  grid-template-columns: minmax(180px, 300px) minmax(180px, 1fr);
+  gap: 4px 24px;
+  align-items: start;
+}
+.gauge .note {
+  margin-top: 5px;
+}
+.gauge.plain .note {
+  margin-top: 0;
+}
+.ghead {
+  display: grid;
+  grid-template-columns: 17px 1fr auto;
+  gap: 9px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.ghead .mark {
+  margin-top: 1px;
+}
+.gtrack {
+  position: relative;
+  height: 12px;
+  margin-top: 4px;
+}
+.gtrack i {
+  position: absolute;
+  top: 2px;
+  height: 8px;
+  box-shadow: inset -2px 0 0 var(--sheet);
+}
+.gtrack i:last-of-type {
+  box-shadow: none;
+}
+.gtrack i.pass {
+  background: var(--z-pass);
+}
+.gtrack i.warn {
+  background: var(--z-warn);
+}
+.gtrack i.fail {
+  background: var(--z-fail);
+}
+.gtrack b {
+  position: absolute;
+  top: -4px;
+  width: 4px;
+  height: 20px;
+  margin-left: -2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--sheet);
+}
+.gtrack u {
+  position: absolute;
+  top: -1px;
+  height: 14px;
+  width: 2px;
+  background: var(--ink2);
+}
+.question {
+  color: var(--ink2);
+  margin-top: 1px;
+  max-width: 68ch;
+}
+.advice {
+  margin-top: 26px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.advice > p {
+  max-width: 72ch;
+}
+.advice h4 {
+  font-size: 15px;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+/* Code to copy. What it does stands above it, and the button at its right end. */
+.code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 0;
+  margin-top: 14px;
+  max-width: 860px;
+}
+.code > p {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.code > pre {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px 0 0 5px;
+  font-family: var(--mono);
+  line-height: 1.55;
+}
+.code > .copy {
+  min-width: 74px; /* room for "Copied" */
+  margin-left: -1px;
+  border-color: var(--line);
+  border-radius: 0 5px 5px 0;
+}
+.copy {
+  padding: 5px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--sheet);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: center;
+}
+.copy:hover {
+  color: var(--cur);
+}
+.byhand {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 64px;
+  padding: 7px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.term {
+  text-decoration: underline dotted;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+/* rows of the data */
+.examples {
+  white-space: nowrap;
+}
+.examples th[scope="col"] {
+  color: var(--ink2);
+}
+.examples :is(th, td) {
+  vertical-align: baseline;
+  padding: 7px;
+}
+.examples :is(th, td):first-child {
+  padding-left: 0;
+}
+.examples td {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.examples mark {
+  margin: 0 -6px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--cur-soft);
+  color: inherit;
+  font-weight: 600;
+}
+.examples i {
+  opacity: 0.75;
+}
+.take {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.block > h4 > small {
+  margin-left: 7px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px 4px 0;
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}
+kbd {
+  display: inline-block;
+  min-width: 19px;
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: var(--sheet);
+  font: inherit;
+  text-align: center;
+}
+
+/* the charts and tables that a check can show, see display/blocks.py */
+.duo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+  gap: 0 28px;
+}
+.block {
+  margin-top: 28px;
+  min-width: 0;
+}
+.block > h4 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.note {
+  color: var(--ink2);
+  font-size: 13.5px;
+  margin-top: 6px;
+  max-width: 74ch;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--ink2);
+  margin-top: 5px;
+}
+.legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.legend i.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  vertical-align: 0;
+}
+.legend i.line {
+  width: 16px;
+  height: 3px;
+  vertical-align: 3px;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+.stats .v {
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.014em;
+}
+.stats .v small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.stats .l {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.stats .r {
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.hbars {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) minmax(90px, 1fr) max-content;
+  gap: 7px 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 14px;
+  position: relative;
+}
+.hbars .lab {
+  max-width: 300px;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.track {
+  position: relative;
+  min-height: 14px;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+}
+.track b {
+  display: block;
+  height: 10px;
+  background: var(--cur);
+  min-width: 1px;
+  width: 0;
+  transition: width 0.5s var(--ease);
+}
+.track b.ref {
+  background: var(--ref);
+  height: 7px;
+}
+.track b.muted {
+  background: var(--ref);
+}
+.track b.flag {
+  background: var(--fail);
+}
+.track u {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 0;
+  border-left: 2px dashed var(--ink2);
+  text-decoration: none;
+}
+.track s {
+  position: absolute;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--ink);
+}
+.track s::before,
+.track s::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  height: 8px;
+  width: 2px;
+  background: var(--ink);
+  left: 0;
+}
+.track s::after {
+  left: auto;
+  right: 0;
+}
+.hbars .val {
+  text-align: right;
+}
+.hbars .val small {
+  color: var(--ink2);
+  font-size: 12.5px;
+  margin-left: 6px;
+}
+
+svg text {
+  fill: var(--ink2);
+  font-size: 12px;
+}
+svg text.strong {
+  fill: var(--ink);
+}
+.plot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  margin-top: 10px;
+  touch-action: pan-y;
+}
+.grid {
+  stroke: var(--line);
+  shape-rendering: crispEdges;
+}
+.axis {
+  stroke: var(--edge);
+  shape-rendering: crispEdges;
+}
+
+.explore {
+  display: grid;
+  grid-template-columns: minmax(210px, 34%) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 12px;
+}
+.picks {
+  max-height: 330px;
+  overflow-y: auto;
+  margin-left: -8px;
+  padding: 2px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 14px;
+}
+.pick:hover {
+  background: var(--well);
+}
+.pick[aria-pressed="true"] {
+  background: var(--cur-soft);
+}
+.pick span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick em {
+  font-style: normal;
+  color: var(--ink2);
+}
+.pick.flag em {
+  color: var(--fail);
+  font-weight: 600;
+}
+.pick .meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--line);
+  position: relative;
+}
+.pick .meter b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ref);
+}
+.pick.flag .meter b {
+  background: var(--fail);
+}
+.pick .meter u {
+  position: absolute;
+  left: 40%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--ink2);
+}
+.shown {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scroll {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+thead th {
+  border-bottom-color: var(--edge);
+}
+th,
+td {
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th.n,
+td.n {
+  text-align: right;
+  white-space: nowrap;
+}
+td {
+  overflow-wrap: anywhere;
+  min-width: 60px;
+}
+td:first-child {
+  min-width: 120px; /* names of columns, which would break in the middle on a phone */
+}
+
+.heat {
+  display: grid;
+  gap: 2px;
+  margin-top: 12px;
+  font-size: 13px;
+  width: max-content;
+  max-width: none;
+}
+.heat .c {
+  min-width: 46px;
+  height: 34px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+}
+.heat.big .c {
+  min-width: 104px;
+  height: 58px;
+  flex-direction: column;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.heat .c small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.heat .rh {
+  padding-right: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 170px;
+  text-align: right;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+.heat .ch {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: center;
+  padding-top: 4px;
+}
+.heat .ch.tilt {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  justify-content: flex-end;
+  align-items: center;
+  justify-self: center;
+  padding: 4px 0 0;
+  white-space: nowrap;
+}
+/* The names of the picked cell, bold without taking more room */
+.heat .on {
+  -webkit-text-stroke: 0.5px currentColor;
+}
+/* the names of the two axes */
+.heat :is(.rt, .ct) {
+  color: var(--ink2);
+  text-align: center;
+}
+.heat .rt {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  padding-left: 7px;
+}
+.heat .ct {
+  padding-top: 3px;
+}
+.heat.tight .c {
+  min-width: 36px;
+  padding: 0;
+  font-size: 12px;
+}
+.heat.fine .c {
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.heat button.c:hover {
+  outline: 1px solid var(--ink2);
+  outline-offset: 0;
+}
+.heat button.c[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  border-radius: 1px;
+  z-index: 1;
+}
+.heat button.c:focus-visible {
+  outline-color: var(--cur);
+}
+.ramp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.ramp i {
+  width: 120px;
+  height: 9px;
+  border-radius: 2px;
+}
+/* A grid, and the two features of the cell that you picked. */
+.pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 30px;
+}
+.pairs > div:first-child {
+  max-width: 100%;
+}
+.pairs > div > .scroll {
+  margin-top: 0;
+  padding: 3px; /* room for the outline of a cell */
+}
+.pairs > div:first-child > .note {
+  width: 0; /* as wide as the grid above it, whatever its own length */
+  min-width: 100%;
+}
+.pair {
+  flex: 1 1 300px;
+  min-width: 0;
+  max-width: 560px;
+  padding-top: 12px;
+}
+.pair h5 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.pair .note {
+  margin-top: 2px;
+}
+.median {
+  stroke: var(--sheet);
+  stroke-width: 2;
+}
+/* charts next to each other */
+.beside {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 0 28px;
+}
+.beside.matrix {
+  display: flex;
+  flex-wrap: wrap;
+}
+:is(.beside, .pair) > .block {
+  margin-top: 14px;
+}
+/* Below a title of their own, these are smaller. */
+:is(h4 ~ .beside, .pair) .block > h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.beside .hbars {
+  grid-template-columns: minmax(30px, max-content) minmax(60px, 1fr) max-content;
+  margin-top: 8px;
+}
+.beside .hbars .lab {
+  max-width: 120px;
+}
+:is(.beside, .pair) .heat {
+  margin-top: 8px;
+}
+:is(.beside, .pair) .heat.big .c {
+  min-width: 82px;
+  height: 52px;
+}
+
+.thr {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(230px, 1fr);
+  gap: 20px 34px;
+  margin-top: 12px;
+}
+.thr input {
+  width: 100%;
+  accent-color: var(--cur);
+  margin: 8px 0 14px;
+}
+.thr output {
+  font-weight: 600;
+}
+.quad {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 3px;
+  font-size: 13px;
+  text-align: center;
+  align-items: center;
+  align-content: start;
+}
+.quad div {
+  padding: 9px 6px;
+  border-radius: 4px;
+}
+.quad .ok {
+  background: var(--cur-soft);
+}
+.quad .no {
+  background: var(--well);
+}
+.quad .ok,
+.quad .no {
+  font-size: 18px;
+  font-weight: 600;
+}
+.quad .rh {
+  text-align: right;
+}
+.quad .rh,
+.quad .ch {
+  color: var(--ink2);
+}
+
+.runs {
+  display: flex;
+  gap: 3px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.runs > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--well);
+  border-radius: 4px;
+}
+
+.scroll.tall {
+  max-height: 420px;
+  overflow-y: auto;
+}
+details {
+  margin-top: 26px;
+  font-size: 14px;
+}
+summary {
+  cursor: pointer;
+  color: var(--ink2);
+  width: max-content;
+}
+summary:hover {
+  color: var(--ink);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--well);
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+#tip {
+  position: fixed;
+  z-index: 9;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  background: var(--slab);
+  color: var(--slab-ink);
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  max-width: 280px;
+  white-space: pre-line;
+}
+#tip[hidden] {
+  display: none;
+}
+
+/* notebooks, narrow windows, phones, paper, and people who want no movement */
+.compact body {
+  background: transparent;
+}
+/* It brings its own background, to stay readable whatever the color of the notebook. */
+.compact #app {
+  padding: 16px 18px 18px;
+  max-width: none;
+  background: var(--paper);
+  border-radius: 5px;
+}
+.compact .top h1 {
+  font-size: 20px;
+}
+.compact .stone {
+  margin: 12px 0;
+}
+.compact .panes {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.compact .side {
+  display: none;
+}
+.compact .find {
+  max-width: 340px;
+}
+.compact .slab {
+  --least: 14.5px;
+}
+.compact .streaks {
+  height: 60px;
+}
+.compact .streak svg {
+  width: 14px;
+  height: 58px;
+  shape-rendering: auto;
+}
+
+@media (max-width: 1120px) {
+  .slab {
+    --least: 15px;
+  }
+  .streak svg {
+    width: 14px;
+    shape-rendering: auto;
+  }
+}
+/* No room for the list: the sheet takes its place, and the search stands above. */
+@media (max-width: 980px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .side {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  #app {
+    padding: 16px 14px 30px;
+  }
+  .top h1 {
+    font-size: 23px;
+  }
+  .slab {
+    --least: 0px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 16px 18px;
+  }
+  .vein {
+    min-width: 0;
+  }
+  .stone .streaks {
+    height: 46px;
+  }
+  .stone .streak svg {
+    width: 80%;
+    max-width: 14px;
+    height: 44px;
+    shape-rendering: auto;
+  }
+  .figures {
+    display: block;
+  }
+  .figure + .figure {
+    display: none;
+  }
+  .foot {
+    flex-flow: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 9px 16px 2px;
+  }
+  .caption {
+    flex: none;
+    padding: 0;
+  }
+  .filters {
+    gap: 0 16px;
+  }
+  .widget:is(.pictured, .quiet):not(.open) {
+    grid-template: "head" auto "finding" auto "glance" auto / minmax(0, 1fr);
+    padding-right: 48px;
+  }
+  .glance {
+    max-width: 276px;
+    padding: 0 0 13px 44px;
+    margin-top: -4px;
+  }
+  .quiet:not(.open) > .glance {
+    padding: 0 0 9px 44px;
+    width: auto;
+  }
+  .open > .finding {
+    padding-left: 18px;
+  }
+  .body {
+    padding: 0 18px 20px;
+  }
+  .row {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .rtext {
+    grid-column: 2;
+  }
+  .code > pre {
+    grid-area: 2 / 1 / auto / span 2;
+    border-radius: 5px;
+  }
+  .code > p {
+    grid-column: 1;
+    align-self: end;
+  }
+  .code > .copy {
+    grid-area: 1 / 2;
+    align-self: end;
+    border-radius: 5px;
+  }
+  .conditions thead {
+    display: none;
+  }
+  .conditions tr {
+    display: grid;
+    grid-template-columns: 27px minmax(0, 1fr) auto;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .conditions td {
+    grid-column: 2 / -1;
+    padding: 0;
+    border: 0;
+  }
+  .conditions td:first-child {
+    grid-area: 1 / 1;
+  }
+  .conditions td:nth-child(2) {
+    grid-area: 1 / 2;
+  }
+  .conditions td.n {
+    grid-area: 1 / 3;
+    padding: 0;
+  }
+  .gauge {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .explore,
+  .thr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .picks {
+    max-height: 210px;
+  }
+  .heat.tight .c {
+    min-width: 30px;
+    font-size: 11px;
+  }
+  .hbars {
+    grid-template-columns: minmax(60px, 34%) minmax(60px, 1fr) max-content;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+@media print {
+  main {
+    min-height: 0 !important;
+  }
+  .side,
+  .find,
+  .filters,
+  .open > .head > .pager,
+  .start,
+  .unfold,
+  .copy,
+  .theme {
+    display: none;
+  }
+  .panes {
+    display: block;
+  }
+}
+
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript><table><tr><th>Check</th><th>Result</th><th>Finding</th><th>Conditions</th></tr><tr><td>Disguised missing values</td><td>passed</td><td>No disguised gaps.</td><td>Columns affected: Warns if it is not 0</td></tr><tr><td>Duplicate rows</td><td>passed</td><td>Every row is unique.</td><td>Share of duplicate rows: Warns above 1%, Fails above 10%</td></tr><tr><td>Mixed types</td><td>passed</td><td>Every column has one type.</td><td>Columns with mixed types: Warns if it is not 0</td></tr><tr><td>Schema</td><td>passed</td><td>All 7 columns match Train.</td><td>Missing columns: Fails if it is not 0; Columns with a changed type: Warns if it is not 0; Unexpected columns: Warns if it is not 0</td></tr><tr><td>Feature drift</td><td>failed</td><td>4 of 7 features drifted. The strongest is support_calls.</td><td>Drifted features: Warns if it is not 0; Share of drifted features: Fails at or above 30%</td></tr><tr><td>Combined drift</td><td>failed</td><td>A model can clearly tell the two datasets apart (AUC 0.751, where 0.5 is a coin flip).</td><td>Separation score (AUC): Warns at or above 0.600, Fails at or above 0.750</td></tr><tr><td>New missing values</td><td>passed</td><td>No column has more missing values than before.</td><td>Biggest rise in missing values: Warns above 1%, Fails above 10%</td></tr><tr><td>Change in correlations</td><td>passed</td><td>Features still move together as before.</td><td>Changed correlations: Warns if it is not 0</td></tr><tr><td>New categories</td><td>passed</td><td>No unseen categories.</td><td>Highest share beyond what rare values explain: Warns if it is not 0%, Fails above 5%</td></tr><tr><td>Out-of-range values</td><td>passed</td><td>3 values lie just outside the known range, which is normal for data of this size.</td><td>Values far outside the known range: Warns if it is not 0; Highest share of values outside, beyond chance: Warns above 1%, Fails above 10%</td></tr><tr><td>Label drift</td><td>need a look</td><td>The label shifted (Jensen-Shannon distance 0.133, limit 0.1).</td><td>Drift strength: Warns at or above 1, Fails at or above 2; Largest change of one class, as a factor: Warns at or above 2</td></tr><tr><td>New labels</td><td>passed</td><td>No new classes.</td><td>Share of rows with a new class: Warns if it is not 0%, Fails above 0.5%</td></tr><tr><td>Change in predictive power</td><td>passed</td><td>No feature changed beyond the noise of the measurement.</td><td>Largest change in single-feature power: Warns at or above 20%</td></tr><tr><td>Prediction drift</td><td>failed</td><td>The predicted probability of yes shifted (Wasserstein distance 0.457, limit 0.1).</td><td>Drift strength: Warns at or above 1, Fails at or above 2; Largest change of one class, as a factor: Warns at or above 2</td></tr><tr><td>Missing predictions</td><td>passed</td><td>Every row has a prediction.</td><td>Share of rows without a prediction: Warns if it is not 0%, Fails above 5%; Share of rows with a prediction but no probability: Warns if it is not 0%</td></tr><tr><td>Prediction quality</td><td>failed</td><td>F1 is 0.606, against 0.748 on Train.</td><td>F1 (macro): Warns below 0.704 (worse than chance explains with this many rows), Fails below 0.636 (15% worse than Train)</td></tr><tr><td>Weak segments</td><td>passed</td><td>No segment is reliably worse than the average. Searched in the 6 features that errors depend on most.</td><td>Weakest segment relative to the average: Warns below 80%</td></tr></table></noscript>
+    <div id="tip" role="status" aria-live="off" hidden></div>
+    <script type="application/json" id="data">{"title":"Monitoring over time","facts":[["Runs","8"],["First","04 May 2026"],["Latest","22 Jun 2026"]],"checks":[{"id":"HiddenMissing","name":"Disguised missing values","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"No disguised gaps.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"affected_columns","label":"Columns affected","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":6,"metrics":[["Highest share of disguised gaps in a column","0%"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of disguised gaps in a column","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"DuplicateRows","name":"Duplicate rows","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every row is unique.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"duplicate_share","label":"Share of duplicate rows","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of rows repeat an earlier one",null,"Warns above 1%"]],"weight":5,"metrics":[["Share of duplicate rows","0%"],["Duplicate rows","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Share of duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"MixedTypes","name":"Mixed types","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every column has one type.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"mixed_columns","label":"Columns with mixed types","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Columns with mixed types","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Columns with mixed types","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"SchemaMatch","name":"Schema","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"All 7 columns match Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_columns","label":"Missing columns","value":0,"fmt":"int","status":"pass","limits":["Fails if it is not 0"],"limit":"Fails if it is not 0"},{"metric":"changed_types","label":"Columns with a changed type","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"new_columns","label":"Unexpected columns","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":10,"metrics":[["Missing columns","0"],["Unexpected columns","0"],["Columns with a changed type","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Missing columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"fail"},{"from":0,"to":1.0,"status":"fail"}]},{"type":"line","title":"Unexpected columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Columns with a changed type","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"FeatureDrift","name":"Feature drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"4 of 7 features drifted. The strongest is support_calls.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"drifted_features","label":"Drifted features","value":4,"fmt":"int","status":"warn","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"drifted_share","label":"Share of drifted features","value":0.571429,"fmt":"pct","status":"fail","limits":["Fails at or above 30%"],"limit":"Fails at or above 30%","low":0.0,"high":0.652858,"ref":null,"zones":[{"from":0.0,"to":0.3,"status":"pass"},{"from":0.3,"to":0.652858,"status":"fail"}]}],"figures":[["57.1%","of features drifted",null,"Fails at or above 30%"]],"weight":6,"metrics":[["Share of drifted features","57.1%"],["Drifted features","4"],["Tested features","7"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","fail","fail","fail","fail","fail","fail"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Share of drifted features","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.285714],[2,0.428571],[3,0.428571],[4,0.428571],[5,0.571429],[6,0.571429],[7,0.571429]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.3,"to":1.14286,"status":"fail"}]},{"type":"line","title":"Drifted features","series":[{"name":"Current","role":"current","points":[[0,0],[1,2],[2,3],[3,3],[4,3],[5,4],[6,4],[7,4]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-4,"to":0,"status":"warn"},{"from":0,"to":8,"status":"warn"}]},{"type":"line","title":"Tested features","series":[{"name":"Current","role":"current","points":[[0,7],[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"MultivariateDrift","name":"Combined drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"A model can clearly tell the two datasets apart (AUC 0.751, where 0.5 is a coin flip).","tag":"since 22 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"domain_auc","label":"Separation score (AUC)","value":0.750937,"fmt":"score","status":"fail","limits":["Warns at or above 0.600","Fails at or above 0.750"],"limit":"Fails at or above 0.750","low":0.554719,"high":0.796218,"ref":null,"zones":[{"from":0.554719,"to":0.6,"status":"pass"},{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":0.796218,"status":"fail"}]}],"figures":[["0.751","AUC for telling the datasets apart",null,"Fails at or above 0.750"]],"weight":3,"metrics":[["Separation score (AUC)","0.751"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","warn","warn","warn","warn","fail"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Separation score (AUC)","series":[{"name":"Current","role":"current","points":[[0,0.5],[1,0.543285],[2,0.538543],[3,0.624223],[4,0.635067],[5,0.684785],[6,0.714574],[7,0.750937]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":1.00187,"status":"fail"}]}]},{"id":"NewMissingValues","name":"New missing values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No column has more missing values than before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_rise","label":"Biggest rise in missing values","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","more missing values in the worst column",null,"Warns above 1%"]],"weight":7,"metrics":[["Biggest rise in missing values","0%"],["Columns with more missing values","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Biggest rise in missing values","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Columns with more missing values","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"CorrelationChange","name":"Change in correlations","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"Features still move together as before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"changed_links","label":"Changed correlations","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Largest change in a correlation","0.122"],["Changed correlations","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Changed correlations","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Largest change in a correlation","series":[{"name":"Current","role":"current","points":[[0,0.0549045],[1,0.0702847],[2,0.106633],[3,0.0881694],[4,0.122448],[5,0.122448],[6,0.122448],[7,0.122448]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"NewCategories","name":"New categories","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No unseen categories.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"unexpected_share","label":"Highest share beyond what rare values explain","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]}],"figures":[["0%","of values are new in the worst column",null,null]],"weight":5,"metrics":[["Highest share of rows with a new category","0%"],["Highest share beyond what rare values explain","0%"],["Columns affected","0"],["Categories that disappeared","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Highest share beyond what rare values explain","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Highest share of rows with a new category","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Categories that disappeared","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"OutOfRange","name":"Out-of-range values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"3 values lie just outside the known range, which is normal for data of this size.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"far_values","label":"Values far outside the known range","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"max_outside_share","label":"Highest share of values outside, beyond chance","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of values are out of range, beyond chance",null,"Warns above 1%"]],"weight":5,"metrics":[["Values far outside the known range","0"],["Highest share of values outside, beyond chance","0%"],["All values outside the known range","3"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Values far outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of values outside, beyond chance","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"All values outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,2],[3,1],[4,2],[5,3],[6,6],[7,3]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"LabelDrift","name":"Label drift","aka":"","group":"Drift","status":"warn","question":"","advice":"","summary":"The label shifted (Jensen-Shannon distance 0.133, limit 0.1).","tag":"since 22 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":1.32983,"fmt":"num","status":"warn","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Warns at or above 1","low":0.0,"high":2.3,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":2.3,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.54536,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.40897,"high":2.13639,"ref":null,"zones":[{"from":1.40897,"to":2,"status":"pass"},{"from":2,"to":2.13639,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.133"],["Drift strength","1.33"],["Largest change of one class, as a factor","1.55"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","warn"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.0345136],[1,0.144481],[2,0.144481],[3,0.532519],[4,0.760768],[5,0.632295],[6,0.97537],[7,1.32983]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":3.96549,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.21101],[4,1.30479],[5,1.25178],[6,1.3945],[7,1.54536]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.00345136],[1,0.0144481],[2,0.0144481],[3,0.0532519],[4,0.0760768],[5,0.0632295],[6,0.097537],[7,0.132983]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"NewLabels","name":"New labels","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No new classes.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"new_label_share","label":"Share of rows with a new class","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 0.5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.0065,"ref":null,"zones":[{"from":0.0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.0065,"status":"fail"}]}],"figures":[],"weight":8,"metrics":[["Share of rows with a new class","0%"],["New classes","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Share of rows with a new class","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-0.005,"to":0,"status":"warn"},{"from":0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.01,"status":"fail"}]},{"type":"line","title":"New classes","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"PowerChange","name":"Change in predictive power","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No feature changed beyond the noise of the measurement.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_change","label":"Largest change in single-feature power","value":0.0,"fmt":"pct","status":"pass","limits":["Warns at or above 20%"],"limit":"Warns at or above 20%","low":0.0,"high":0.26,"ref":null,"zones":[{"from":0.0,"to":0.2,"status":"pass"},{"from":0.2,"to":0.26,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Largest change in single-feature power","0%"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Largest change in single-feature power","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.2,"to":0.4,"status":"warn"}]}]},{"id":"PredictionDrift","name":"Prediction drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"The predicted probability of yes shifted (Wasserstein distance 0.457, limit 0.1).","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":4.57214,"fmt":"num","status":"fail","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Fails at or above 2","low":0.0,"high":5.64378,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":5.64378,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.41026,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.23334,"high":2.17692,"ref":null,"zones":[{"from":1.23334,"to":2,"status":"pass"},{"from":2,"to":2.17692,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.457"],["Drift strength","4.57"],["Largest change of one class, as a factor","1.41"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","fail","fail","fail","fail","fail"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.768639],[1,1.22851],[2,1.5181],[3,2.41744],[4,3.35372],[5,3.6081],[6,4.28684],[7,4.57214]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":8.37564,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.0],[4,1.0],[5,1.0],[6,1.26781],[7,1.41026]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.0804394],[1,0.122851],[2,0.15181],[3,0.241744],[4,0.335372],[5,0.36081],[6,0.428684],[7,0.457214]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"MissingPredictions","name":"Missing predictions","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"Every row has a prediction.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_share","label":"Share of rows without a prediction","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]},{"metric":"no_proba_share","label":"Share of rows with a prediction but no probability","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%"],"limit":"Warns if it is not 0%"}],"figures":[],"weight":8,"metrics":[["Share of rows without a prediction","0%"],["Rows without a prediction","0"],["Share of rows with a prediction but no probability","0%"],["Rows with a prediction but no probability","0"],["Rows without a label","0"],["Share of rows without a label","0%"],["Rows with a label and a prediction","900"],["Rows with a label and a probability","900"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Share of rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Share of rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Rows without a label","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Share of rows without a label","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a prediction","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a probability","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"ClassificationQuality","name":"Prediction quality","aka":"","group":"Model","status":"fail","question":"","advice":"","summary":"F1 is 0.606, against 0.748 on Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"f1","label":"F1 (macro)","value":0.605907,"fmt":"score","status":"fail","limits":["Warns below 0.704 (worse than chance explains with this many rows)","Fails below 0.636 (15% worse than Train)"],"limit":"Fails below 0.636 (15% worse than Train)","low":0.563193,"high":0.791002,"ref":0.748288,"zones":[{"from":0.563193,"to":0.636045,"status":"fail"},{"from":0.636045,"to":0.703951,"status":"warn"},{"from":0.703951,"to":0.791002,"status":"pass"}]}],"figures":[["0.606","F1 (macro)","0.748","Fails below 0.636 (15% worse than Train)"],["0.740","ROC AUC","0.913",null]],"weight":9,"metrics":[["Accuracy","65.7%"],["Balanced accuracy","61.5%"],["F1 (macro)","0.606"],["Precision (macro)","66.4%"],["Recall (macro)","61.5%"],["Matthews correlation","0.275"],["ROC AUC","0.740"],["Average precision","0.632"],["Log loss","0.605"],["True positive rate","35.4%"],["False negative rate","64.6%"],["False positive rate","12.3%"],["True negative rate","87.7%"],["Accuracy, Train","83.0%"],["Balanced accuracy, Train","71.9%"],["F1 (macro), Train","0.748"],["Precision (macro), Train","83.0%"],["Recall (macro), Train","71.9%"],["Matthews correlation, Train","0.538"],["ROC AUC, Train","0.913"],["Average precision, Train","0.800"],["Log loss, Train","0.385"],["True positive rate, Train","47.5%"],["False negative rate, Train","52.5%"],["False positive rate, Train","3.6%"],["True negative rate, Train","96.4%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["warn","fail","warn","fail","fail","fail","fail","fail"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"F1 (macro)","series":[{"name":"Current","role":"current","points":[[0,0.662817],[1,0.621679],[2,0.639327],[3,0.628146],[4,0.603715],[5,0.573286],[6,0.61869],[7,0.605907]]},{"name":"Train","role":"reference","points":[[0,0.748288],[1,0.748288],[2,0.748288],[3,0.748288],[4,0.748288],[5,0.748288],[6,0.748288],[7,0.748288]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.398284,"to":0.636045,"status":"fail"},{"from":0.636045,"to":0.703951,"status":"warn"}]},{"type":"line","title":"Accuracy","series":[{"name":"Current","role":"current","points":[[0,0.785556],[1,0.745556],[2,0.753333],[3,0.724444],[4,0.685556],[5,0.668889],[6,0.686667],[7,0.656667]]},{"name":"Train","role":"reference","points":[[0,0.8305],[1,0.8305],[2,0.8305],[3,0.8305],[4,0.8305],[5,0.8305],[6,0.8305],[7,0.8305]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Balanced accuracy","series":[{"name":"Current","role":"current","points":[[0,0.644345],[1,0.613138],[2,0.627802],[3,0.623499],[4,0.604741],[5,0.576712],[6,0.621109],[7,0.615361]]},{"name":"Train","role":"reference","points":[[0,0.719402],[1,0.719402],[2,0.719402],[3,0.719402],[4,0.719402],[5,0.719402],[6,0.719402],[7,0.719402]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Precision (macro)","series":[{"name":"Current","role":"current","points":[[0,0.754611],[1,0.692599],[2,0.705447],[3,0.702032],[4,0.655945],[5,0.614087],[6,0.679838],[7,0.663882]]},{"name":"Train","role":"reference","points":[[0,0.830348],[1,0.830348],[2,0.830348],[3,0.830348],[4,0.830348],[5,0.830348],[6,0.830348],[7,0.830348]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Recall (macro)","series":[{"name":"Current","role":"current","points":[[0,0.644345],[1,0.613138],[2,0.627802],[3,0.623499],[4,0.604741],[5,0.576712],[6,0.621109],[7,0.615361]]},{"name":"Train","role":"reference","points":[[0,0.719402],[1,0.719402],[2,0.719402],[3,0.719402],[4,0.719402],[5,0.719402],[6,0.719402],[7,0.719402]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Matthews correlation","series":[{"name":"Current","role":"current","points":[[0,0.383416],[1,0.29523],[2,0.324077],[3,0.315916],[4,0.255609],[5,0.187103],[6,0.295161],[7,0.274995]]},{"name":"Train","role":"reference","points":[[0,0.538438],[1,0.538438],[2,0.538438],[3,0.538438],[4,0.538438],[5,0.538438],[6,0.538438],[7,0.538438]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"ROC AUC","series":[{"name":"Current","role":"current","points":[[0,0.750251],[1,0.751065],[2,0.792024],[3,0.763299],[4,0.745073],[5,0.708532],[6,0.740704],[7,0.739804]]},{"name":"Train","role":"reference","points":[[0,0.912708],[1,0.912708],[2,0.912708],[3,0.912708],[4,0.912708],[5,0.912708],[6,0.912708],[7,0.912708]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Average precision","series":[{"name":"Current","role":"current","points":[[0,0.582965],[1,0.560932],[2,0.588637],[3,0.606397],[4,0.579109],[5,0.515354],[6,0.6372],[7,0.632317]]},{"name":"Train","role":"reference","points":[[0,0.800297],[1,0.800297],[2,0.800297],[3,0.800297],[4,0.800297],[5,0.800297],[6,0.800297],[7,0.800297]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Log loss","series":[{"name":"Current","role":"current","points":[[0,0.493811],[1,0.514294],[2,0.489842],[3,0.536699],[4,0.567881],[5,0.581556],[6,0.57961],[7,0.605355]]},{"name":"Train","role":"reference","points":[[0,0.384523],[1,0.384523],[2,0.384523],[3,0.384523],[4,0.384523],[5,0.384523],[6,0.384523],[7,0.384523]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"True positive rate","series":[{"name":"Current","role":"current","points":[[0,0.338843],[1,0.301158],[2,0.332046],[3,0.326599],[4,0.325],[5,0.286645],[6,0.347953],[7,0.353562]]},{"name":"Train","role":"reference","points":[[0,0.475229],[1,0.475229],[2,0.475229],[3,0.475229],[4,0.475229],[5,0.475229],[6,0.475229],[7,0.475229]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"False negative rate","series":[{"name":"Current","role":"current","points":[[0,0.661157],[1,0.698842],[2,0.667954],[3,0.673401],[4,0.675],[5,0.713355],[6,0.652047],[7,0.646438]]},{"name":"Train","role":"reference","points":[[0,0.524771],[1,0.524771],[2,0.524771],[3,0.524771],[4,0.524771],[5,0.524771],[6,0.524771],[7,0.524771]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"False positive rate","series":[{"name":"Current","role":"current","points":[[0,0.050152],[1,0.074883],[2,0.0764431],[3,0.079602],[4,0.115517],[5,0.133221],[6,0.105735],[7,0.122841]]},{"name":"Train","role":"reference","points":[[0,0.0364261],[1,0.0364261],[2,0.0364261],[3,0.0364261],[4,0.0364261],[5,0.0364261],[6,0.0364261],[7,0.0364261]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"True negative rate","series":[{"name":"Current","role":"current","points":[[0,0.949848],[1,0.925117],[2,0.923557],[3,0.920398],[4,0.884483],[5,0.866779],[6,0.894265],[7,0.877159]]},{"name":"Train","role":"reference","points":[[0,0.963574],[1,0.963574],[2,0.963574],[3,0.963574],[4,0.963574],[5,0.963574],[6,0.963574],[7,0.963574]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]},{"id":"WeakSegments","name":"Weak segments","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"No segment is reliably worse than the average. Searched in the 6 features that errors depend on most.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"worst_ratio","label":"Weakest segment relative to the average","value":1.0,"fmt":"pct","status":"pass","limits":["Warns below 80%"],"limit":"Warns below 80%","low":0.74,"high":1.0,"ref":null,"zones":[{"from":0.74,"to":0.8,"status":"warn"},{"from":0.8,"to":1.0,"status":"pass"}]}],"figures":[],"weight":6,"metrics":[["Weakest segment relative to the average","100%"],["Weak segments","0"],["Overall","0.658"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","warn","pass","warn","warn","pass"],"labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"]},{"type":"line","title":"Weakest segment relative to the average","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,0.626204],[2,0.658348],[3,0.600369],[4,1.0],[5,0.689831],[6,0.721732],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null,"bands":[{"from":0.200738,"to":0.8,"status":"warn"}]},{"type":"line","title":"Weak segments","series":[{"name":"Current","role":"current","points":[[0,0],[1,1],[2,1],[3,1],[4,0],[5,1],[6,1],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null},{"type":"line","title":"Overall","series":[{"name":"Current","role":"current","points":[[0,0.775556],[1,0.768889],[2,0.737778],[3,0.746667],[4,0.691111],[5,0.686667],[6,0.708889],[7,0.657778]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["04 May","11 May","18 May","25 May","01 Jun","08 Jun","15 Jun","22 Jun"],"y_range":null}]}],"mode":"history","alone":false,"features":{},"story":["Since 15 Jun, ",["Combined drift","MultivariateDrift"]," now fails"," and ",["Label drift","LabelDrift"]," now needs a look","."," ",["Weak segments","WeakSegments"]," is fine again","."],"doubts":[],"names":["Current","Train"],"compact":false,"terms":{"Wasserstein distance":"How far the values moved on average, measured in standard deviations.","Jensen-Shannon distance":"How different two distributions are, from 0 (the same) to 1 (nothing in common).","Drift strength":"The measured change divided by its limit. From 1 on, it counts as drifted.","F1 (macro)":"Precision and recall in one number, averaged over the classes. 1 is perfect, and a rare class counts as much as a common one.","F1":"Precision and recall in one number. It is only high when both are, and 1 is perfect.","precision":"Of the rows predicted as a class, the share that really are that class.","recall":"Of the rows that really are a class, the share that the model found.","balanced accuracy":"The average recall of the classes, so that a rare class counts as much as a common one.","Matthews correlation":"How well predictions and truth agree, from -1 to 1. Guessing gives 0.","average precision":"How high precision stays while recall grows. 1 is perfect, and guessing gives the share of positives.","true positive rate":"The share of real positives that the model finds.","false positive rate":"The share of real negatives that the model wrongly calls positive.","true negative rate":"The share of real negatives that the model leaves alone.","false negative rate":"The share of real positives that the model misses.","ROC AUC":"The chance that a random positive gets a higher score than a random negative. 0.5 is a coin flip, and 1 is perfect.","AUC":"How well scores tell two groups apart. 0.5 is a coin flip, and 1 is perfect.","log loss":"Punishes probabilities that are sure and wrong. 0 is perfect.","KS":"Kolmogorov-Smirnov: the largest gap between the share of positives and the share of negatives above one score.","correlation":"How strongly two columns go together, from 0 (not at all) to 1 (one tells the other). Below 0, one goes up while the other goes down. Categories count too."}}</script>
+    <script>
+(() => {
+"use strict";
+// The report's data, and small helpers for building the page. page.py joins all files here into one
+// script, in the order that it lists them, so they share their names.
+
+const data = JSON.parse(document.getElementById("data").textContent);
+const root = document.documentElement,
+  app = document.getElementById("app"),
+  tip = document.getElementById("tip");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const WORD = {
+  fail: "Failed",
+  error: "Could not run",
+  warn: "Needs a look",
+  pass: "Passed",
+  info: "For information",
+  skip: "Skipped",
+};
+const RANK = ["fail", "error", "warn", "pass", "info", "skip"];
+
+// ---- elements and numbers. Text always goes in as text, never as markup. ----
+
+function build(el, attrs, kids) {
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("aria-") && v != null) {
+      el.setAttribute(k, v);
+      continue;
+    }
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object")
+      for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const h = (tag, attrs, ...kids) => build(document.createElement(tag), attrs, kids);
+const s = (tag, attrs, ...kids) =>
+  build(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, kids);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const count = (n) => n.toLocaleString("en-US");
+
+function fmt(v, kind) {
+  if (v == null) return "n/a";
+  if (typeof v === "string") return v;
+  if (kind === "score") return v.toFixed(3);
+  if (kind === "pct") {
+    const p = v * 100;
+    return (
+      (Number.isInteger(+p.toFixed(6))
+        ? p.toFixed(0)
+        : Math.abs(p) < 1
+          ? +p.toPrecision(2)
+          : p.toFixed(1)) + "%"
+    );
+  }
+  if (kind === "int" || Number.isInteger(v)) return Math.round(v).toLocaleString("en-US");
+  if (Math.abs(v) >= 1000) return Math.round(v).toLocaleString("en-US");
+  return String(+v.toPrecision(3));
+}
+
+// A small text above a point of the window, or below it when there is no room.
+function showTip(text, x, y) {
+  tip.textContent = text;
+  tip.hidden = !text;
+  const { width, height } = tip.getBoundingClientRect(),
+    left = clamp(x - width / 2, 4, Math.max(4, innerWidth - width - 4)),
+    top = y - height - 12;
+  tip.style.transform = `translate(${left}px,${top < 4 ? y + 18 : top}px)`;
+}
+function hideTip() {
+  tip.hidden = true;
+}
+function hover(el, text) {
+  const move = (e) => showTip(typeof text === "function" ? text(e) : text, e.clientX, e.clientY);
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerdown", move);
+  el.addEventListener("pointerleave", hideTip);
+  return el;
+}
+
+const PATHS = {
+  fail: "M5.6 5.6l5.8 5.8M11.4 5.6l-5.8 5.8",
+  error: "M8.5 4.6v4.6M8.5 12v.2",
+  warn: "M8.5 7v3.2M8.5 12.4v.1",
+  pass: "M5.2 8.8l2.4 2.4 4.4-5",
+  info: "M8.5 8v4M8.5 5v.1",
+  skip: "M5.6 8.5h5.8",
+};
+// Each result has its own shape, so that color is never the only difference.
+function mark(status, label) {
+  const shape = {
+    fail: () => s("rect", { x: 1, y: 1, width: 15, height: 15, rx: 2.5 }),
+    warn: () => s("path", { d: "M8.5 1.6L16 15.2H1z" }),
+    pass: () => s("circle", { cx: 8.5, cy: 8.5, r: 7.5 }),
+    info: () => s("circle", { class: "hollow", cx: 8.5, cy: 8.5, r: 6.9 }),
+  };
+  const kind = { error: "fail", skip: "info" }[status] || status;
+  return s(
+    "svg",
+    {
+      class: "mark " + status,
+      viewBox: "0 0 17 17",
+      role: "img",
+      "aria-label": label || WORD[status],
+    },
+    shape[kind](),
+    s("path", { class: "sign", d: PATHS[status] }),
+  );
+}
+const chevron = (way) =>
+  s(
+    "svg",
+    { class: "chevron " + way, viewBox: "0 0 16 16", "aria-hidden": "true" },
+    s("path", { d: "M6 3.5L10.5 8 6 12.5" }),
+  );
+
+// ---- movement ----
+
+// Interpolate numbers from one array to another, one frame at a time.
+function tween(from, to, draw, ms = 380) {
+  if (calm.matches || !from || from.length !== to.length) {
+    draw(to);
+    return () => {};
+  }
+  let id, t0;
+  const step = (t) => {
+    t0 ??= t;
+    const k = clamp((t - t0) / ms, 0, 1),
+      e = 1 - (1 - k) ** 3;
+    draw(to.map((v, i) => from[i] + (v - from[i]) * e));
+    if (k < 1) id = requestAnimationFrame(step);
+  };
+  id = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(id);
+}
+
+function arrows(items, across) {
+  return (e) => {
+    const way = (across ? { ArrowRight: 1, ArrowLeft: -1 } : { ArrowDown: 1, ArrowUp: -1 })[e.key];
+    if (!way) return;
+    const all = items().filter((b) => b.isConnected),
+      i = all.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const next = all[clamp(i + way, 0, all.length - 1)];
+    next.focus();
+    next.click();
+  };
+}
+
+// ---- shared by several charts ----
+
+// Draw something once its box is on the page and has a width, and again when the width changes.
+let waiting = [];
+function sized(box, draw) {
+  let last = 0;
+  const check = () => {
+    const w = Math.round(box.clientWidth);
+    if (w && w !== last) {
+      last = w;
+      draw(w);
+    }
+  };
+  waiting.push(check);
+  new ResizeObserver(check).observe(box);
+  return box;
+}
+// Draw it all right now, for code that has to know how tall the page will be.
+function drawWaiting() {
+  for (const check of waiting.splice(0)) check();
+}
+function fluid(draw) {
+  const box = h("div");
+  return sized(box, (w) => box.replaceChildren(draw(w)));
+}
+
+function ticks(lo, hi, n) {
+  if (hi <= lo) return [lo];
+  const raw = (hi - lo) / n,
+    p = 10 ** Math.floor(Math.log10(raw)),
+    f = raw / p;
+  const step = p * (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10),
+    out = [];
+  for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++)
+    out.push(+(i * step).toPrecision(12));
+  return out;
+}
+
+// Every second one, or fewer, when all of these marks would not fit next to each other.
+function thinned(marks, words, width, gap = 14) {
+  const longest = Math.max(...marks.map((m) => words(m).length)) * 7 + gap,
+    every = Math.ceil(marks.length / Math.max(1, Math.floor(width / longest)));
+  return marks.filter((_, i) => i % every === 0);
+}
+
+function legend(names) {
+  return h(
+    "div",
+    { class: "legend" },
+    names.map(([name, color, shape]) =>
+      h("span", {}, h("i", { class: shape, style: { background: color } }), name),
+    ),
+  );
+}
+const [NOW, BEFORE] = data.names, // what the two datasets are called
+  PAIR = [
+    [NOW, "var(--cur)"],
+    [BEFORE, "var(--ref)"],
+  ];
+
+// ---- links to features ----
+
+// Names of features open their widget. A report of one check has none.
+const isFeature = (n) => data.checks.length > 1 && Object.hasOwn(data.features, baseOf(n));
+function baseOf(n) {
+  n = String(n);
+  if (Object.hasOwn(data.features, n)) return n;
+  const cut = n.lastIndexOf(": "); // descriptors of a text column are called "column: descriptor"
+  return cut > 0 ? n.slice(0, cut) : n;
+}
+const featureLink = (n) =>
+  isFeature(n)
+    ? h(
+        "button",
+        { class: "link", type: "button", onclick: () => go("feature=" + baseOf(n), "link") },
+        n,
+      )
+    : n;
+
+// Distributions, lines, dots and boxes, which several blocks and widgets use.
+
+// Distribution chart that morphs from one feature to the next.
+function distView(first) {
+  const names = first.names || [NOW, BEFORE];
+  const node = h("div"),
+    key = legend([
+      [names[0], "var(--cur)"],
+      [names[1], "var(--ref)"],
+    ]),
+    box = h("div");
+  node.append(key, box);
+  let d = first,
+    shown = null,
+    stop = () => {},
+    width = 0;
+  const flat = (q) => [...q.current, ...(q.reference || [])];
+  function render(from) {
+    stop();
+    if (!width) return;
+    key.hidden = !d.reference;
+    key.style.display = d.reference ? "" : "none";
+    if (d.kind === "cat") {
+      const b = {
+        fmt: "pct",
+        items: d.labels.map((l, i) => ({
+          label: l,
+          value: d.current[i],
+          ref: d.reference ? d.reference[i] : null,
+        })),
+      };
+      box.replaceChildren(...draw.bars(b).filter(Boolean));
+      shown = null;
+      return;
+    }
+    const H = 230,
+      L = 40,
+      B = 24,
+      T = 8,
+      W = width - L - 6,
+      n = d.current.length,
+      to = flat(d);
+    const top = Math.max(...to, 1e-9) * 1.06,
+      bw = W / n,
+      lo = d.edges[0],
+      hi = d.edges[n];
+    const X = (v) => L + ((v - lo) / (hi - lo)) * W,
+      Y = (v) => T + (H - T - B) * (1 - v / top);
+    const bars = d.current.map((_, i) =>
+      s("rect", {
+        x: L + i * bw + 1,
+        width: Math.max(1, bw - 2),
+        fill: "var(--cur)",
+        "fill-opacity": 0.88,
+      }),
+    );
+    const step = s("path", { fill: "none", stroke: "var(--ink)", "stroke-opacity": 0 }),
+      area = s("path", { fill: "var(--ref)", "fill-opacity": 0.42 });
+    const edge = s("path", {
+      fill: "none",
+      stroke: "var(--ink)",
+      "stroke-width": 1.5,
+      "stroke-linejoin": "miter",
+    });
+    const svg = s(
+      "svg",
+      {
+        class: "plot",
+        viewBox: `0 0 ${width} ${H}`,
+        height: H,
+        role: "img",
+        "aria-label": `Distribution of values${d.reference ? `, ${names[0]} against ${names[1]}` : ""}`,
+      },
+      ticks(0, top, 4).map((t) => [
+        s("line", { class: "grid", x1: L, x2: width - 6, y1: Y(t), y2: Y(t) }),
+        s("text", { x: L - 7, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, "pct")),
+      ]),
+      area,
+      bars,
+      edge,
+      step,
+      s("line", { class: "axis", x1: L, x2: width - 6, y1: H - B, y2: H - B }),
+      thinned(ticks(lo, hi, clamp(Math.floor(W / 80), 2, 7)), fmt, W).map((t) =>
+        s("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)),
+      ),
+    );
+    const paint = (v) => {
+      // Shares above the current axis while morphing are clipped to the plot.
+      bars.forEach((r, i) => {
+        const y = Math.max(T, Y(v[i]));
+        r.setAttribute("y", y);
+        r.setAttribute("height", Math.max(0, H - B - y));
+      });
+      if (d.reference) {
+        let p = "";
+        for (let i = 0; i < n; i++) {
+          const y = Math.max(T, Y(v[n + i])).toFixed(1);
+          p += `${i ? "L" : "M"}${(L + i * bw).toFixed(1)} ${y}H${(L + (i + 1) * bw).toFixed(1)}`;
+        }
+        edge.setAttribute("d", p);
+        area.setAttribute("d", `${p}V${H - B}H${L}Z`);
+      }
+      shown = v;
+    };
+    hover(svg, (e) => {
+      const i = clamp(
+        Math.floor((e.clientX - svg.getBoundingClientRect().left - L) / bw),
+        0,
+        n - 1,
+      );
+      return (
+        `${fmt(d.edges[i])} to ${fmt(d.edges[i + 1])}\n${names[0]} ${fmt(d.current[i], "pct")}` +
+        (d.reference ? `\n${names[1]} ${fmt(d.reference[i], "pct")}` : "")
+      );
+    });
+    box.replaceChildren(svg);
+    if (from && from.length === to.length) paint(from);
+    stop = tween(from, to, paint);
+  }
+  sized(node, (w) => {
+    width = w;
+    render(null);
+  });
+  return {
+    node,
+    update(next) {
+      d = next;
+      render(shown);
+    },
+  };
+}
+
+const colorOf = (q) => (q.role === "reference" ? "var(--ref)" : "var(--cur)");
+
+// Where the values of a chart lie, and all of it that is not data: ``back`` has the grid, the
+// numbers and the names of the axes, ``xl`` writes a value of the x axis. Dots need a little room at
+// the edges, and their y axis has its name on the side.
+function axesOf(b, width, H, dots = false) {
+  const pts = b.series.flatMap((q) => q.points),
+    xs = pts.map((p) => p[0]),
+    ys = pts.map((p) => p[1]);
+  let [x0, x1] = [Math.min(...xs), Math.max(...xs)],
+    [y0, y1] = b.y_range || [Math.min(...ys), Math.max(...ys)];
+  if (b.diagonal) {
+    x0 = y0 = Math.min(x0, y0);
+    x1 = y1 = Math.max(x1, y1);
+  }
+  if (b.x_fmt === "pct" && b.diagonal) {
+    x0 = y0 = 0;
+    x1 = y1 = 1;
+  } else if (!b.y_range && !b.diagonal) {
+    if ((y0 >= 0 && y0 < y1 * 0.7) || (y0 === y1 && y0 >= 0)) y0 = 0;
+    const pad = (y1 - y0) * 0.08 || 1;
+    y1 += pad;
+    if (y0 !== 0) y0 -= pad;
+  }
+  if (dots) {
+    const room = (x1 - x0) * 0.025;
+    [x0, x1] = [x0 - room, x1 + room];
+    if (b.diagonal) [y0, y1] = [x0, x1];
+  }
+  for (const z of b.bands || []) {
+    // make the limit visible when it lies just outside the data
+    const room = (y1 - y0) * 0.6;
+    for (const edge of [z.from, z.to])
+      if (edge > y1 && edge < y1 + room) y1 = edge + (y1 - y0) * 0.06;
+      else if (edge < y0 && edge > y0 - room) y0 = edge - (y1 - y0) * 0.06;
+  }
+  if (x0 === x1) {
+    x0 -= 0.5;
+    x1 += 0.5;
+  }
+  if (y0 === y1) {
+    y0 -= 0.5;
+    y1 += 0.5;
+  }
+  const yt = ticks(y0, y1, 4),
+    L = (dots ? 18 : 0) + Math.max(34, ...yt.map((t) => fmt(t, b.y_fmt).length * 7 + 14)),
+    B = b.x_title ? 42 : 26,
+    T = 10,
+    R = 14;
+  const X = (v) => L + ((v - x0) / (x1 - x0)) * (width - L - R),
+    Y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  const xl = (v) => (b.x_labels ? b.x_labels[v] : fmt(v, b.x_fmt));
+  const xt = b.x_labels
+    ? b.x_labels.map((_, i) => i).filter((i) => i >= x0 && i <= x1)
+    : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
+  const back = [
+    (b.bands || []).map((z) => {
+      const top = Y(Math.min(z.to, y1)),
+        bottom = Y(Math.max(z.from, y0));
+      return (
+        bottom - top > 1 &&
+        s("rect", {
+          x: L,
+          width: width - L - R,
+          y: top,
+          height: bottom - top,
+          fill: `var(--${z.status})`,
+          "fill-opacity": 0.13,
+        })
+      );
+    }),
+    yt.map((t) => [
+      s("line", { class: "grid", x1: L, x2: width - R, y1: Y(t), y2: Y(t) }),
+      s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, b.y_fmt)),
+    ]),
+    b.diagonal &&
+      s("line", {
+        x1: X(x0),
+        y1: Y(y0),
+        x2: X(x1),
+        y2: Y(y1),
+        stroke: "var(--ink2)",
+        "stroke-dasharray": "4 5",
+        opacity: 0.6,
+      }),
+    s("line", { class: "axis", x1: L, x2: width - R, y1: H - B, y2: H - B }),
+    // The last one may not reach over the edge.
+    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) => {
+      const x = Math.min(X(t), width - xl(t).length * 3.4);
+      return s("text", { x, y: H - B + 17, "text-anchor": "middle" }, xl(t));
+    }),
+    b.x_title &&
+      s(
+        "text",
+        { class: "strong", x: L + (width - L - R) / 2, y: H - 4, "text-anchor": "middle" },
+        b.x_title,
+      ),
+  ];
+  return { X, Y, xl, back, L, R, T, B, x0, x1 };
+}
+const plotBox = (b, width, H, ...inside) =>
+  s(
+    "svg",
+    {
+      class: "plot",
+      viewBox: `0 0 ${width} ${H}`,
+      height: H,
+      role: "img",
+      "aria-label": b.title || "Line chart",
+    },
+    inside,
+  );
+const path = (q, { X, Y }) =>
+  s("polyline", {
+    fill: "none",
+    stroke: colorOf(q),
+    "stroke-width": 2.25,
+    "stroke-linejoin": "round",
+    "stroke-linecap": "round",
+    points: q.points.map((p) => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join(" "),
+  });
+
+function lineChart(b, width, H = 270) {
+  const at = axesOf(b, width, H),
+    { X, Y, xl, L, R, T, B, x0, x1 } = at;
+  const guideLine = s("line", {
+    y1: T,
+    y2: H - B,
+    stroke: "var(--ink2)",
+    "stroke-dasharray": "3 3",
+    visibility: "hidden",
+  });
+  const dot = (q, attrs) =>
+    s("circle", { fill: colorOf(q), stroke: "var(--sheet)", "stroke-width": 2, ...attrs });
+  const dots = b.series.map((q) => dot(q, { r: 4.5, visibility: "hidden" }));
+  const svg = plotBox(
+    b,
+    width,
+    H,
+    at.back,
+    [...b.series]
+      .reverse()
+      .map((q) => [
+        path(q, at),
+        q.points.length <= 30 &&
+          q.role !== "reference" &&
+          q.points.map((p) => dot(q, { cx: X(p[0]), cy: Y(p[1]), r: 4 })),
+      ]),
+    guideLine,
+    dots,
+  );
+  const near = (q, x) =>
+    q.points.reduce((a, p) => (Math.abs(p[0] - x) < Math.abs(a[0] - x) ? p : a));
+  const place = (x) => {
+    guideLine.setAttribute("x1", X(x));
+    guideLine.setAttribute("x2", X(x));
+    guideLine.setAttribute("visibility", "visible");
+    b.series.forEach((q, i) => {
+      const p = near(q, x);
+      dots[i].setAttribute("cx", X(p[0]));
+      dots[i].setAttribute("cy", Y(p[1]));
+      dots[i].setAttribute("visibility", "visible");
+    });
+  };
+  let pinned = null;
+  const guide = (x) => {
+    pinned = x;
+    place(x);
+  };
+  hover(svg, (e) => {
+    const raw =
+        x0 + ((e.clientX - svg.getBoundingClientRect().left - L) / (width - L - R)) * (x1 - x0),
+      x = near(b.series[0], raw)[0];
+    place(x);
+    const called = (q) => (b.series.length > 1 || !b.y_title ? q.name : b.y_title);
+    const lines = b.series.map((q) => `${called(q)} ${fmt(near(q, x)[1], b.y_fmt)}`);
+    return [`${b.x_title ? b.x_title + " " : ""}${xl(x)}`, ...lines].join("\n");
+  });
+  svg.addEventListener("pointerleave", () => {
+    if (pinned != null) return place(pinned);
+    [guideLine, ...dots].forEach((n) => n.setAttribute("visibility", "hidden"));
+  });
+  const named = b.y_title ? h("div", {}, h("p", { class: "note" }, b.y_title), svg) : svg;
+  return Object.assign(named, { guide });
+}
+
+// One dot per row, and lines over them. The dot that is nearest to the pointer tells its values.
+function pointsChart(b, width) {
+  const H = clamp(Math.round(width * 0.6), 240, 380),
+    at = axesOf(b, width, H, true),
+    clouds = b.series.filter((q) => !q.line),
+    spots = clouds.flatMap((q) => q.points.map((p) => ({ q, p, x: at.X(p[0]), y: at.Y(p[1]) })));
+  const ring = s("circle", { r: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 2 });
+  const cloud = (q) =>
+    s(
+      "g",
+      { fill: colorOf(q), "fill-opacity": q.role === "reference" ? 0.65 : 0.5 },
+      spots.filter((o) => o.q === q).map(({ x, y }) => s("circle", { cx: x, cy: y, r: 3 })),
+    );
+  const over = b.series
+    .filter((q) => q.line)
+    .map((q) => [
+      Object.assign(path(q, at), { style: "stroke: var(--sheet); stroke-width: 6px" }),
+      path(q, at),
+    ]);
+  const middle = at.T + (H - at.T - at.B) / 2;
+  const upward = {
+      x: 12,
+      y: middle,
+      "text-anchor": "middle",
+      transform: `rotate(-90 12 ${middle})`,
+    },
+    name = s("text", { class: "strong", ...upward }, b.y_title);
+  const svg = plotBox(b, width, H, at.back, name, clouds.map(cloud), over, ring);
+  const point = (spot) => ring.setAttribute("visibility", spot ? "visible" : "hidden");
+  point(null);
+  hover(svg, (e) => {
+    const { left, top } = svg.getBoundingClientRect(),
+      away = (o) => Math.hypot(o.x - e.clientX + left, o.y - e.clientY + top);
+    const spot = spots.reduce((a, o) => (a && away(a) <= away(o) ? a : o), null),
+      near = spot && away(spot) < 28 ? spot : null;
+    point(near);
+    if (!near) return "";
+    ring.setAttribute("cx", near.x);
+    ring.setAttribute("cy", near.y);
+    const [x, y] = near.p.map((v) => fmt(v));
+    return [clouds.length > 1 && near.q.name, `${b.x_title} ${x}`, `${b.y_title} ${y}`]
+      .filter(Boolean)
+      .join("\n");
+  });
+  svg.addEventListener("pointerleave", () => point(null));
+  return svg;
+}
+
+// A number in each category. The box holds the middle half of its values, the line nearly all of
+// them, and the mark is the median.
+function boxChart({ title, labels, series, x_title }, width) {
+  const quantile = (v, q) => {
+    const k = (v.length - 1) * q,
+      i = Math.floor(k);
+    return v[i] + (v[Math.min(i + 1, v.length - 1)] - v[i]) * (k - i);
+  };
+  const rows = labels.map((label, i) =>
+    series
+      .map((q) => ({ q, v: [...q.values[i]].sort((a, b) => a - b) }))
+      .filter(({ v }) => v.length)
+      .map(({ q, v }) => ({ q, v, at: [0.05, 0.25, 0.5, 0.75, 0.95].map((p) => quantile(v, p)) })),
+  );
+  const all = rows.flat().flatMap((r) => (r.v.length < 5 ? r.v : r.at));
+  let [lo, hi] = [Math.min(...all), Math.max(...all)];
+  if (lo === hi) [lo, hi] = [lo - 0.5, hi + 0.5];
+  const thick = 13,
+    step = series.length * (thick + 3) + 13,
+    longest = Math.max(...labels.map((l) => l.length)),
+    L = clamp(longest * 7 + 14, 40, Math.min(150, width * 0.36)),
+    R = 14,
+    H = labels.length * step + 44,
+    X = (v) => L + ((v - lo) / (hi - lo)) * (width - L - R);
+  const cut = (l) =>
+    l.length * 7 + 14 > L ? l.slice(0, Math.max(3, Math.floor(L / 7) - 3)) + "…" : l;
+  const box = ({ q, v, at }, y) => {
+    const [a, b, middle, c, d] = at.map(X),
+      mid = y + thick / 2,
+      fill = colorOf(q);
+    if (v.length < 5)
+      return v.map((x) => s("circle", { cx: X(x), cy: mid, r: 3, fill, "fill-opacity": 0.6 }));
+    return [
+      s("line", { x1: a, x2: d, y1: mid, y2: mid, stroke: fill, "stroke-width": 1.5 }),
+      s("rect", { x: b, y, width: Math.max(1, c - b), height: thick, fill }),
+      s("line", { x1: middle, x2: middle, y1: y, y2: y + thick, class: "median" }),
+    ];
+  };
+  const told = (label, row) =>
+    [label]
+      .concat(
+        row.map(({ q, v, at }) => {
+          const [, b, middle, c] = at.map((x) => fmt(x));
+          return `${series.length > 1 ? q.name + ": median" : "Median"} ${middle}, half from ${b} to ${c}, ${count(v.length)} rows`;
+        }),
+      )
+      .join("\n");
+  return plotBox(
+    { title },
+    width,
+    H,
+    thinned(ticks(lo, hi, clamp(Math.floor((width - L) / 80), 2, 6)), fmt, width - L).map((t) => [
+      s("line", { class: "grid", x1: X(t), x2: X(t), y1: 4, y2: H - 40 }),
+      s("text", { x: X(t), y: H - 24, "text-anchor": "middle" }, fmt(t)),
+    ]),
+    rows.map((row, i) =>
+      hover(
+        s(
+          "g",
+          {},
+          s("rect", { x: 0, y: i * step, width, height: step, fill: "transparent" }),
+          s("text", { x: L - 8, y: i * step + step / 2 + 2, "text-anchor": "end" }, cut(labels[i])),
+          row.map((r, k) => box(r, i * step + 5 + k * (thick + 3))),
+        ),
+        told(labels[i], row),
+      ),
+    ),
+    s(
+      "text",
+      { class: "strong", x: L + (width - L - R) / 2, y: H - 4, "text-anchor": "middle" },
+      x_title,
+    ),
+  );
+}
+
+// Things to copy, and what the technical words mean.
+
+// ---- copying ----
+
+function copyButton(words, text) {
+  const button = h("button", { class: "copy", type: "button", "aria-live": "polite" }, words);
+  button.addEventListener("click", async () => {
+    button.style.minWidth = `${button.offsetWidth}px`; // it keeps its size
+    const done = (await toClipboard(text)) || bySelecting(text, button);
+    button.textContent = done ? "Copied" : "Press Ctrl+C";
+    setTimeout(() => (button.textContent = words), done ? 1500 : 6000);
+  });
+  return button;
+}
+async function toClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+// The old way, for viewers that forbid the new one. If that fails too, the text stays selected, so
+// that Ctrl+C copies it.
+function bySelecting(text, button) {
+  const box = h("textarea", { class: "byhand", readonly: true, "aria-label": "Press Ctrl+C" });
+  box.value = text;
+  button.parentElement.querySelector(".byhand")?.remove();
+  button.after(box);
+  box.select();
+  if (!document.execCommand("copy")) return false;
+  box.remove();
+  button.focus({ preventScroll: true });
+  return true;
+}
+
+// Lines of code, with what they do above them.
+const codeBox = (says, code) =>
+  h("div", { class: "code" }, h("p", {}, says), h("pre", {}, code), copyButton("Copy", code));
+
+// ---- technical words ----
+
+const TERMS = Object.entries(data.terms).sort((a, b) => b[0].length - a[0].length),
+  MEANING = new Map(TERMS.map(([word, meaning]) => [word.toLowerCase(), meaning]));
+// Words may start a sentence. Abbreviations have to match exactly, and the longest term wins.
+const pattern = (word) =>
+  word
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/^[a-z]/, (letter) => `[${letter}${letter.toUpperCase()}]`);
+const TERM = TERMS.length
+  ? new RegExp(`(^|[^\\w-])(${TERMS.map(([word]) => pattern(word)).join("|")})(?![\\w-])`)
+  : null;
+
+// Mark the first use of each term in these texts, and explain it on hover. ``seen`` has the terms
+// that were explained before. Inside of something that you can click, ``byKey`` is false: the
+// keyboard does not stop at them.
+function explain(texts, { seen = new Set(), byKey = true } = {}) {
+  for (const box of TERM ? texts : [])
+    for (const node of [...box.childNodes]) if (node.nodeType === 3) explainIn(node, seen, byKey);
+  return seen;
+}
+function explainIn(text, seen, byKey) {
+  const found = TERM.exec(text.data);
+  if (!found) return;
+  const [, before, word] = found,
+    here = text.splitText(found.index + before.length),
+    rest = here.splitText(word.length);
+  if (!seen.has(word.toLowerCase())) {
+    here.replaceWith(term(word, byKey));
+    seen.add(word.toLowerCase());
+    // "ROC AUC" explains AUC too, but "average precision" does not explain precision.
+    for (const [other] of TERMS)
+      if (word.includes(other) && other === other.toUpperCase()) seen.add(other.toLowerCase());
+  }
+  explainIn(rest, seen, byKey);
+}
+function term(word, byKey) {
+  const el = h("span", { class: "term", "aria-describedby": "tip", onblur: hideTip }, word);
+  el.tabIndex = byKey ? 0 : -1;
+  for (const how of ["focus", "click"]) el.addEventListener(how, () => explainAbove(el));
+  return hover(el, meaningOf(el));
+}
+const meaningOf = (el) => MEANING.get(el.textContent.toLowerCase());
+// With the keyboard or a finger you get the same as with the mouse, right above the word.
+function explainAbove(el) {
+  const { left, top, width } = el.getBoundingClientRect();
+  showTip(meaningOf(el), left + width / 2, top + 6);
+}
+// There it stays while the page scrolls. Any other text goes, such as that of a chart.
+addEventListener(
+  "scroll",
+  () => {
+    if (tip.hidden) return;
+    const el = document.activeElement,
+      explained = el?.matches(".term") && tip.textContent === meaningOf(el),
+      { top, bottom } = (explained ? el : tip).getBoundingClientRect();
+    if (explained && bottom > 0 && top < innerHeight) explainAbove(el);
+    else hideTip();
+  },
+  { passive: true, capture: true },
+);
+
+const EXPLAINED =
+  ".question, .ghead > span, .block > h4, .stats .l, .note, .advice > p, .conditions td:nth-child(3)";
+// The words that the widget explains already, outside of this part.
+const explainedAround = (el) =>
+  [...el.closest(".widget").querySelectorAll(".term")]
+    .filter((t) => !el.contains(t))
+    .map((t) => t.textContent.toLowerCase());
+const explainAll = (el, seen) => explain(el.querySelectorAll(EXPLAINED), { seen: new Set(seen) });
+
+// Draws the blocks that display/blocks.py describes. ``draw`` has one entry per type.
+
+// One line for each limit. The one that was broken stands out.
+const limitsOf = (g) =>
+  g.limits.map((t) => h("div", { class: g.status !== "pass" && t === g.limit && "broken" }, t));
+
+// Limits drawn as a strip with the value on it, so distance to the limit is visible.
+function gauge(g) {
+  const head = h(
+    "div",
+    { class: "ghead" },
+    mark(g.status),
+    h("span", {}, g.label),
+    h("strong", {}, fmt(g.value, g.fmt)),
+  );
+  if (!g.zones)
+    return h("div", { class: "gauge plain" }, head, h("div", { class: "note" }, limitsOf(g)));
+  return h(
+    "div",
+    { class: "gauge" },
+    head,
+    h("div", {}, track(g), h("div", { class: "note" }, limitsOf(g))),
+  );
+}
+
+function track(g) {
+  const at = (v) => clamp(((v - g.low) / (g.high - g.low)) * 100, 0, 100) + "%";
+  return hover(
+    h(
+      "div",
+      { class: "gtrack", role: "img", "aria-label": g.limits.join(". ") },
+      g.zones.map((z) =>
+        h("i", {
+          class: z.status,
+          style: { left: at(z.from), width: `calc(${at(z.to)} - ${at(z.from)})` },
+        }),
+      ),
+      g.ref != null && h("u", { style: { left: at(g.ref) } }),
+      h("b", { class: g.status, style: { left: at(g.value) } }),
+    ),
+    `${g.label} ${fmt(g.value, g.fmt)}` +
+      (g.ref != null ? `\n${BEFORE} ${fmt(g.ref, g.fmt)}` : "") +
+      `\n${g.limits.join("\n")}`,
+  );
+}
+
+const drawnAt = new WeakMap(); // where each block stands on the page
+function block(b) {
+  const el = h(
+    "div",
+    { class: "block" },
+    b.title && h("h4", {}, b.title, b.total && h("small", {}, count(b.total))),
+    draw[b.type](b),
+    b.note && h("p", { class: "note" }, b.note),
+  );
+  drawnAt.set(b, el);
+  return el;
+}
+
+// The value of a bar as long as its track. Shares and scores that come close to 1 are parts of it.
+function fullLength({ items, line, fmt: kind }) {
+  const all = items.flatMap((i) => [i.value, i.ref, i.high]).map((v) => Math.abs(v ?? 0)),
+    top = Math.max(...all, line ?? 0, 1e-12);
+  return ["pct", "score"].includes(kind) && top > 0.6 ? Math.max(1, top) : top * 1.04;
+}
+
+const draw = {
+  text: (b) => h("p", {}, b.body),
+
+  stats: (b) =>
+    h(
+      "div",
+      { class: "stats" },
+      b.items.map((i) =>
+        h(
+          "div",
+          {},
+          h("div", { class: "l" }, i.label),
+          h(
+            "div",
+            { class: "v" },
+            fmt(i.value, i.fmt),
+            i.error > 0 &&
+              h(
+                "small",
+                { title: "The true value probably lies within this distance" },
+                " ± " + fmt(i.error, i.fmt),
+              ),
+          ),
+          i.ref != null && h("div", { class: "r" }, `${BEFORE} ${fmt(i.ref, i.fmt)}`),
+        ),
+      ),
+    ),
+
+  bars(b) {
+    const max = b.max ?? fullLength(b);
+    const wide = (v) => clamp((Math.abs(v ?? 0) / max) * 100, 0, 100) + "%";
+    const grow = [];
+    const bar = (v, cls) => {
+      const el = h("b", { class: cls });
+      grow.push([el, wide(v)]);
+      return el;
+    };
+    const box = h(
+      "div",
+      { class: "hbars" },
+      b.items.map((i) => [
+        h("div", { class: "lab" }, b.features ? featureLink(i.label) : i.label),
+        hover(
+          h(
+            "div",
+            { class: "track" },
+            bar(i.value, i.flag ? "flag" : i.muted ? "muted" : ""),
+            i.ref != null && bar(i.ref, "ref"),
+            i.low != null &&
+              h("s", {
+                style: { left: wide(i.low), width: `calc(${wide(i.high)} - ${wide(i.low)})` },
+              }),
+            b.line != null && h("u", { style: { left: wide(b.line) } }),
+          ),
+          barTip(i, b.fmt),
+        ),
+        h("div", { class: "val" }, fmt(i.value, b.fmt)),
+      ]),
+    );
+    const set = () =>
+      grow.forEach(([el, w]) => {
+        el.style.width = w;
+      });
+    if (calm.matches) set();
+    else requestAnimationFrame(() => requestAnimationFrame(set));
+    const key = [];
+    if (b.legend) key.push(...PAIR);
+    if (b.items.some((i) => i.flag))
+      key.push([b.legend ? `${NOW}, outside the limit` : "Outside the limit", "var(--fail)"]);
+    return [
+      key.length > 0 && legend(key),
+      box,
+      b.line != null &&
+        h("p", { class: "note" }, `Dashed line: ${b.line_label} ${fmt(b.line, b.fmt)}.`),
+    ];
+  },
+
+  dist: (b) => [distView(b.data).node],
+
+  explorer(b) {
+    const view = distView(b.items[0].data),
+      title = h("div", { class: "shown" }),
+      sub = h("p", { class: "note" });
+    // Linear up to the limit, then compressed, so that 4x and 40x can still be told apart.
+    const most = Math.max(3, ...b.items.map((i) => i.strength));
+    const reach = (v) => (v <= 1 ? v * 40 : 40 + (60 * Math.log(v)) / Math.log(most));
+    const picks = b.items.map((it, k) =>
+      h(
+        "button",
+        {
+          class: "pick" + (it.flag ? " flag" : ""),
+          type: "button",
+          onclick: () => choose(k),
+        },
+        h("span", { title: it.name }, it.name),
+        h(
+          "em",
+          {},
+          (it.strength >= 99
+            ? "99+"
+            : it.strength >= 10
+              ? it.strength.toFixed(0)
+              : it.strength.toFixed(1)) + "×",
+        ),
+        h(
+          "span",
+          { class: "meter" },
+          h("b", { style: { width: clamp(reach(it.strength), 1, 100) + "%" } }),
+          h("u"),
+        ),
+      ),
+    );
+    function choose(k) {
+      const it = b.items[k];
+      picks.forEach((p, i) => p.setAttribute("aria-pressed", i === k));
+      title.replaceChildren(
+        it.name,
+        it.feature && isFeature(it.feature)
+          ? h(
+              "button",
+              {
+                class: "link aside",
+                type: "button",
+                onclick: () => go("feature=" + it.feature, "link"),
+              },
+              "All about this feature",
+            )
+          : "",
+      );
+      sub.textContent = driftNote(it);
+      explain([sub]);
+      view.update(it.data);
+    }
+    const box = h("div", { class: "picks", onkeydown: arrows(() => picks) }, picks);
+    choose(0);
+    return h("div", { class: "explore" }, box, h("div", {}, title, sub, view.node));
+  },
+
+  line(b) {
+    return [
+      (b.series.length > 1 || b.bands?.length > 0) &&
+        legend(
+          b.series
+            .map((q) => [q.name, colorOf(q)])
+            .concat(
+              [...new Set((b.bands || []).map((z) => z.status))].map((q) => [
+                q === "fail" ? "Fails here" : "Warns here",
+                `color-mix(in srgb, var(--${q}) 30%, var(--sheet))`,
+              ]),
+            ),
+        ),
+      fluid((w) => lineChart(b, w)),
+    ];
+  },
+
+  points(b) {
+    const order = (q) => (q.line ? 2 : q.role === "reference" ? 1 : 0),
+      series = [...b.series].sort((p, q) => order(p) - order(q));
+    return [
+      series.length > 1 && legend(series.map((q) => [q.name, colorOf(q), q.line ? "line" : "dot"])),
+      fluid((w) => pointsChart(b, w)),
+    ];
+  },
+
+  // Several charts in one row, or below each other where there is no room. Bars share one scale.
+  beside(b) {
+    const { type } = b.items[0],
+      max = type === "bars" && Math.max(...b.items.map(fullLength));
+    return [
+      b.legend && legend(PAIR),
+      h(
+        "div",
+        { class: `beside ${type}` },
+        b.items.map((c) => block(max ? Object.assign(c, { max }) : c)),
+      ),
+    ];
+  },
+
+  table(b) {
+    const cls = (f) => (f === "str" || f === "feature" ? null : "n");
+    return h(
+      "div",
+      { class: "scroll" },
+      h(
+        "table",
+        {},
+        h(
+          "thead",
+          {},
+          h(
+            "tr",
+            {},
+            b.columns.map(([n, f]) => h("th", { class: cls(f), scope: "col" }, n)),
+          ),
+        ),
+        h(
+          "tbody",
+          {},
+          b.rows.map((r) =>
+            h(
+              "tr",
+              {},
+              r.map((v, i) =>
+                h(
+                  "td",
+                  { class: cls(b.columns[i][1]) },
+                  b.columns[i][1] === "feature"
+                    ? featureLink(v)
+                    : v == null
+                      ? ""
+                      : fmt(v, b.columns[i][1]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+
+  // Some rows of the data. The cells that are the reason for the finding stand out.
+  rows(b) {
+    const cls = b.columns.map(([, kind]) => kind === "num" && "n");
+    const cell = (value, k, flags) => {
+      const v = value ?? h("i", {}, "missing");
+      return h(k ? "td" : "th", { class: cls[k] }, flags.includes(k) ? h("mark", {}, v) : v);
+    };
+    const n = b.listed,
+      which =
+        n < b.total ? `the first ${count(n)}` : { 1: "the", 2: "both" }[n] || `all ${count(n)}`,
+      what = `row ${b.called}${n === 1 ? "" : "s"}`;
+    return [
+      h(
+        "div",
+        { class: "scroll" },
+        h(
+          "table",
+          { class: "examples" },
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              b.columns.map(([name], k) => h("th", { class: cls[k], scope: "col" }, name)),
+            ),
+          ),
+          h(
+            "tbody",
+            {},
+            b.rows.map((r, i) =>
+              h(
+                "tr",
+                {},
+                r.map((v, k) => cell(v, k, b.flags[i])),
+              ),
+            ),
+          ),
+        ),
+      ),
+      b.caption && h("p", { class: "note" }, b.caption),
+      h(
+        "div",
+        { class: "take" },
+        copyButton(`Copy ${which} ${what}`, b.labels),
+        b.code && h("p", {}, "In Python: ", h("code", {}, b.code)),
+      ),
+    ];
+  },
+
+  threshold(b) {
+    const out = h("output"),
+      quad = ["tp", "fn", "fp", "tn"].map((k, i) =>
+        h("div", { class: i === 0 || i === 3 ? "ok" : "no" }),
+      );
+    const names = ["Precision", "Recall", "F1", "Flagged"],
+      tiles = names.map(() => h("div", { class: "v" }));
+    const range = h("input", {
+      type: "range",
+      min: 0,
+      max: 100,
+      value: Math.round(b.start * 100),
+      "aria-label": "Decision threshold",
+      oninput: () => show(+range.value),
+    });
+    const score = ([, tp, fp, fn, tn]) => {
+      const p = tp + fp ? tp / (tp + fp) : null,
+        r = tp + fn ? tp / (tp + fn) : null;
+      return [
+        p,
+        r,
+        2 * tp + fp + fn ? (2 * tp) / (2 * tp + fp + fn) : 0,
+        (tp + fp) / Math.max(1, tp + fp + fn + tn),
+      ];
+    };
+    const scores = b.curve.map(score);
+    let guide;
+    const chart = {
+      title: "",
+      x_title: "Threshold",
+      y_title: "",
+      x_fmt: "num",
+      y_fmt: "pct",
+      y_range: [0, 1],
+      direct: true,
+      series: [
+        {
+          name: "Precision",
+          role: "current",
+          points: scores.map((q, i) => [i / 100, q[0]]).filter((q) => q[1] != null),
+        },
+        {
+          name: "Recall",
+          role: "reference",
+          points: scores.map((q, i) => [i / 100, q[1]]).filter((q) => q[1] != null),
+        },
+      ],
+    };
+    const plot = fluid((w) => {
+      const g = lineChart(chart, w, 210);
+      guide = g.guide;
+      guide(range.value / 100);
+      return g;
+    });
+    function show(i) {
+      const c = b.curve[i];
+      out.textContent = (i / 100).toFixed(2);
+      [c[1], c[3], c[2], c[4]].forEach((v, k) => {
+        quad[k].textContent = v.toLocaleString("en-US");
+      });
+      scores[i].forEach((v, k) => {
+        tiles[k].textContent = fmt(v, "pct");
+      });
+      guide && guide(i / 100);
+    }
+    show(+range.value);
+    return h(
+      "div",
+      { class: "thr" },
+      h(
+        "div",
+        {},
+        h("label", {}, `Call it ${b.positive} from `, out, range),
+        h(
+          "div",
+          { class: "stats" },
+          names.map((n, k) => h("div", {}, h("div", { class: "l" }, n), tiles[k])),
+        ),
+      ),
+      h(
+        "div",
+        { class: "quad" },
+        h("div"),
+        h("div", { class: "ch" }, `Predicted ${b.positive}`),
+        h("div", { class: "ch" }, `Predicted ${b.negative}`),
+        h("div", { class: "rh" }, `Really ${b.positive}`),
+        quad[0],
+        quad[1],
+        h("div", { class: "rh" }, `Really ${b.negative}`),
+        quad[2],
+        quad[3],
+      ),
+      h(
+        "div",
+        { style: { "grid-column": "1 / -1" } },
+        legend([
+          ["Precision", "var(--cur)"],
+          ["Recall", "var(--ref)"],
+        ]),
+        plot,
+      ),
+    );
+  },
+
+  tabs(b) {
+    const body = h("div"),
+      names = b.items.map((it, k) =>
+        h("button", { type: "button", onclick: () => show(k) }, it.name),
+      );
+    const show = (k) => {
+      names.forEach((n, i) => n.setAttribute("aria-pressed", i === k));
+      body.replaceChildren(...b.items[k].blocks.map(block));
+      if (body.isConnected) explainAll(body, explainedAround(body)); // at first, all of it is new
+    };
+    show(0);
+    return [h("div", { class: "tabs", onkeydown: arrows(() => names, true) }, names), body];
+  },
+
+  runs: (b) =>
+    h(
+      "div",
+      { class: "runs" },
+      b.statuses.map((q, i) =>
+        hover(
+          h("span", {}, q && mark(q, `${b.labels[i]}: ${WORD[q]}`)),
+          `${b.labels[i]}\n${q ? WORD[q] : "Not run"}`,
+        ),
+      ),
+    ),
+};
+
+// ---- texts and colors ----
+
+// How a feature was judged, in words.
+function driftNote(it) {
+  const verdict = it.flag ? "Drifted" : "Stable",
+    limit = `limit ${fmt(it.threshold)}`;
+  if (it.test) return `${verdict}. ${it.method} test, ${it.p}, ${limit}.`;
+  const measured = `${verdict}. ${it.method} ${fmt(it.score)}, ${limit}`;
+  if (it.p && it.flag) return `${measured}, and more than chance explains (${it.p}).`;
+  if (it.p && it.score > it.threshold) return `${measured}, but chance could explain it (${it.p}).`;
+  return `${measured}.`;
+}
+
+function barTip(i, kind) {
+  const lines = [`${i.label}`, (i.ref != null ? `${NOW} ` : "") + fmt(i.value, kind)];
+  if (i.ref != null) lines.push(`${BEFORE} ${fmt(i.ref, kind)}`);
+  if (i.low != null) lines.push(`Probably from ${fmt(i.low, kind)} to ${fmt(i.high, kind)}`);
+  return lines.join("\n");
+}
+
+// Colored grids. Where a grid has rows of its features, picking a cell draws those two
+// features against each other.
+
+draw.matrix = (b) => {
+  const n = b.cols.length,
+    size = b.pairs || b.small ? (n > 10 ? "fine" : "tight") : n <= 4 ? "big" : n > 10 ? "fine" : "",
+    room = { big: Infinity, "": 7, tight: 4, fine: 2 }[size], // for the letters of a name
+    tilt = b.cols.some((c) => c.length > room),
+    before = b.row_title ? "auto auto" : "auto";
+  const cells = b.values.map((row, i) => row.map((v, j) => cellOf(b, i, j, size)));
+  const names = {
+    rows: b.rows.map((name) => h("div", { class: "rh" }, name)),
+    cols: b.cols.map((name) => h("div", { class: "ch" + (tilt ? " tilt" : "") }, name)),
+  };
+  const grid = h(
+    "div",
+    {
+      class: `heat ${size}`,
+      style: { "grid-template-columns": `${before} repeat(${n}, minmax(0, 1fr))` },
+    },
+    b.row_title &&
+      h("div", { class: "rt", style: { "grid-row": `1 / span ${b.rows.length}` } }, b.row_title),
+    cells.map((row, i) => [names.rows[i], row]),
+    b.row_title && h("div"),
+    h("div"),
+    names.cols,
+    b.col_title &&
+      h("div", { class: "ct", style: { "grid-column": `-${n + 1} / -1` } }, b.col_title),
+  );
+  const box = h("div", { class: "scroll" }, grid);
+  return [size === "fine" && ramp(b), b.pairs ? pairView(b, cells, names, box) : box];
+};
+
+function cellOf(b, i, j, size) {
+  const v = b.values[i][j],
+    rows = b.labels && b.labels[i][j],
+    picks = b.pairs && i !== j,
+    has = (k, l) => b.marks?.some(([p, q]) => p === k && q === l);
+  // Marked cells that touch share one outline.
+  const edges = !has(i, j)
+    ? []
+    : [
+        [i - 1, j, "0 2px"],
+        [i + 1, j, "0 -2px"],
+        [i, j - 1, "2px 0"],
+        [i, j + 1, "-2px 0"],
+      ].filter(([k, l]) => !has(k, l));
+  const cell = h(
+    picks ? "button" : "div",
+    {
+      class: "c",
+      type: picks && "button",
+      style: {
+        background: cellColor(b, v),
+        "box-shadow": edges.map(([, , by]) => `inset ${by} 0 var(--ink)`).join(", ") || "none",
+      },
+    },
+    size === "fine" ? "" : cellText(b, v, size === "big"),
+    size === "big" && rows != null && h("small", {}, `${count(rows)} rows`),
+  );
+  if (picks) cell.setAttribute("aria-label", cellTip(b, i, j).replaceAll("\n", ", "));
+  return hover(cell, cellTip(b, i, j));
+}
+
+function cellTip(b, i, j) {
+  const rows = b.labels && b.labels[i][j],
+    named = (title, name) => (title ? `${title}: ${name}` : `${name}`);
+  const value = b.details
+    ? b.details[i][j]
+    : fmt(b.values[i][j], b.fmt) + (rows != null ? ` (${count(rows)} rows)` : "");
+  return [named(b.row_title, b.rows[i]), named(b.col_title, b.cols[j]), value].join("\n");
+}
+
+function cellText(b, v, big) {
+  if (v == null) return "";
+  if (b.fmt === "pct") return big ? fmt(v, "pct") : Math.round(v * 100) + "%";
+  return b.scale === "div" || b.top === 1 ? (+v.toFixed(2) || 0).toFixed(2) : fmt(v);
+}
+
+function cellColor(b, v) {
+  if (v == null) return "var(--well)";
+  const k = clamp(Math.abs(v) / (b.top || 1), 0, 1);
+  const pole = b.scale === "div" && v < 0 ? "var(--heat-neg)" : "var(--heat)";
+  return `color-mix(in oklab, ${pole} ${(k * 100).toFixed(0)}%, var(--mid))`;
+}
+
+// What the colors mean, for grids whose cells are too small for numbers.
+function ramp(b) {
+  const from = b.scale === "div" ? -1 : 0,
+    stops = [0, 0.25, 0.5, 0.75, 1].map((k) => cellColor(b, (from + k * (1 - from)) * b.top));
+  return h(
+    "div",
+    { class: "ramp" },
+    fmt(from * b.top, b.fmt),
+    h("i", { style: { background: `linear-gradient(90deg, ${stops.join(", ")})` } }),
+    fmt(b.top, b.fmt),
+  );
+}
+
+// ---- two features against each other ----
+
+// The grid, and next to it the two features of the picked cell. It starts with the strongest one.
+function pairView(b, cells, names, grid) {
+  const panel = h("div", { class: "pair", "aria-live": "polite" }),
+    places = b.values.flatMap((row, i) => row.map((v, j) => [i, j, Math.abs(v ?? 0)]));
+  let [i, j] = places.filter((p) => p[0] !== p[1]).reduce((a, p) => (p[2] > a[2] ? p : a));
+  const show = (on) => {
+    cells[i][j].setAttribute("aria-pressed", on);
+    cells[i][j].tabIndex = on ? 0 : -1;
+    names.rows[i].classList.toggle("on", on);
+    names.cols[j].classList.toggle("on", on);
+  };
+  function pick(k, l) {
+    show(false);
+    [i, j] = [k, l];
+    show(true);
+    panel.replaceChildren(...[pairOf(b, i, j)].flat(3).filter(Boolean));
+  }
+  cells.forEach((row, k) =>
+    row.forEach((cell, l) => {
+      if (k === l) return;
+      cell.tabIndex = -1;
+      cell.addEventListener("click", () => {
+        pick(k, l);
+        drawWaiting(); // so that the panel has its full height
+        panel.scrollIntoView({ block: "nearest", behavior: smooth() });
+      });
+    }),
+  );
+  grid.addEventListener("keydown", (e) => {
+    const by = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    let [k, l] = [i + by[0], j + by[1]];
+    if (k === l) [k, l] = [k + by[0], l + by[1]]; // a feature with itself
+    if (!cells[k]?.[l]) return;
+    pick(k, l);
+    cells[k][l].focus();
+  });
+  pick(i, j);
+  const hint = "Pick a cell to see its two features against each other.";
+  return h("div", { class: "pairs" }, h("div", {}, grid, h("p", { class: "note" }, hint)), panel);
+}
+
+function pairOf(b, i, j) {
+  const [y, x] = [b.rows[i], b.cols[j]],
+    { kinds, rows } = b.pairs,
+    sides = ["current", "reference"].filter((k) => b.pairs[k]),
+    numbers = [y, x].filter((name) => kinds[name] === "num").length,
+    drawing = [pairOfCategories, pairWithBoxes, pairOfNumbers][numbers];
+  const value = b.details ? b.details[i][j] : `Correlation ${fmt(b.values[i][j])}`,
+    some = rows && `Drawn from ${count(rows)} random rows${sides.length > 1 ? " of each" : ""}.`;
+  return [
+    h("h5", {}, featureLink(y), " and ", featureLink(x)),
+    h("p", { class: "note" }, value),
+    sides.length > 1 && drawing !== pairOfCategories && legend(PAIR),
+    drawing(b.pairs, sides, y, x),
+    some && h("p", { class: "note" }, some),
+  ];
+}
+// Both values of each row that has them.
+const together = (side, y, x) =>
+  side[x].map((v, k) => [v, side[y][k]]).filter((p) => p[0] != null && p[1] != null);
+const nameOf = (role) => (role === "current" ? NOW : BEFORE);
+
+function pairOfNumbers(pairs, sides, y, x) {
+  const series = sides
+    .map((role) => ({ name: nameOf(role), role, points: together(pairs[role], y, x) }))
+    .filter((q) => q.points.length)
+    .reverse(); // the current data is drawn last, on top
+  if (!series.length) return h("p", { class: "note" }, "No row has both.");
+  return fluid((w) => pointsChart({ title: `${y} by ${x}`, series, x_title: x, y_title: y }, w));
+}
+
+// The most common categories. All others are folded into one.
+function commonOf(values, most) {
+  const seen = new Map();
+  for (const v of values) seen.set(v, (seen.get(v) || 0) + 1);
+  const top = [...seen].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+  if (top.length <= most) return { names: top, fold: (v) => v };
+  const kept = top.slice(0, most - 1);
+  return { names: [...kept, "(other)"], fold: (v) => (kept.includes(v) ? v : "(other)") };
+}
+
+function pairWithBoxes(pairs, sides, y, x) {
+  const [number, group] = pairs.kinds[y] === "num" ? [y, x] : [x, y],
+    { names, fold } = commonOf(
+      sides.flatMap((role) => pairs[role][group]),
+      10,
+    );
+  const valuesOf = (role, name) =>
+    together(pairs[role], number, group)
+      .filter(([v]) => fold(v) === name)
+      .map((p) => p[1]);
+  const middle = (v) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? -Infinity,
+    labels = names
+      .filter((name) => sides.some((role) => valuesOf(role, name).length))
+      .sort((a, b) => middle(valuesOf(sides[0], b)) - middle(valuesOf(sides[0], a)));
+  if (!labels.length) return h("p", { class: "note" }, "No row has both.");
+  const series = sides.map((role) => ({
+    name: nameOf(role),
+    role,
+    values: labels.map((name) => valuesOf(role, name)),
+  }));
+  const chart = { title: `${number} by ${group}`, labels, series, x_title: number };
+  return fluid((w) => boxChart(chart, w));
+}
+
+function pairOfCategories(pairs, sides, y, x) {
+  const all = (name) => sides.flatMap((role) => pairs[role][name]),
+    [down, across] = [commonOf(all(y), 8), commonOf(all(x), 6)];
+  const shares = sides.map((role) => {
+    const table = down.names.map(() => across.names.map(() => 0));
+    pairs[role][y].forEach((v, k) => {
+      const place = [
+        down.names.indexOf(down.fold(v)),
+        across.names.indexOf(across.fold(pairs[role][x][k])),
+      ];
+      table[place[0]][place[1]] += 1;
+    });
+    const values = table.map((row) => {
+      const total = row.reduce((a, v) => a + v, 0);
+      return row.map((v) => (total ? v / total : null));
+    });
+    const grid = {
+      fmt: "pct",
+      scale: "seq",
+      top: 1,
+      small: true,
+      rows: down.names,
+      cols: across.names,
+    };
+    const titles = { row_title: y, col_title: x, title: sides.length > 1 && nameOf(role) };
+    return block({ type: "matrix", ...grid, ...titles, values, labels: table });
+  });
+  return h("div", { class: "beside matrix" }, shares);
+}
+
+// Small copies of charts. A closed widget shows the condition that decided its result, or
+// a copy of its first chart when it has none. The list of all plots has a larger copy of each.
+
+const WIDE = 232,
+  TALL = 38;
+const small = (high, ...kids) =>
+  s(
+    "svg",
+    { viewBox: `0 0 ${WIDE} ${high}`, width: WIDE, height: high, "aria-hidden": "true" },
+    kids,
+  );
+
+// A quiet widget has one line for this. There, the value only gets a name when the finding beside it
+// doesn't explain the number.
+function glanceOf(c, quiet) {
+  const judged = deciding(c),
+    g = judged.find((q) => q.zones) || judged[0],
+    runs = data.mode === "history" && pastRuns(c.blocks[0].statuses);
+  if (!g) {
+    const b = c.blocks.find((q) => sketch[q.type]);
+    return runs || (b && sketch[b.type](b));
+  }
+  const value = fmt(g.value, g.fmt),
+    clear = quiet && (g.value === 0 || c.summary.includes(value));
+  return [
+    runs,
+    h("strong", {}, value),
+    !runs && !quiet && g.zones && track(g),
+    !clear && h("small", { class: "measured" }, g.label),
+    h("small", { class: "limit", title: clear && g.label }, g.limit),
+  ];
+}
+
+// One streak per run, oldest first. As in the strip, taller means more serious.
+function pastRuns(statuses) {
+  const last = statuses.slice(-22),
+    step = Math.min(14, WIDE / last.length),
+    tall = { fail: 34, error: 34, warn: 23, pass: 12, info: 6, skip: 4 },
+    tone = { error: "fail", skip: "info" };
+  return small(
+    TALL,
+    last.map(
+      (q, i) =>
+        q &&
+        s("rect", {
+          x: i * step,
+          y: TALL - tall[q],
+          width: step - 3,
+          height: tall[q],
+          fill: `var(--${tone[q] || q})`,
+        }),
+    ),
+  );
+}
+
+// Bars for the current data, and an outline for the reference, as in the large chart.
+function tinyDist(d, high = TALL) {
+  const old = d.reference || [],
+    step = WIDE / d.current.length,
+    top = Math.max(...d.current, ...old, 1e-9);
+  const y = (v) => (high - ((high - 2) * v) / top).toFixed(1),
+    x = (i) => (i * step).toFixed(1);
+  // Categories stand apart, and the parts of a range touch.
+  const edge = old.map((v, i) => `${i && d.kind !== "cat" ? "L" : "M"}${x(i)} ${y(v)}H${x(i + 1)}`);
+  const area = old.map((v, i) => `M${x(i)} ${high}V${y(v)}H${x(i + 1)}V${high}Z`);
+  return small(
+    high,
+    s("path", { d: area.join(""), fill: "var(--ref)", "fill-opacity": 0.42 }),
+    d.current.map((v, i) =>
+      s("rect", {
+        x: i * step + 1,
+        y: y(v),
+        width: Math.max(1, step - 2),
+        height: high - y(v),
+        fill: "var(--cur)",
+        "fill-opacity": 0.88,
+      }),
+    ),
+    s("path", { d: edge.join(""), fill: "none", stroke: "var(--ink)", "stroke-width": 1.2 }),
+  );
+}
+
+// Where the points of a chart go in its copy, with a little room above and below.
+function tinyScale(series, high) {
+  const all = series.flatMap((q) => q.points),
+    [x0, x1] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))],
+    ys = all.map((p) => p[1]),
+    [low, y1] = [Math.min(...ys), Math.max(...ys)],
+    y0 = low >= 0 && low < y1 * 0.7 ? 0 : low; // as in the large one
+  return ([x, y]) => [
+    (((x - x0) / (x1 - x0 || 1)) * WIDE).toFixed(1),
+    (high - 2 - ((y - y0) / (y1 - y0 || 1)) * (high - 4)).toFixed(1),
+  ];
+}
+const tinyLine = (q, at) =>
+  s("polyline", {
+    points: q.points.map((p) => at(p).join(",")).join(" "),
+    fill: "none",
+    stroke: colorOf(q),
+    "stroke-width": 1.8,
+  });
+function tinyLines(series, high = TALL) {
+  const at = tinyScale(series, high);
+  return small(
+    high,
+    [...series].reverse().map((q) => tinyLine(q, at)),
+  );
+}
+
+// One entry per type of chart, for its copy with this height.
+const sketch = {
+  dist: (b, high) => tinyDist(b.data, high),
+  explorer: (b, high) => tinyDist(b.items[0].data, high),
+  line: (b, high) => tinyLines(b.series, high),
+  beside: (b, high) => sketch[b.items[0].type]?.(b.items[0], high),
+  points(b, high = TALL) {
+    const at = tinyScale(b.series, high),
+      dot = (p) => s("circle", { cx: at(p)[0], cy: at(p)[1], r: 2 });
+    return small(
+      high,
+      b.series.map((q) =>
+        q.line
+          ? tinyLine(q, at)
+          : s("g", { fill: colorOf(q), "fill-opacity": 0.5 }, q.points.slice(0, 150).map(dot)),
+      ),
+    );
+  },
+  threshold(b, high) {
+    const share = (i, a, c) => [i, a + c ? a / (a + c) : 1];
+    const series = [
+      { role: "current", points: b.curve.map(([t, tp, fp]) => share(t, tp, fp)) },
+      { role: "reference", points: b.curve.map(([t, tp, , fn]) => share(t, tp, fn)) },
+    ];
+    return tinyLines(series, high);
+  },
+  bars(b, high = TALL) {
+    const top = Math.max(...b.items.map((i) => Math.abs(i.value ?? 0)), 1e-12),
+      few = b.items.slice(0, Math.floor((high + 3) / 10)),
+      step = clamp((high + 3) / few.length, 10, high > TALL ? 18 : 10);
+    return small(
+      high,
+      few.map((i, k) =>
+        s("rect", {
+          y: k * step,
+          width: Math.max(1, (Math.abs(i.value ?? 0) / top) * WIDE),
+          height: step - 3,
+          fill: i.flag ? "var(--fail)" : i.muted ? "var(--ref)" : "var(--cur)",
+        }),
+      ),
+    );
+  },
+  matrix(b, high = TALL) {
+    const down = (high + 1) / b.rows.length,
+      wide = Math.min((WIDE + 1) / b.cols.length, down * 2.6);
+    return small(
+      high,
+      b.values.map((row, i) =>
+        row.map((v, j) =>
+          s("rect", {
+            x: j * wide,
+            y: i * down,
+            width: Math.max(1, wide - 1),
+            height: Math.max(1, down - 1),
+            style: { fill: cellColor(b, v) },
+          }),
+        ),
+      ),
+    );
+  },
+};
+
+// ---- all plots ----
+
+// Kinds of charts: the icon of each, as a path and the width of its line, and other names for it.
+const CHARTS = {
+  bars: ["M2 3h13M2 8.5h8M2 14h5", 2.8, "bar chart"],
+  dist: ["M3 15v-5M6.7 15V3M10.3 15V6M14 15v-3", 2.6, "histogram distribution density"],
+  line: ["M1.5 13l4-6 4 3 6-8", 2, "line chart curve"],
+  points: ["M3 13v0M6 8v0M9.5 10.5v0M11 5.5v0M14.5 3v0", 3.4, "scatter plot dots"],
+  matrix: ["M4.8 2v5.4M12.2 2v5.4M4.8 9.6V15M12.2 9.6V15", 5.4, "heatmap grid"],
+};
+const chartOf = ({ type, items }) =>
+  type === "beside"
+    ? chartOf(items[0])
+    : CHARTS[{ explorer: "dist", threshold: "line" }[type] || type];
+
+// The plots in some blocks. The first tab stands for all of them, and charts that share a title
+// count as one.
+const plotsIn = (blocks) =>
+  blocks.flatMap((b) =>
+    b.type === "tabs"
+      ? plotsIn(b.items[0].blocks)
+      : b.type === "beside" && !b.title
+        ? plotsIn(b.items)
+        : b.title && chartOf(b)
+          ? b
+          : [],
+  );
+// A copy for the list of all plots. Bars say little without their names, so those stay.
+function copyOf(b, high = 96) {
+  if (b.type === "beside") return copyOf(b.items[0], high);
+  if (b.type !== "bars") return sketch[b.type](b, high);
+  const most = b.items.some((i) => i.ref != null) ? 4 : 5,
+    few = { ...b, items: b.items.slice(0, most), features: false, legend: false, line: null };
+  return draw.bars(few).find((el) => el?.matches?.(".hbars"));
+}
+const chartIcon = (b) =>
+  s(
+    "svg",
+    { class: "chart", viewBox: "0 0 17 17", "aria-hidden": "true" },
+    s("path", { d: chartOf(b)[0], "stroke-width": chartOf(b)[1] }),
+  );
+
+// What an open widget shows: everything behind the finding of a check, or known about a feature.
+
+// ---- what the report holds ----
+
+const checks = data.checks,
+  multi = checks.length > 1,
+  compact = data.compact,
+  overTime = data.mode === "history";
+const groups = [...new Set(checks.map((c) => c.group))];
+const having = (...wanted) => ranked.filter((c) => wanted.includes(c.status));
+const PROBLEM = ["fail", "error", "warn"];
+const isProblem = (c) => PROBLEM.includes(c.status);
+// The conditions that decided the result. One that could not be tested makes a problem too.
+const deciding = (c) => {
+  const same = c.gauges.filter((g) => g.status === c.status);
+  return same.length || !isProblem(c) ? same : c.gauges.filter((g) => g.status === "skip");
+};
+const ranked = [...checks].sort(
+  (a, b) => RANK.indexOf(a.status) - RANK.indexOf(b.status) || b.weight - a.weight,
+);
+const judged = ranked
+  .flatMap((c) => c.gauges.map((g) => ({ c, g })))
+  .sort((a, b) => RANK.indexOf(a.g.status) - RANK.indexOf(b.g.status));
+// Its address can be another one, see ``c.key``.
+const checkCalled = (id) => checks.find((c) => c.id === id);
+const byArea = (list) => groups.flatMap((g) => list.filter((c) => c.group === g));
+const features = Object.entries(multi ? data.features : {})
+  .map(([name, f]) => ({
+    name,
+    ...f,
+    found: [...new Set(f.notes.filter((n) => n.bad).map((n) => n.name))],
+  }))
+  .sort((a, b) => b.found.length - a.found.length);
+const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
+
+// ---- inside an open widget ----
+
+function insideCheck(c) {
+  return [
+    c.question && h("p", { class: "question" }, c.question),
+    conditionsOf(c),
+    overTime ? [c.blocks.slice(0, 1).map(block), trends(c.blocks.slice(1))] : c.blocks.map(block),
+    whatToDo(c),
+    relatedTo(c),
+    c.detail && h("details", {}, h("summary", {}, "Show the error"), h("pre", {}, c.detail)),
+    c.metrics.length > 0 &&
+      h(
+        "details",
+        {},
+        h("summary", {}, "Show all numbers"),
+        h(
+          "div",
+          { class: "scroll tall" },
+          h(
+            "table",
+            {},
+            h(
+              "tbody",
+              {},
+              c.metrics.map(([k, v]) =>
+                h("tr", {}, h("th", { scope: "row" }, k), h("td", { class: "n" }, v)),
+              ),
+            ),
+          ),
+        ),
+      ),
+  ];
+}
+
+const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
+function whatToDo(c) {
+  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix || c.accept)) return null;
+  return h(
+    "div",
+    { class: "advice" },
+    h("h4", {}, "What to do"),
+    c.advice && h("p", {}, c.advice),
+    c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
+    c.gauges.length > 0 &&
+      c.accept &&
+      codeBox(
+        `Fine as it is? Then move the limit and run ${multi ? "the suite" : "it"} again:`,
+        c.accept,
+      ),
+  );
+}
+
+// The other problems of the features that this check has a problem with.
+function relatedTo(c) {
+  const found = (multi ? c.related : [])
+    .map(([id, names]) => [checkCalled(id), names])
+    .filter(([other]) => isProblem(other))
+    .sort((a, b) => ranked.indexOf(a[0]) - ranked.indexOf(b[0]));
+  if (!found.length) return null;
+  const row = ([other, names]) =>
+    h(
+      "button",
+      { class: "row", type: "button", onclick: () => go(other.key, "link") },
+      mark(other.status),
+      h("span", { class: "rname" }, other.name),
+      h("span", { class: "rtext" }, some(names)),
+    );
+  return h(
+    "div",
+    { class: "block" },
+    h("h4", {}, "Problems with the same features"),
+    h("div", { class: "rows" }, found.map(row)),
+  );
+}
+const some = (names) =>
+  names.length > 4
+    ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
+    : names.join(", ");
+
+// What the check compares, at which value it warns or fails, and how far away that is.
+function conditionsOf(c) {
+  if (c.gauges.length)
+    return h(
+      "div",
+      { class: "block" },
+      h("h4", {}, c.gauges.length > 1 ? "Conditions" : "Condition"),
+      h("div", { class: "gauges" }, c.gauges.map(gauge)),
+    );
+  if (c.accept)
+    return h(
+      "div",
+      { class: "block" },
+      h("h4", {}, "Condition"),
+      codeBox("There is none yet. Say how good is good enough, such as:", c.accept),
+    );
+  const none = "No condition was tested, so this check neither passed nor failed.";
+  return c.status === "info" && h("p", { class: "note" }, `${none} Set one with expect().`);
+}
+
+// The conditions of all checks in one table, the most serious result first. It follows the filters.
+function allConditions() {
+  const rows = judgedHere().map(({ c, g }) =>
+    h(
+      "tr",
+      {},
+      h("td", {}, mark(g.status)),
+      h(
+        "td",
+        {},
+        h("button", { class: "link", type: "button", onclick: () => go(c.key, "link") }, c.name),
+      ),
+      h("td", {}, g.label, h("code", {}, g.metric)),
+      h("td", { class: "n" }, fmt(g.value, g.fmt)),
+      h("td", {}, limitsOf(g)),
+    ),
+  );
+  const heads = ["Result", "Check", "What is measured", "Found", "Condition"];
+  const names = (status) =>
+    having(status)
+      .filter((c) => among(c))
+      .map((c) => c.name)
+      .join(", ");
+  return [
+    h(
+      "table",
+      { class: "conditions" },
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          heads.map((t) => h("th", { scope: "col", class: t === "Found" && "n" }, t)),
+        ),
+      ),
+      h("tbody", {}, rows),
+    ),
+    names("error") && h("p", { class: "note" }, `Could not run: ${names("error")}.`),
+    names("info") &&
+      h("p", { class: "note" }, `For information, no condition tested: ${names("info")}.`),
+    names("skip") && h("p", { class: "note" }, `Skipped: ${names("skip")}.`),
+    h(
+      "p",
+      { class: "note" },
+      "To set your own limit, name the metric in expect():",
+      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", ma.lt(0.2))'),
+    ),
+  ];
+}
+
+function trends(blocks) {
+  const box = h("div", { class: "duo" }, blocks.slice(0, 4).map(block)),
+    rest = blocks.slice(4);
+  return [
+    box,
+    rest.length > 0 &&
+      h(
+        "button",
+        {
+          class: "link more",
+          type: "button",
+          onclick: (e) => {
+            box.append(...rest.map(block));
+            e.currentTarget.remove();
+          },
+        },
+        `Show ${rest.length} more`,
+      ),
+  ];
+}
+
+function insideFeature(f) {
+  const chart = f.data && distView(f.data);
+  return [
+    f.notes.length > 0 &&
+      h(
+        "div",
+        { class: "block" },
+        h("h4", {}, "What the checks found"),
+        h("div", { class: "rows" }, f.notes.map(noteRow)),
+      ),
+    chart &&
+      h(
+        "div",
+        { class: "block" },
+        h("h4", {}, f.kind === "text" ? "Length of the texts" : "Distribution"),
+        chart.node,
+      ),
+    h(
+      "div",
+      { class: "duo" },
+      f.label && block(labelChart(f.label)),
+      f.time &&
+        block({
+          type: "line",
+          title: f.time.title,
+          y_fmt: f.time.fmt,
+          x_labels: f.time.x_labels,
+          series: sides(f.time),
+        }),
+    ),
+  ];
+}
+
+function noteRow(n) {
+  const { status, key } = checkCalled(n.check);
+  return h(
+    "button",
+    { class: "row", type: "button", onclick: () => go(key, "link") },
+    mark(n.bad ? (status === "fail" ? "fail" : "warn") : "info", n.bad ? "Problem" : "Information"),
+    h("span", { class: "rname" }, n.name),
+    h("span", { class: "rtext" }, n.text),
+  );
+}
+
+const sides = (q) =>
+  ["current", "reference"]
+    .filter((k) => q[k] && q[k].length)
+    .map((k) => ({ name: nameOf(k), role: k, points: q[k] }));
+function labelChart(q) {
+  if (q.kind === "num")
+    return { type: "line", title: q.title, y_fmt: q.fmt, x_fmt: "num", series: sides(q) };
+  const both = q.reference != null;
+  return {
+    type: "bars",
+    title: q.title,
+    fmt: q.fmt,
+    legend: both,
+    items: q.labels
+      .map((l, i) => ({ label: l, value: q.current[i], ...(both ? { ref: q.reference[i] } : {}) }))
+      .filter((i) => i.value != null),
+  };
+}
+
+// The widgets, one for each check and feature. Closed, a widget says what was found.
+
+const widgets = new Map(); // by address: "FeatureDrift", "feature=age" or "conditions"
+let current = null, // the one opened last
+  plotShown = null; // the plot in it that you went to
+
+// What a search looks at.
+const wordsOf = (...texts) => texts.flat(Infinity).join(" ").toLowerCase();
+const wordsOfPlot = (b) => [b.title, chartOf(b)[2], b.pairs ? "scatter plot box plot" : ""];
+
+// ``about`` has the check or the feature, ``inside`` builds the content, and ``words`` is what a
+// search looks at. A quiet widget needs no attention and takes one line.
+function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
+  const w = { key, name, open: false, ...about };
+  w.toggle = h(
+    "button",
+    { class: "toggle", type: "button" },
+    sign,
+    h("span", {}, name),
+    tag && h("small", {}, tag),
+  );
+  // A step folds this widget. Its click must not go on and open it again.
+  w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
+  w.body = h("div", { class: "body" });
+  const finding = h("p", { class: "finding" }, text);
+  w.known = explain([finding], { byKey: false });
+  w.el = h(
+    "article",
+    {
+      class: `widget${quiet ? " quiet" : ""}${glance ? " pictured" : ""}`,
+      // Closed, all of it is a button. Open, only its head is.
+      onclick: (e) => {
+        if (!multi || !getSelection().isCollapsed) return; // you are copying a text
+        if (!w.open || e.target.closest(".head")) press(w);
+      },
+    },
+    h("header", { class: "head" }, h("h3", {}, w.toggle), w.pager, chevron("down")),
+    finding,
+    glance && h("div", { class: "glance" }, glance),
+    w.body,
+  );
+  widgets.set(key, w);
+  setOpen(w, false);
+}
+
+if (multi && judged.length)
+  addWidget("conditions", {
+    sign: limitsSign(),
+    name: "All conditions",
+    tag: judged.length,
+    text: `The limits at which each check warns or fails, next to ${overTime ? "the latest result" : "what was found"}.`,
+    words: "all conditions limits thresholds",
+    quiet: true,
+    inside: allConditions,
+  });
+for (const c of checks) {
+  const quiet = !overTime && ["pass", "skip"].includes(c.status);
+  // A suite can hold the same check twice, with different settings.
+  c.key = c.id;
+  for (let n = 2; widgets.has(c.key); n++) c.key = `${c.id}-${n}`;
+  addWidget(c.key, {
+    check: c,
+    sign: mark(c.status),
+    name: c.name,
+    tag: c.tag,
+    text: c.summary,
+    words: wordsOf(c.name, c.summary, c.aka, plotsIn(c.blocks).map(wordsOfPlot)),
+    quiet,
+    glance: multi && glanceOf(c, quiet),
+    inside: () => insideCheck(c),
+  });
+}
+for (const f of features)
+  addWidget("feature=" + f.name, {
+    feature: f,
+    sign: tally(f),
+    name: f.name,
+    tag: KIND[f.kind],
+    text: f.found.join(", ") || (having("pass", ...PROBLEM).length ? "No problems" : "Not checked"),
+    words: wordsOf(f.name),
+    glance: f.data && tinyDist(f.data),
+    inside: () => insideFeature(f),
+  });
+// Fail, warn and pass, one above the other.
+function limitsSign() {
+  const line = (q, i) =>
+    s("rect", { x: 1, y: 2 + 5 * i, width: 15, height: 3, fill: `var(--${q})` });
+  return s(
+    "svg",
+    { class: "mark", viewBox: "0 0 17 17", "aria-hidden": "true" },
+    ["fail", "warn", "pass"].map(line),
+  );
+}
+function tally(f) {
+  const n = f.found.length;
+  return h("span", { class: "tally" + (n ? "" : " none"), title: "Problems found" }, n);
+}
+
+// ---- opening and folding ----
+
+const smooth = () => (calm.matches ? "auto" : "smooth");
+const opened = () => [...widgets.values()].filter((w) => w.open);
+function setOpen(w, on) {
+  w.open = on;
+  w.toggle.setAttribute("aria-expanded", on);
+  // The words in what was found can be reached with the keyboard once it is open.
+  for (const el of w.el.querySelectorAll(".finding > .term")) el.tabIndex = on ? 0 : -1;
+}
+function fill(w) {
+  w.body.replaceChildren(...[backLink(w), w.inside()].flat(3).filter(Boolean));
+  explainAll(w.body, w.known);
+  w.el.classList.add("open");
+}
+function empty(w) {
+  w.body.replaceChildren();
+  w.el.classList.remove("open");
+}
+
+let finish = () => {}; // brings the movement in progress to its end
+
+// Open and fold widgets in one movement, with ``target`` in sight at the end, or right at the top.
+// With ``plot``, one of its blocks, that is what comes to the top.
+function move(opening, closing, target, atTop, plot) {
+  finish();
+  tip.hidden = true;
+  const all = [...opening, ...closing],
+    start = scrollY,
+    before = all.map((w) => w.el.offsetHeight);
+  // For a moment everything is laid out as it will be, which tells where the movement ends.
+  opening.forEach(fill);
+  closing.forEach((w) => w.el.classList.remove("open"));
+  drawWaiting();
+  const after = all.map((w) => w.el.offsetHeight),
+    goal = compact
+      ? start
+      : plot
+        ? placeInside(plot, start)
+        : target
+          ? placeFor(target.el, start, atTop)
+          : 0;
+  closing.forEach((w) => w.el.classList.add("open"));
+
+  const draw = (k) => {
+    all.forEach((w, i) => {
+      w.el.style.height = before[i] + (after[i] - before[i]) * k + "px";
+      w.el.style.setProperty("--open", i < opening.length ? k : 1 - k);
+    });
+    if (!compact) scrollTo({ top: start + (goal - start) * k, behavior: "instant" });
+  };
+  let stop = () => {};
+  finish = () => {
+    finish = () => {};
+    stop();
+    closing.forEach(empty);
+    all.forEach((w) => {
+      w.el.classList.remove("moving");
+      w.el.style.height = "";
+      w.el.style.removeProperty("--open");
+    });
+    if (!compact) scrollTo({ top: goal, behavior: "instant" });
+    else if (target)
+      scrollNotebook(plot ? drawnAt.get(plot) : target.el, plot ? "start" : "nearest");
+    if (plot) flash(drawnAt.get(plot));
+  };
+  all.forEach((w) => w.el.classList.add("moving"));
+  draw(0);
+  stop = tween([0], [1], ([k]) => (k < 1 ? draw(k) : finish()), 420);
+}
+
+// The frame has to grow with the page first, which takes until the next picture on the screen.
+function scrollNotebook(el, block) {
+  const there = () => el.scrollIntoView({ block, behavior: smooth() });
+  requestAnimationFrame(() => requestAnimationFrame(there));
+}
+
+// Let a box grow or shrink from the height it had before.
+function slide(el, before) {
+  if (calm.matches) return;
+  const heights = [before, el.offsetHeight].map((v) => ({ height: `${v}px`, overflow: "clip" }));
+  el.animate(heights, { duration: 320, easing: "cubic-bezier(0.2, 0.75, 0.25, 1)" });
+}
+
+// The scroll position that shows the whole widget, or its beginning when it is taller than the
+// window. Nothing moves when it is in sight already, unless it belongs at the top. The table of
+// conditions keeps the families above it in sight.
+function placeFor(el, now, atTop) {
+  const box = el.getBoundingClientRect(),
+    first = el === conditions?.el && families.isConnected ? families : el,
+    shift = scrollY - now, // a page that got shorter may have moved already
+    edge = 10;
+  const top = first.getBoundingClientRect().top + shift - edge,
+    below = box.bottom + shift - innerHeight + edge;
+  const by = atTop || top < 0 ? top : below > 0 ? Math.min(top, below) : 0;
+  return clamp(now + by, 0, Math.max(0, root.scrollHeight - innerHeight));
+}
+
+// The same for a block. The head of its widget stays above it.
+function placeInside(plot, now) {
+  const top = drawnAt.get(plot).getBoundingClientRect().top + scrollY - now - 66;
+  return clamp(now + top, 0, Math.max(0, root.scrollHeight - innerHeight));
+}
+function flash(el) {
+  el.classList.remove("found");
+  el.offsetHeight; // starts it again, when it is the same one
+  el.classList.add("found");
+}
+
+// A click on a widget opens or folds it, and leaves the others alone.
+function press(w) {
+  plotShown = null;
+  setOpen(w, !w.open);
+  if (w.open) {
+    w.from = null;
+    current = w;
+    move([w], [], w);
+  } else {
+    if (current === w) current = opened().pop() || null;
+    move([], [w], w);
+  }
+  remember(w.open ? "push" : "replace");
+  showPlace();
+}
+
+// Go to a widget from somewhere else: it opens, and the others fold. Without a widget all of them
+// fold, which leaves the overview. ``from`` is "list", "strip", "step" (previous and next), "link"
+// (inside another widget, which stays open) or "address" (the browser's back and forward). With
+// ``plot``, that plot of the widget comes into sight.
+function go(key, from, plot = null) {
+  if (key === ALL_PLOTS) return showPlots(from);
+  const w = widgets.get(key) || null;
+  if (w) {
+    const gallery = view.plots && { key: ALL_PLOTS, name: "all plots" };
+    reveal(w);
+    w.from = (from === "link" && current !== w ? current : plot && gallery) || null;
+    if (plot && w.open && !drawnAt.get(plot.block).isConnected) fill(w); // on another tab
+  } else if (view.plots) {
+    listing = "checks";
+    show({});
+  }
+  const opening = w && !w.open ? [w] : [],
+    closing = from === "link" ? [] : opened().filter((o) => o !== w);
+  opening.forEach((o) => setOpen(o, true));
+  closing.forEach((o) => setOpen(o, false));
+  current = w;
+  plotShown = plot;
+  // Step by step, every widget comes to the same place, so the buttons stay under the pointer.
+  move(opening, closing, w, from === "step", plot?.block);
+  if (w && ["step", "link"].includes(from)) w.toggle.focus({ preventScroll: true });
+  if (from !== "address") remember("push");
+  showPlace();
+}
+
+const backLink = (w) =>
+  w.from &&
+  h(
+    "button",
+    {
+      class: "link back",
+      type: "button",
+      onclick: (e) => {
+        e.stopPropagation(); // the widget may be folded by now, and would open again
+        go(w.from.key, "link");
+      },
+    },
+    chevron("left"),
+    `Back to ${w.from.name}`,
+  );
+
+// ---- one by one: the neighbors of a widget ----
+
+const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
+const beside = (w) => [...w.el.parentElement.children].map(widgetOf).filter(Boolean);
+
+function pagerOf(w) {
+  const all = beside(w),
+    i = all.indexOf(w);
+  if (all.length < 2) return [];
+  const step = (to, way, word, key) =>
+    h(
+      "button",
+      {
+        class: "step",
+        type: "button",
+        disabled: !to,
+        "aria-label": to ? `${word}: ${to.name}` : word,
+        title: to && `${word}: ${to.name} (${key})`,
+        onclick: () => go(to.key, "step"),
+      },
+      chevron(way),
+    );
+  return [
+    step(all[i - 1], "left", "Previous", "←"),
+    h("span", {}, `${i + 1} of ${all.length}`),
+    step(all[i + 1], "right", "Next", "→"),
+  ];
+}
+
+// What is shown: everything, or what fits the filters or a search.
+
+const problems = ranked.filter(isProblem);
+// With many checks, those that need nothing are folded away. In a notebook and on a phone, where
+// pages get long, everything but the problems is.
+const folding = checks.length > 14 && problems.length > 0 && !overTime,
+  brief = compact || matchMedia("(max-width: 640px)").matches;
+
+const RESULTS = [
+  ["all", "All", RANK],
+  ["fail", "Failed", ["fail", "error"]],
+  ["warn", "Needs a look", ["warn"]],
+  ["pass", "Passed", ["pass"]],
+  ["info", "Information", ["info"]],
+  ["skip", "Skipped", ["skip"]],
+];
+// A family is one of the groups. With ``plots``, the sheet shows small copies of all plots instead.
+const EVERYTHING = { result: "all", family: null, query: "", plots: false };
+let view = EVERYTHING;
+const narrowed = () => Object.keys(view).some((k) => view[k] !== EVERYTHING[k]);
+const conditions = widgets.get("conditions"); // undefined when nothing was judged
+
+// The two filters work together: the failed checks of one family.
+function among(c, { result, family } = view) {
+  const [, , statuses] = RESULTS.find((q) => q[0] === result);
+  return statuses.includes(c.status) && (family === null || c.group === family);
+}
+const judgedHere = () => judged.filter(({ c }) => among(c));
+// Every word of the search has to be there, in any order.
+const has = (words) => view.query.split(/[\s-]+/).every((word) => words.includes(word));
+function fits(w) {
+  if (w.block) return (view.plots || view.query !== "") && plotsHere().includes(w);
+  if (view.plots || !has(w.words)) return false;
+  if (w.check) return among(w.check);
+  if (w === conditions) return judgedHere().length > 0;
+  return view.result === "all" && view.family === null; // features belong to no family
+}
+
+function show(next) {
+  view = { ...EVERYTHING, ...next };
+  if (!view.query) find.value = "";
+  if (conditions) {
+    conditions.toggle.querySelector("small").textContent = judgedHere().length;
+    if (conditions.open) fill(conditions);
+  }
+  fillSheet();
+  fillList();
+}
+
+// For the controls. What they lead to begins in sight, and they stay where they are, also when it
+// makes the page shorter.
+function narrow(next) {
+  const now = scrollY;
+  show(next);
+  if (compact) return;
+  const top = scrollY + results.getBoundingClientRect().top,
+    y = Math.max(0, Math.min(now, top - 10));
+  results.style.minHeight = `${y + innerHeight - top}px`;
+  scrollTo({ top: y, behavior: "instant" });
+}
+
+// A button of a filter. A second click takes the choice back. It counts the checks that it leads
+// to, and is off when there are none.
+const choices = [];
+function choice(key, value, attrs, ...inside) {
+  const onclick = () => {
+    if (!view.plots) listing = "checks";
+    narrow({ ...view, query: "", [key]: view[key] === value ? EVERYTHING[key] : value });
+  };
+  const el = h("button", { type: "button", onclick, ...attrs }, inside);
+  choices.push({ el, key, value });
+  return el;
+}
+function markChoices() {
+  for (const { el, key, value } of choices) {
+    const n = checks.filter((c) => among(c, { ...view, [key]: value })).length,
+      on = view[key] === value,
+      number = el.querySelector("b");
+    if (number) number.textContent = n;
+    el.setAttribute("aria-pressed", on);
+    el.disabled = !n && !on;
+  }
+}
+const families = h(
+  "div",
+  { class: "tabs", role: "group", "aria-label": "Check family" },
+  choice("family", null, {}, "All families"),
+  groups.map((g) => choice("family", g, {}, `${g} `, h("b"))),
+);
+
+// All plots: a small copy of each, which leads to the plot in its widget.
+
+const ALL_PLOTS = "all-plots"; // the address
+const plots = overTime
+  ? []
+  : byArea(checks).flatMap((c) => plotsIn(c.blocks).map((b) => plotOf(c, b)));
+function plotOf(check, block) {
+  const plot = { check, block, name: block.title, words: wordsOf(wordsOfPlot(block)) };
+  plot.el = h(
+    "button",
+    { class: "card", type: "button", onclick: () => go(check.key, "plot", plot) },
+    h("div", { class: "copy-of" }, copyOf(block)),
+    h("strong", {}, plot.name),
+    h("span", {}, mark(check.status), check.name),
+  );
+  return plot;
+}
+// Those of the checks in view. A search finds them by their own words, or else by those of the check.
+function plotsHere() {
+  const all = plots.filter((p) => among(p.check)),
+    own = all.filter((p) => has(p.words));
+  return own.length ? own : all.filter((p) => has(widgets.get(p.check.key).words));
+}
+function showPlots(from) {
+  for (const w of opened()) {
+    setOpen(w, false);
+    empty(w);
+  }
+  current = plotShown = null;
+  listing = "plots";
+  const now = scrollY;
+  show({ plots: true });
+  const top = scrollY + results.getBoundingClientRect().top - 10;
+  if (from !== "address") remember("push");
+  if (now > top) scrollTo({ top, behavior: "instant" });
+  showPlace();
+}
+
+// The sheet holds the widgets, in sections. Sections that need nothing are folded into one line.
+
+const sheet = h("div", { class: "sheet" }),
+  results = h("main", {}, groups.length > 1 && families, sheet);
+const of = (list) => list.map((c) => widgets.get(c.key));
+// ``first`` tells how many widgets a section shows before you ask for all of them. Sections that
+// show none are folded into one line each.
+const SECTIONS = [
+  { title: "What needs attention", all: of(problems), first: Infinity, inTurn: true },
+  { title: "Plots", all: plots, first: 0, cards: true },
+  {
+    title: "Features",
+    all: features.map((f) => widgets.get("feature=" + f.name)),
+    first: brief ? 0 : clamp(features.filter((f) => f.found.length).length, 6, 12),
+    key: () => features.some((f) => f.data?.reference) && legend(PAIR),
+  },
+  { title: "More to explore", all: of(byArea(having("info"))), first: brief ? 0 : Infinity },
+  { title: "Passed", all: of(byArea(having("pass"))), first: folding || brief ? 0 : Infinity },
+  { title: "Skipped", all: of(byArea(having("skip"))), first: 0 },
+].filter((q) => q.all.length);
+
+function section(q) {
+  const wanted = q.all.filter(fits);
+  if (!wanted.length) return null;
+  const long = !narrowed() && wanted.length > q.first + 2,
+    shown = long && !q.unfolded ? wanted.slice(0, q.first) : wanted;
+  const start =
+    q.inTurn &&
+    wanted.length > 1 &&
+    h(
+      "button",
+      { class: "start", type: "button", onclick: () => go(wanted[0].key, "step") },
+      `Go through the ${wanted.length} problems`,
+      chevron("right"),
+    );
+  q.button =
+    long &&
+    h(
+      "button",
+      {
+        class: "unfold",
+        type: "button",
+        "aria-expanded": String(shown === wanted),
+        onclick: () => unfold(q),
+      },
+      shown === wanted ? "Show less" : `Show all ${wanted.length}`,
+      chevron(shown === wanted ? "up" : "down"),
+    );
+  q.stack = h(
+    "div",
+    { class: q.cards ? "cards" : "stack" },
+    shown.map((w) => w.el),
+  );
+  return h(
+    "section",
+    { class: "section" },
+    h(
+      "header",
+      {},
+      h("h2", {}, q.title, " ", h("small", {}, wanted.length)),
+      q.key?.(),
+      start,
+      q.button,
+    ),
+    q.stack,
+  );
+}
+
+// One line for each section that is folded. It unfolds like a widget.
+function everythingElse() {
+  const lots = SECTIONS.filter((q) => !q.first);
+  if (!lots.length) return null;
+  const stack = h("div", { class: "stack" });
+  for (const q of lots) {
+    q.stack = stack;
+    q.button = h(
+      "button",
+      {
+        class: "lot",
+        type: "button",
+        "aria-expanded": String(Boolean(q.unfolded)),
+        onclick: () => unfold(q),
+      },
+      q.cards ? chartIcon({ type: "dist" }) : mark(q.all[0].check?.status || "info", q.title),
+      h("strong", {}, `${q.all.length} ${q.title.toLowerCase()}`),
+      q.unfolded ? q.key?.() : h("span", { class: "clip" }, q.all.map((w) => w.name).join(", ")),
+      chevron(q.unfolded ? "up" : "down"),
+    );
+    const content = q.unfolded ? q.all.map((w) => w.el) : [];
+    stack.append(
+      q.button,
+      ...(q.cards && q.unfolded ? [h("div", { class: "cards" }, content)] : content),
+    );
+  }
+  const title = lots.length < SECTIONS.length ? "Everything else" : "Details";
+  return h("section", { class: "section" }, h("header", {}, h("h2", {}, title)), stack);
+}
+
+function fillSheet() {
+  finish();
+  const parts = view.plots
+    ? groups.map((g) => {
+        const all = plots.filter((p) => p.check.group === g);
+        return section({ title: g, all, first: Infinity, cards: true });
+      })
+    : narrowed()
+      ? SECTIONS.map(section)
+      : [...SECTIONS.filter((q) => q.first).map(section), everythingElse()];
+  if (conditions && fits(conditions))
+    parts.unshift(h("section", { class: "section" }, conditions.el));
+  const there = parts.filter(Boolean);
+  if (!there.length) there.push(h("p", { class: "empty" }, "Nothing matches."));
+  sheet.replaceChildren(...there);
+  opened().forEach((w) => w.el.isConnected && w.pager.replaceChildren(...pagerOf(w)));
+}
+
+function unfold(q) {
+  const before = q.stack.offsetHeight;
+  q.unfolded = !q.unfolded;
+  if (!q.unfolded)
+    for (const w of q.all.slice(q.first).filter((o) => o.open)) {
+      setOpen(w, false);
+      empty(w);
+      if (current === w) current = null;
+    }
+  fillSheet();
+  showPlace();
+  slide(q.stack, before);
+  q.button.focus({ preventScroll: true });
+}
+
+// Whatever was filtered, searched or folded, the widget you go to is there.
+function reveal(w) {
+  if (!fits(w)) show({});
+  if (w.el.isConnected) return;
+  SECTIONS.find((q) => q.all.includes(w)).unfolded = true;
+  fillSheet();
+}
+
+// The overview: one streak per check, and the numbers that stand for each family.
+
+// A streak is a bundle of thin scratches on whole pixels. Height repeats what color says.
+function streak(status, seed) {
+  let r = seed * 7919 + 17;
+  const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  const tall = { fail: 70, error: 70, warn: 46, pass: 24, info: 12, skip: 7 }[status];
+  const tone = { fail: "fail", error: "fail", warn: "warn", pass: "pass" }[status] || "info";
+  return s(
+    "svg",
+    { viewBox: "0 0 18 76", preserveAspectRatio: "none", "aria-hidden": "true" },
+    Array.from({ length: 6 }, (_, i) => {
+      const height = Math.max(4, Math.round(tall * (0.78 + rnd() * 0.22)));
+      return s("rect", {
+        x: i * 3 + 1,
+        y: 76 - height,
+        width: 2,
+        height,
+        fill: `var(--s-${tone})`,
+        opacity: rnd() > 0.7 ? 0.62 : 1,
+      });
+    }),
+  );
+}
+
+const slab = h("div", { class: "slab" }),
+  caption = h("p", { class: "caption" }),
+  streaks = new Map();
+
+function say(c) {
+  caption.replaceChildren(
+    ...(c
+      ? [h("strong", {}, c.name), h("span", {}, c.summary)]
+      : [h("span", {}, "One streak per check. Taller means more serious.")]),
+  );
+}
+
+// The numbers of a family, in a fixed order, so that you find them at the same place next time. A
+// family without any shows the limit of its most serious result.
+function figuresOf(g) {
+  const named = checks
+      .filter((c) => c.group === g)
+      .flatMap((c) => c.figures.map(([value, words, ref, end]) => ({ c, value, words, ref, end }))),
+    c = ranked.find((q) => q.group === g && q.gauges.length);
+  if (named.length || !c) return named;
+  const top = deciding(c)[0] || c.gauges[0];
+  return [{ c, value: fmt(top.value, top.fmt), words: top.label, end: top.limit }];
+}
+// The limit without its explanation in brackets, which the widget has.
+function figure({ c, value, words, ref, end }) {
+  const said = h("span", {}, words),
+    twice = checks.filter((q) => q.id === c.id).length > 1;
+  explain([said], { byKey: false });
+  return h(
+    "button",
+    { class: "figure", type: "button", onclick: () => go(c.key, "strip") },
+    h("b", {}, value),
+    said,
+    twice && h("small", {}, c.name),
+    ref != null && h("small", {}, `${BEFORE} ${ref}`),
+    end && h("small", {}, end.split(" (")[0]),
+  );
+}
+
+// There is room for one number per family, and for a few more in the families with many checks.
+const spare = Math.max(0, Math.floor((1156 - 24 * (groups.length - 1)) / 150) - groups.length);
+function vein(g) {
+  const mine = ranked.filter((c) => c.group === g),
+    places = 1 + Math.floor((spare * mine.length) / checks.length),
+    figures = figuresOf(g).slice(0, places);
+  const n = (...wanted) => mine.filter((c) => wanted.includes(c.status)).length;
+  const tallies = [
+    ["fail", n("fail", "error")],
+    ["warn", n("warn")],
+  ];
+  for (const c of mine)
+    streaks.set(
+      c,
+      h(
+        "button",
+        {
+          class: "streak",
+          type: "button",
+          "aria-label": `${c.name}: ${WORD[c.status]}`,
+          onclick: () => go(c.key, "strip"),
+          onpointerenter: () => say(c),
+          onpointerleave: () => say(current?.check),
+          onfocus: () => say(c),
+          onblur: () => say(current?.check),
+        },
+        streak(c.status, checks.indexOf(c) + 1),
+      ),
+    );
+  const title = 9 * g.length + 40 * tallies.filter(([, k]) => k).length; // pixels
+  return h(
+    "div",
+    {
+      class: "vein",
+      style: { "--n": mine.length, "--places": figures.length, "--title": `${title}px` },
+    },
+    h(
+      "div",
+      { class: "streaks" },
+      mine.map((c) => streaks.get(c)),
+    ),
+    h(
+      "h2",
+      {},
+      choice("family", g, { title: "Show only these" }, g),
+      tallies.map(([status, k]) => k > 0 && h("span", {}, mark(status), k)),
+    ),
+    h("div", { class: "figures" }, figures.map(figure)),
+  );
+}
+
+function strip() {
+  slab.style.setProperty("--wide", clamp(900 / checks.length, 24, 46) + "px");
+  if (groups.length > 4) slab.style.setProperty("--gap", "16px");
+  slab.append(...groups.map(vein));
+  slab.addEventListener(
+    "keydown",
+    arrows(() => [...slab.querySelectorAll(".streak")], true),
+  );
+  const filters = h(
+    "div",
+    { class: "filters", role: "group", "aria-label": "Result" },
+    RESULTS.filter(([, , statuses]) => having(...statuses).length).map(([k, word]) =>
+      choice("result", k, {}, k !== "all" && mark(k), `${word} `, h("b")),
+    ),
+  );
+  return h("div", { class: "stone" }, slab, h("div", { class: "foot" }, caption, filters));
+}
+
+// The list beside the sheet leads to each widget, and shows where you are.
+
+const list = h("nav", { class: "list", "aria-label": "Results" }),
+  thumb = h("div", { class: "thumb", "aria-hidden": "true" }),
+  items = new Map(), // the button for each address or plot, and "" for the overview
+  unfolded = new Set(); // groups that show all of their checks
+let listing = "checks"; // or "features", or "plots"
+
+function addItem(key, onclick, ...inside) {
+  items.set(key, h("button", { class: "item", type: "button", onclick }, inside));
+}
+
+function fillList() {
+  const searching = view.query !== "",
+    shown = searching || listing === "checks" ? ranked.filter((c) => fits(widgets.get(c.key))) : [],
+    named = searching || listing === "features" ? features : [],
+    found = named.filter((f) => has(widgets.get("feature=" + f.name).words)),
+    drawn = searching || listing === "plots" ? plotsHere() : [];
+  const parts = [thumb];
+  if (listing === "checks" && !narrowed()) parts.push(items.get(""));
+  if (listing === "plots" && !searching) parts.push(items.get(ALL_PLOTS));
+  if (conditions && (searching || listing === "checks") && fits(conditions))
+    parts.push(items.get(conditions.key));
+  for (const g of groups) {
+    const mine = shown.filter((c) => c.group === g);
+    if (!mine.length) continue;
+    const quiet = folding && !narrowed() ? mine.filter((c) => !isProblem(c)) : [];
+    const open = unfolded.has(g),
+      seen = open ? mine : mine.filter((c) => !quiet.includes(c));
+    parts.push(h("h2", {}, g), ...seen.map((c) => items.get(c.key)));
+    if (quiet.length) parts.push(foldButton(g, quiet, open));
+  }
+  for (const g of searching ? ["Plots"] : groups) {
+    const mine = searching ? drawn : drawn.filter((p) => p.check.group === g);
+    if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
+  }
+  if (found.length) {
+    parts.push(searching ? h("h2", {}, "Features") : h("div", { class: "gap" }));
+    parts.push(...found.map((f) => items.get("feature=" + f.name)));
+  }
+  if (parts.length === 1) parts.push(h("p", { class: "empty" }, "Nothing matches."));
+  list.replaceChildren(...parts);
+  streaks.forEach((el, c) =>
+    el.classList.toggle("dim", !(among(c) && has(widgets.get(c.key).words))),
+  );
+  markChoices();
+  tabs.forEach((b, k) => b.setAttribute("aria-pressed", k === listing && !searching));
+  moveThumb(true);
+}
+
+function foldButton(g, quiet, open) {
+  const count = (status) => quiet.filter((c) => c.status === status).length,
+    [passed, info, skipped] = ["pass", "info", "skip"].map(count);
+  const what = [
+    passed && `${passed} passed`,
+    info && `${info} for information`,
+    skipped && `${skipped} skipped`,
+  ].filter(Boolean);
+  const inOnePiece = (part) => part.replaceAll(" ", "\u00a0"); // a line only ends between them
+  return h(
+    "button",
+    {
+      class: "foldline",
+      type: "button",
+      "data-of": g,
+      "aria-expanded": String(open),
+      onclick: () => {
+        if (open) unfolded.delete(g);
+        else unfolded.add(g);
+        fillList();
+        list.querySelector(`.foldline[data-of="${CSS.escape(g)}"]`).focus();
+      },
+    },
+    chevron(open ? "up" : "down"),
+    open ? "Show less" : what.map(inOnePiece).join(", "),
+  );
+}
+
+function here() {
+  const plot = plotShown && items.get(plotShown);
+  if (plot && (listing === "plots" || plot.isConnected)) return plot;
+  return items.get(current ? current.key : view.plots ? ALL_PLOTS : "");
+}
+function moveThumb(jump) {
+  const el = here();
+  items.forEach((item) => item.setAttribute("aria-current", item === el));
+  thumb.style.visibility = el.isConnected ? "visible" : "hidden";
+  if (!el.isConnected) return;
+  if (jump) thumb.style.transition = "none";
+  thumb.style.height = el.offsetHeight + "px";
+  thumb.style.transform = `translateY(${el.offsetTop}px)`;
+  if (jump) {
+    thumb.offsetHeight;
+    thumb.style.transition = "";
+  }
+}
+
+// ---- where you are ----
+
+// Mark the widget opened last in the strip and in the list, which unfolds for it.
+function showPlace() {
+  if (!multi) return;
+  const check = current && current.check;
+  for (const w of opened()) w.pager.replaceChildren(...pagerOf(w));
+  streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
+  slab.classList.toggle("picked", Boolean(check));
+  say(check);
+  if (!here().isConnected) {
+    listing = current && current.feature ? "features" : "checks";
+    if (check && !isProblem(check)) unfolded.add(check.group);
+    fillList();
+  }
+  moveThumb(false);
+  const { top, bottom } = here().getBoundingClientRect(),
+    frame = list.getBoundingClientRect();
+  if (top < frame.top || bottom > frame.bottom)
+    list.scrollTo({ top: here().offsetTop - list.clientHeight / 2, behavior: smooth() });
+}
+
+// The address names the widget, so the browser's back button and shared links work.
+function remember(how) {
+  if (compact || !multi) return;
+  try {
+    const key = current ? current.key : view.plots ? ALL_PLOTS : "";
+    history[how + "State"](null, "", "#" + encodeURI(key));
+  } catch {
+    /* some viewers don't allow it: everything else still works */
+  }
+}
+function fromAddress() {
+  try {
+    return decodeURIComponent(location.hash.slice(1));
+  } catch {
+    return "";
+  }
+}
+
+// Theme, search and keys.
+
+const themeButton = h("button", {
+  class: "theme",
+  type: "button",
+  onclick: () => setTheme(root.dataset.theme === "dark" ? "light" : "dark"),
+});
+function setTheme(t) {
+  root.dataset.theme = t;
+  themeButton.textContent = t === "dark" ? "Light" : "Dark";
+  themeButton.setAttribute("aria-label", `Switch to the ${t === "dark" ? "light" : "dark"} theme`);
+}
+setTheme(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+const find = h("input", {
+  class: "find",
+  type: "search",
+  placeholder: features.length ? "Search checks, plots, features" : "Search checks and plots",
+  "aria-label": "Search",
+  oninput: () => narrow({ query: find.value.trim().toLowerCase() }),
+  onkeydown: (e) => {
+    if (e.key === "Enter" && view.query) goToBest();
+  },
+});
+// The first result that has the words in its name, or else the first plot of that kind.
+function goToBest() {
+  const shown = [...sheet.querySelectorAll(".widget")].map(widgetOf),
+    named = (o) => has(o.name.toLowerCase());
+  const best =
+    [...shown, ...plotsHere()].find(named) || plotsHere().find((p) => has(p.words)) || shown[0];
+  if (best?.block) best.el.click();
+  else if (best) go(best.key, "list");
+}
+
+const tabs = new Map(
+  [
+    ["checks", "Checks", checks.length],
+    ["plots", "Plots", plots.length],
+    ["features", "Features", features.length],
+  ]
+    .filter(([, , n]) => n)
+    .map(([k, word, n]) => [
+      k,
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: () => {
+            if (k === "plots") return showPlots();
+            const left = view.plots;
+            listing = k;
+            show({});
+            if (left) remember("push"); // the address was that of the plots
+          },
+        },
+        `${word} `,
+        h("small", {}, n),
+      ),
+    ]),
+);
+
+// The arrow keys go from the open widget to its neighbors, or into the first one.
+function walk(by) {
+  const all = current
+    ? beside(current)
+    : [...sheet.querySelectorAll(".stack > .widget")].map(widgetOf);
+  const to = all[current ? all.indexOf(current) + by : 0];
+  if (to && (current || by > 0)) go(to.key, "step");
+}
+function onKey(e) {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target.matches?.("input, textarea, select")) return;
+  if (e.key === "/") {
+    e.preventDefault();
+    find.focus();
+  }
+  const sideways = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (sideways && !e.target.matches?.(".scroll")) walk(sideways); // a wide table scrolls instead
+  if (e.key !== "Escape") return;
+  if (!tip.hidden) hideTip();
+  else if (current) press(current);
+  else if (view.plots) go("", "list");
+  else if (narrowed()) narrow({});
+}
+
+const KEYS = h(
+  "p",
+  { class: "keys" },
+  [
+    ["search", "/"],
+    ["browse", "←", "→"],
+    ["close", "Esc"],
+  ].map(([does, ...keys]) =>
+    h(
+      "span",
+      {},
+      keys.map((key) => h("kbd", {}, key)),
+      does,
+    ),
+  ),
+);
+
+// Puts the page together: the heading, the overview, the list and the sheet.
+
+function verdict() {
+  const n = (...wanted) => having(...wanted).length;
+  if (!n(...PROBLEM, "pass")) return "Nothing was judged.";
+  const said = [
+    [n("fail"), "failed"],
+    [n("error"), "could not run"],
+    [n("warn"), n("warn") === 1 ? "needs a look" : "need a look"],
+    [n("pass"), "passed"],
+    [n("skip"), "skipped"],
+  ].filter((q) => q[0]);
+  const text = said.map(([k, w]) => `${k} ${w}`).join(", ");
+  return (overTime ? "Latest run: " : "") + text.replace(/, ([^,]*)$/, " and $1") + ".";
+}
+
+// The summary comes in parts: plain text, and names with the check or the feature they lead to.
+function told(part) {
+  if (typeof part === "string") return part;
+  const [name, to] = part,
+    key = checkCalled(to)?.key ?? to;
+  return widgets.has(key)
+    ? h("button", { class: "link", type: "button", onclick: () => go(key, "strip") }, name)
+    : name;
+}
+
+function heading() {
+  const fine = !problems.length && having("pass").length > 0,
+    calm = having("skip").length
+      ? "The skipped ones say what they need."
+      : "Nothing needs your attention.";
+  return h(
+    "div",
+    {},
+    h("h1", {}, data.title),
+    h(
+      "p",
+      { class: "lead" },
+      h("strong", {}, verdict()),
+      " ",
+      data.story.length ? data.story.map(told) : fine && calm,
+    ),
+    h(
+      "dl",
+      { class: "facts" },
+      data.facts.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))),
+    ),
+    data.doubts.map((text) => h("p", { class: "note" }, text)),
+  );
+}
+
+function buildPage() {
+  const to = (key) => () => go(key, "list");
+  addItem("", to(""), h("span", {}, "Overview"));
+  addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
+  if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
+  for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
+  for (const p of plots)
+    addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));
+  for (const { name } of features) {
+    const f = widgets.get("feature=" + name);
+    addItem(f.key, to(f.key), tally(f.feature), h("span", { class: "clip", title: name }, name));
+  }
+  list.addEventListener(
+    "keydown",
+    arrows(() => [...list.querySelectorAll(".item")]),
+  );
+  const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
+    side = h("div", { class: "side" }, kinds, list, KEYS);
+  app.append(
+    h("header", { class: "top" }, heading(), themeButton),
+    strip(),
+    h("div", { class: "panes" }, side, results),
+  );
+  // Where there is no room for the list, the search stands above the results.
+  const slim = matchMedia("(max-width: 980px)");
+  const placeSearch = () => (compact || slim.matches ? results.prepend(find) : list.before(find));
+  placeSearch();
+  slim.addEventListener("change", placeSearch);
+  show({});
+  showPlace();
+  addEventListener("resize", () => moveThumb(true));
+  addEventListener("keydown", onKey);
+  if (compact) return;
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  if (widgets.has(fromAddress()) || (fromAddress() === ALL_PLOTS && plots.length)) {
+    go(fromAddress(), "address");
+    finish();
+  }
+  addEventListener("popstate", () => go(fromAddress(), "address"));
+}
+
+root.classList.toggle("compact", compact);
+if (multi) buildPage();
+else {
+  // A report of one check is one open widget.
+  const [w] = widgets.values();
+  w.toggle.disabled = true;
+  setOpen(w, true);
+  fill(w);
+  app.append(h("div", { class: "alone" }, w.el));
+}
+
+// In a notebook the frame grows with the page, so there is no scrolling inside scrolling.
+if (compact) {
+  try {
+    const frame = window.frameElement;
+    if (frame)
+      new ResizeObserver(() => {
+        frame.style.height = Math.ceil(app.getBoundingClientRect().height) + 2 + "px";
+      }).observe(app);
+  } catch {
+    /* the notebook isolates its output: the frame keeps its height and scrolls */
+  }
+}
+
+})();
+    </script>
+  </body>
+</html>

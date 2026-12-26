@@ -1,0 +1,371 @@
+"""Rules that each row must satisfy. Used by the ``RowRules`` check, or on their own with ``apply``.
+
+from validmetrics import rules as r
+r.apply(df, {"email": [r.matches(r".+@.+")], "age": [r.in_range(0, 120)]})
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from typing import Any, Callable, Iterable, List, NamedTuple
+
+import numpy as np
+import pandas as pd
+
+from .calc.text import LINK
+from .wording import numbered
+
+
+class Rule:
+    """A name and a function of (frame, column) that returns True for good rows.
+
+    Missing values are left out of every rule except ``not_null``: whether a value
+    may be missing and whether it is valid are separate questions.
+    """
+
+    def __init__(self, name: str, fn: Callable, on_missing=None):
+        self.name, self.fn, self.on_missing = name, fn, on_missing
+
+    def __call__(self, df: pd.DataFrame, column) -> pd.Series:
+        s = df[column]
+        if self.on_missing == "judge":
+            good = np.asarray(self.fn(df, column), dtype=bool)
+            return pd.Series(good, index=s.index).astype("boolean")
+        here = s.notna()
+        out = pd.Series(pd.NA, index=s.index, dtype="boolean")
+        if here.any():
+            out[here] = np.asarray(self.fn(df[here], column), dtype=bool)
+        return out
+
+
+# ---- shared by the rules below ----
+
+
+def _text(name, test) -> Rule:
+    return Rule(name, lambda df, c: [bool(test(str(v))) for v in df[c]])
+
+
+def _pairs(name, other, test) -> Rule:
+    """A rule that compares each value with another column of the same row."""
+    return Rule(name, lambda df, c: [test(a, b) for a, b in zip(df[c], df[other])])
+
+
+def _list(words) -> list:
+    return [words] if isinstance(words, str) else list(words)
+
+
+def _show(values) -> str:
+    """The first three of them: 'a', 'b', 'c' and 2 more."""
+    every = [repr(str(v)) if isinstance(v, str) else str(v) for v in _list(values)]
+    more = f" and {len(every) - 3} more" if len(every) > 3 else ""
+    return ", ".join(every[:3]) + more
+
+
+def _joiner(how: str) -> Callable:
+    if how not in ("any", "all"):
+        raise ValueError("how must be 'any' or 'all'")
+    return any if how == "any" else all
+
+
+def _whole_word(word: str, ignore_case: bool = True):
+    # Lookarounds, not \b, so that words such as 'C++' work.
+    return re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.I if ignore_case else 0)
+
+
+# ---- any value ----
+
+
+def not_null() -> Rule:
+    return Rule("is present", lambda df, c: df[c].notna(), on_missing="judge")
+
+
+def unique() -> Rule:
+    return Rule("is unique", lambda df, c: ~df[c].duplicated(keep=False))
+
+
+def in_range(low=None, high=None) -> Rule:
+    if high is None:
+        name = f"is at least {low}"
+    else:
+        name = f"is at most {high}" if low is None else f"is from {low} to {high}"
+
+    def fn(df, c):
+        v = pd.to_numeric(df[c], errors="coerce")
+        good = v.notna()
+        if low is not None:
+            good = good & (v >= low)
+        if high is not None:
+            good = good & (v <= high)
+        return good.to_numpy()
+
+    return Rule(name, fn)
+
+
+def in_list(values: Iterable) -> Rule:
+    values = list(values)
+    return Rule(f"is one of {_show(values)}", lambda df, c: df[c].isin(values))
+
+
+def not_in_list(values: Iterable) -> Rule:
+    values = list(values)
+    return Rule(f"is none of {_show(values)}", lambda df, c: ~df[c].isin(values))
+
+
+def custom(name: str, fn: Callable) -> Rule:
+    """``fn`` takes one value and returns True when it is good."""
+    return Rule(name, lambda df, c: [bool(fn(v)) for v in df[c]])
+
+
+# ---- text ----
+
+
+def length(low: int = 0, high=None) -> Rule:
+    size = f"at least {low}" if high is None else f"{low} to {high}"
+    return _text(
+        f"has {size} characters", lambda t: len(t) >= low and (high is None or len(t) <= high)
+    )
+
+
+def contains(words, how: str = "any", ignore_case: bool = True) -> Rule:
+    """The text contains any (or all) of the given pieces of text."""
+    return _pieces(words, how, ignore_case, True)
+
+
+def excludes(words, ignore_case: bool = True) -> Rule:
+    """The text contains none of the given pieces of text."""
+    return _pieces(words, "any", ignore_case, False)
+
+
+def _pieces(words, how, ignore_case, want) -> Rule:
+    join = _joiner(how)
+    fold = str.casefold if ignore_case else str
+    parts = [fold(w) for w in _list(words)]
+    some = f"{how} of " if len(parts) > 1 else ""
+    name = f"contains {some}{_show(words)}" if want else f"does not contain {_show(words)}"
+    return _text(name, lambda t: join(w in fold(t) for w in parts) == want)
+
+
+def has_words(words, how: str = "any", ignore_case: bool = True) -> Rule:
+    """Like ``contains``, but matches whole words only."""
+    return _words(words, how, ignore_case, True)
+
+
+def no_words(words, ignore_case: bool = True) -> Rule:
+    """None of the words appear as whole words. Suits banned-word lists."""
+    return _words(words, "any", ignore_case, False)
+
+
+def _words(words, how, ignore_case, want) -> Rule:
+    join = _joiner(how)
+    tests = [_whole_word(w, ignore_case) for w in _list(words)]
+    name = f"{'has' if want else 'does not have'} the word {_show(words)}"
+    return _text(name, lambda t: join(p.search(t) for p in tests) == want)
+
+
+def begins_with(prefix: str) -> Rule:
+    return _text(f"begins with {prefix!r}", lambda t: t.startswith(prefix))
+
+
+def ends_with(suffix: str) -> Rule:
+    return _text(f"ends with {suffix!r}", lambda t: t.endswith(suffix))
+
+
+def matches(pattern: str, whole: bool = False) -> Rule:
+    p = re.compile(pattern)
+    return _text(f"matches {pattern}", p.fullmatch if whole else p.search)
+
+
+def has_link() -> Rule:
+    return _text("contains a link", re.compile(LINK).search)
+
+
+# ---- against another column ----
+
+
+def equals(other: str) -> Rule:
+    """The value equals another column. A missing value there counts as different."""
+    return _pairs(f"equals {other}", other, lambda a, b: a == b if pd.notna(b) else False)
+
+
+def in_column(other: str) -> Rule:
+    """The value is in the list that another column holds for the same row."""
+    return _item(other, True)
+
+
+def not_in_column(other: str) -> Rule:
+    return _item(other, False)
+
+
+def _item(other: str, want: bool) -> Rule:
+    def one(value, group):
+        if isinstance(group, (list, tuple, set, np.ndarray)):
+            return (value in group) == want
+        return (value == group) == want
+
+    return _pairs(f"is {'' if want else 'not '}in {other}", other, one)
+
+
+def has_words_from(other: str, how: str = "any") -> Rule:
+    """The text has any (or all) of the words that another column lists for the same row."""
+    return _listed(other, how, True)
+
+
+def no_words_from(other: str) -> Rule:
+    return _listed(other, "any", False)
+
+
+def _listed(other, how, want) -> Rule:
+    join = _joiner(how)
+
+    def one(text, words):
+        words = words if isinstance(words, (list, tuple, set, np.ndarray)) else [words]
+        return join(_whole_word(str(w)).search(str(text)) for w in words) == want
+
+    start = f"has {how}" if want else "does not have any"
+    return _pairs(f"{start} of the words in {other}", other, one)
+
+
+# ---- structured text ----
+
+
+def _json(t) -> tuple:
+    """(whether it is JSON, what it holds). Python also reads NaN and Infinity, which JSON lacks."""
+    try:
+        return True, json.loads(t, parse_constant=_no_json)
+    except (ValueError, RecursionError):
+        return False, None
+
+
+def _no_json(name: str):
+    raise ValueError(f"{name} is no JSON")
+
+
+def is_json() -> Rule:
+    return _text("is valid JSON", lambda t: _json(t)[0])
+
+
+def json_equals(other: str) -> Rule:
+    """Both columns hold the same JSON, whatever the key order or spacing."""
+
+    def same(a, b):
+        (ok, x), (ok2, y) = _json(str(a)), _json(str(b))
+        return ok and ok2 and x == y
+
+    return _pairs(f"is the same JSON as {other}", other, same)
+
+
+_TYPES = {
+    "string": str,
+    "integer": int,
+    "number": (int, float),
+    "boolean": bool,
+    "array": list,
+    "object": dict,
+    "null": type(None),
+}
+
+
+def has_json_keys(schema: dict, exact: bool = False) -> Rule:
+    """The text is a JSON object with these keys and types.
+
+    For example {"id": "integer", "tags": "array"}.
+    """
+    bad = [t for t in schema.values() if t not in _TYPES]
+    if bad:
+        raise ValueError(f"Unknown types {bad}; choose from {sorted(_TYPES)}")
+
+    def fits(value, wanted):
+        # In Python True is an int; in JSON it is not a number.
+        return isinstance(value, _TYPES[wanted]) and (
+            wanted == "boolean" or not isinstance(value, bool)
+        )
+
+    def good(t):
+        ok, x = _json(t)
+        if not ok or not isinstance(x, dict) or exact and set(x) != set(schema):
+            return False
+        return all(k in x and fits(x[k], wanted) for k, wanted in schema.items())
+
+    return _text(f"has the JSON keys {_show(list(schema))}", good)
+
+
+def is_python() -> Rule:
+    def good(t):
+        try:
+            ast.parse(t)
+            return True
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return False
+
+    return _text("is valid Python", good)
+
+
+def is_sql(dialect=None) -> Rule:
+    """Needs sqlglot."""
+    import sqlglot
+
+    # sqlglot reads a bare word as an expression; a query must be a statement.
+    fragments = (sqlglot.exp.Command, sqlglot.exp.Column, sqlglot.exp.Alias)
+
+    def good(t):
+        try:
+            found = sqlglot.parse(t, dialect=dialect)
+        except sqlglot.errors.SqlglotError:
+            return False
+        return bool(found) and all(q is not None and not isinstance(q, fragments) for q in found)
+
+    return _text("is valid SQL", good)
+
+
+# ---- using rules ----
+
+
+def apply(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
+    """One True/False/NA column per rule, for example to look up the rows that broke one.
+
+    rules: {column: a rule, or a list of them}
+    """
+    return judge(df, listed(rules))
+
+
+class Listed(NamedTuple):
+    """A rule for a column, under a name that no other has."""
+
+    name: str
+    column: Any
+    rule: Rule
+
+
+def listed(rules: dict) -> List[Listed]:
+    """What ``apply`` takes, as one list."""
+    pairs = [(column, rule) for column, group in rules.items() for rule in _as_list(group)]
+    names = numbered([f"{column} {rule.name}" for column, rule in pairs])
+    return [Listed(name, *pair) for name, pair in zip(names, pairs)]
+
+
+def _as_list(rules) -> list:
+    found = [rules] if isinstance(rules, Rule) else list(rules)
+    for rule in found:
+        if not isinstance(rule, Rule):
+            raise TypeError(f"{rule!r} is not a rule. Use the functions in validmetrics.rules")
+    return found
+
+
+def judge(df: pd.DataFrame, rules: List[Listed]) -> pd.DataFrame:
+    """One True/False/NA column per rule."""
+    lost = [r.column for r in rules if r.column not in df.columns]
+    if lost:
+        raise ValueError(f"Columns not found: {list(dict.fromkeys(lost))}")
+    return pd.DataFrame({r.name: r.rule(df, r.column) for r in rules}, index=df.index)
+
+
+def broken(value, rules) -> list:
+    """Names of the rules that one value breaks. Use it to guard a single answer before it goes out:
+
+    problems = r.broken(answer, [r.length(1, 2000), r.no_words(banned)])
+    """
+    df = pd.DataFrame({"value": pd.Series([value], dtype=object)})
+    judged = [(rule.name, rule(df, "value").iloc[0]) for rule in _as_list(rules)]
+    return [name for name, good in judged if good is not pd.NA and not good]

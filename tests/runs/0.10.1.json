@@ -1,0 +1,508 @@
+{
+ "version": "0.10.1",
+ "name": "Weekly",
+ "created": "2026-02-01T00:00:00+00:00",
+ "status": "fail",
+ "counts": {
+  "fail": 2,
+  "error": 0,
+  "warn": 1,
+  "pass": 2,
+  "info": 0,
+  "skip": 1
+ },
+ "meta": {
+  "current_rows": 400,
+  "reference_rows": 400,
+  "current_name": "Week 2",
+  "reference_name": "Train",
+  "features": 3,
+  "label": "y",
+  "task": "classification",
+  "classes": 2,
+  "doubts": [],
+  "model": null,
+  "threshold": null,
+  "positive": "1"
+ },
+ "checks": [
+  {
+   "id": "FeatureDrift",
+   "key": "FeatureDrift",
+   "name": "Feature drift",
+   "group": "Drift",
+   "status": "fail",
+   "summary": "1 of 3 features drifted. The strongest is a.",
+   "metrics": {
+    "drifted_share": 0.333333,
+    "drifted_features": 1,
+    "tested_features": 3
+   },
+   "seconds": 0.1,
+   "conditions": [
+    {
+     "status": "warn",
+     "metric": "drifted_features",
+     "label": "Drifted features",
+     "value": 1,
+     "text": "Warns if it is not 0",
+     "severity": "warn",
+     "low": 0,
+     "high": 0,
+     "fmt": "int"
+    },
+    {
+     "status": "fail",
+     "metric": "drifted_share",
+     "label": "Share of drifted features",
+     "value": 0.333333,
+     "text": "Fails at or above 30%",
+     "severity": "fail",
+     "low": null,
+     "high": 0.3,
+     "fmt": "pct"
+    }
+   ],
+   "labels": {
+    "drifted_share": [
+     "Share of drifted features",
+     "pct"
+    ],
+    "drifted_features": [
+     "Drifted features",
+     "int"
+    ],
+    "tested_features": [
+     "Tested features",
+     "num"
+    ]
+   },
+   "weight": 6
+  },
+  {
+   "id": "ClassificationQuality",
+   "key": "ClassificationQuality",
+   "name": "Prediction quality",
+   "group": "Model",
+   "status": "pass",
+   "summary": "F1 is 0.842, against 0.879 on Train.",
+   "metrics": {
+    "accuracy": 0.855,
+    "balanced_accuracy": 0.860494,
+    "f1": 0.841686,
+    "precision": 0.831863,
+    "recall": 0.860494,
+    "mcc": 0.691765,
+    "roc_auc": null,
+    "average_precision": null,
+    "log_loss": null,
+    "tpr": 0.845018,
+    "fnr": 0.154982,
+    "fpr": 0.124031,
+    "tnr": 0.875969,
+    "precision.0": 0.729032,
+    "recall.0": 0.875969,
+    "f1.0": 0.795775,
+    "precision.1": 0.934694,
+    "recall.1": 0.845018,
+    "f1.1": 0.887597,
+    "noise.f1": 0.0189284,
+    "reference_accuracy": 0.88,
+    "reference_balanced_accuracy": 0.879761,
+    "reference_f1": 0.879491,
+    "reference_precision": 0.879265,
+    "reference_recall": 0.879761,
+    "reference_mcc": 0.759026,
+    "reference_roc_auc": null,
+    "reference_average_precision": null,
+    "reference_log_loss": null,
+    "reference_tpr": 0.876344,
+    "reference_fnr": 0.123656,
+    "reference_fpr": 0.116822,
+    "reference_tnr": 0.883178,
+    "reference_precision.0": 0.891509,
+    "reference_recall.0": 0.883178,
+    "reference_f1.0": 0.887324,
+    "reference_precision.1": 0.867021,
+    "reference_recall.1": 0.876344,
+    "reference_f1.1": 0.871658,
+    "reference_noise.f1": 0.016026
+   },
+   "seconds": 0.1,
+   "conditions": [
+    {
+     "status": "pass",
+     "metric": "f1",
+     "label": "F1 (macro)",
+     "value": 0.841686,
+     "text": "Warns below 0.822 (worse than chance explains with this many rows)",
+     "severity": "warn",
+     "low": 0.821703,
+     "high": null,
+     "fmt": "score"
+    },
+    {
+     "status": "pass",
+     "metric": "f1",
+     "label": "F1 (macro)",
+     "value": 0.841686,
+     "text": "Fails below 0.748 (15% worse than Train)",
+     "severity": "fail",
+     "low": 0.747567,
+     "high": null,
+     "fmt": "score"
+    }
+   ],
+   "labels": {
+    "accuracy": [
+     "Accuracy",
+     "pct"
+    ],
+    "balanced_accuracy": [
+     "Balanced accuracy",
+     "pct"
+    ],
+    "f1": [
+     "F1 (macro)",
+     "score"
+    ],
+    "precision": [
+     "Precision (macro)",
+     "pct"
+    ],
+    "recall": [
+     "Recall (macro)",
+     "pct"
+    ],
+    "mcc": [
+     "Matthews correlation",
+     "score"
+    ],
+    "roc_auc": [
+     "ROC AUC",
+     "score"
+    ],
+    "average_precision": [
+     "Average precision",
+     "score"
+    ],
+    "log_loss": [
+     "Log loss",
+     "num"
+    ],
+    "tpr": [
+     "True positive rate",
+     "pct"
+    ],
+    "fnr": [
+     "False negative rate",
+     "pct"
+    ],
+    "fpr": [
+     "False positive rate",
+     "pct"
+    ],
+    "tnr": [
+     "True negative rate",
+     "pct"
+    ],
+    "precision.0": [
+     "Precision of 0",
+     "pct"
+    ],
+    "recall.0": [
+     "Recall of 0",
+     "pct"
+    ],
+    "f1.0": [
+     "F1 of 0",
+     "score"
+    ],
+    "precision.1": [
+     "Precision of 1",
+     "pct"
+    ],
+    "recall.1": [
+     "Recall of 1",
+     "pct"
+    ],
+    "f1.1": [
+     "F1 of 1",
+     "score"
+    ],
+    "noise.f1": [
+     "F1 (macro), standard error",
+     "score"
+    ],
+    "reference_accuracy": [
+     "Accuracy, Train",
+     "pct"
+    ],
+    "reference_balanced_accuracy": [
+     "Balanced accuracy, Train",
+     "pct"
+    ],
+    "reference_f1": [
+     "F1 (macro), Train",
+     "score"
+    ],
+    "reference_precision": [
+     "Precision (macro), Train",
+     "pct"
+    ],
+    "reference_recall": [
+     "Recall (macro), Train",
+     "pct"
+    ],
+    "reference_mcc": [
+     "Matthews correlation, Train",
+     "score"
+    ],
+    "reference_roc_auc": [
+     "ROC AUC, Train",
+     "score"
+    ],
+    "reference_average_precision": [
+     "Average precision, Train",
+     "score"
+    ],
+    "reference_log_loss": [
+     "Log loss, Train",
+     "num"
+    ],
+    "reference_tpr": [
+     "True positive rate, Train",
+     "pct"
+    ],
+    "reference_fnr": [
+     "False negative rate, Train",
+     "pct"
+    ],
+    "reference_fpr": [
+     "False positive rate, Train",
+     "pct"
+    ],
+    "reference_tnr": [
+     "True negative rate, Train",
+     "pct"
+    ],
+    "reference_precision.0": [
+     "Precision of 0, Train",
+     "pct"
+    ],
+    "reference_recall.0": [
+     "Recall of 0, Train",
+     "pct"
+    ],
+    "reference_f1.0": [
+     "F1 of 0, Train",
+     "score"
+    ],
+    "reference_precision.1": [
+     "Precision of 1, Train",
+     "pct"
+    ],
+    "reference_recall.1": [
+     "Recall of 1, Train",
+     "pct"
+    ],
+    "reference_f1.1": [
+     "F1 of 1, Train",
+     "score"
+    ],
+    "reference_noise.f1": [
+     "F1 (macro), standard error, Train",
+     "score"
+    ]
+   },
+   "weight": 9
+  },
+  {
+   "id": "LabelDrift",
+   "key": "Label",
+   "name": "Label",
+   "group": "Drift",
+   "status": "warn",
+   "summary": "The label shifted (Jensen-Shannon distance 0.183, limit 0.1).",
+   "metrics": {
+    "score": 0.183115,
+    "strength": 1.83115,
+    "class_change": 1.65891
+   },
+   "seconds": 0.1,
+   "conditions": [
+    {
+     "status": "warn",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 1.83115,
+     "text": "Warns at or above 1",
+     "severity": "warn",
+     "low": null,
+     "high": 1,
+     "fmt": "num"
+    },
+    {
+     "status": "pass",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 1.83115,
+     "text": "Fails at or above 2",
+     "severity": "fail",
+     "low": null,
+     "high": 2,
+     "fmt": "num"
+    },
+    {
+     "status": "pass",
+     "metric": "class_change",
+     "label": "Largest change of one class, as a factor",
+     "value": 1.65891,
+     "text": "Warns at or above 2",
+     "severity": "warn",
+     "low": null,
+     "high": 2,
+     "fmt": "num"
+    }
+   ],
+   "labels": {
+    "score": [
+     "Drift score",
+     "num"
+    ],
+    "strength": [
+     "Drift strength",
+     "num"
+    ],
+    "class_change": [
+     "Largest change of one class, as a factor",
+     "num"
+    ]
+   },
+   "weight": 5
+  },
+  {
+   "id": "LabelDrift",
+   "key": "LabelDrift",
+   "name": "Label drift",
+   "group": "Drift",
+   "status": "pass",
+   "summary": "The label is stable (PSI 0.188, limit 0.2).",
+   "metrics": {
+    "score": 0.187539,
+    "strength": 0.937694,
+    "class_change": 1.65891
+   },
+   "seconds": 0.1,
+   "conditions": [
+    {
+     "status": "pass",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 0.937694,
+     "text": "Warns at or above 1",
+     "severity": "warn",
+     "low": null,
+     "high": 1,
+     "fmt": "num"
+    },
+    {
+     "status": "pass",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 0.937694,
+     "text": "Fails at or above 2",
+     "severity": "fail",
+     "low": null,
+     "high": 2,
+     "fmt": "num"
+    }
+   ],
+   "labels": {
+    "score": [
+     "Drift score",
+     "num"
+    ],
+    "strength": [
+     "Drift strength",
+     "num"
+    ],
+    "class_change": [
+     "Largest change of one class, as a factor",
+     "num"
+    ]
+   },
+   "weight": 5
+  },
+  {
+   "id": "LabelDrift",
+   "key": "LabelDrift (2)",
+   "name": "Label drift (2)",
+   "group": "Drift",
+   "status": "fail",
+   "summary": "The label shifted (Total variation distance 0.212, limit 0.1).",
+   "metrics": {
+    "score": 0.2125,
+    "strength": 2.125,
+    "class_change": 1.65891
+   },
+   "seconds": 0.1,
+   "conditions": [
+    {
+     "status": "warn",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 2.125,
+     "text": "Warns at or above 1",
+     "severity": "warn",
+     "low": null,
+     "high": 1,
+     "fmt": "num"
+    },
+    {
+     "status": "fail",
+     "metric": "strength",
+     "label": "Drift strength",
+     "value": 2.125,
+     "text": "Fails at or above 2",
+     "severity": "fail",
+     "low": null,
+     "high": 2,
+     "fmt": "num"
+    }
+   ],
+   "labels": {
+    "score": [
+     "Drift score",
+     "num"
+    ],
+    "strength": [
+     "Drift strength",
+     "num"
+    ],
+    "class_change": [
+     "Largest change of one class, as a factor",
+     "num"
+    ]
+   },
+   "weight": 5
+  },
+  {
+   "id": "IndexOverlap",
+   "key": "IndexOverlap",
+   "name": "Shared IDs",
+   "group": "Split",
+   "status": "skip",
+   "summary": "Needs an ID column (index=)",
+   "metrics": {},
+   "seconds": 0.1,
+   "conditions": [],
+   "labels": {},
+   "weight": 8
+  }
+ ],
+ "at": "2026-02-01T00:00:00+00:00",
+ "tags": {
+  "batch": "2"
+ }
+}

@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.venv/
+build/
+dist/
+
+# Editors and secrets
+.vscode/
+.idea/
+.env
+
+# What a run writes into this folder
+/runs/
+/report.html
+/trends.html
+
+# Older versions and reports, for this computer only
+/backups/
+/Claude outputs/

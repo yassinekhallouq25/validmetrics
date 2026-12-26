@@ -1,0 +1,418 @@
+# Checks
+
+56 checks for tables: 51 in four groups, and 5 that need settings from you. The limits are defaults; change them with `.expect(...)`. "Reference" is the data you compare with, usually the training set or an earlier batch.
+
+- [All checks](#all-checks)
+- [What a pass covers](#what-a-pass-covers)
+- [Checks that know the rows](#checks-that-know-the-rows)
+- [All plots](#all-plots)
+- [The three packages side by side](#the-three-packages-side-by-side)
+- [Where each Deepchecks check went](#where-each-deepchecks-check-went)
+- [Where each Evidently metric went](#where-each-evidently-metric-went)
+- [Not covered](#not-covered)
+- [Weaknesses found in the originals](#weaknesses-found-in-the-originals)
+- [How chance is handled](#how-chance-is-handled)
+
+## All checks
+
+With few rows, limits on separation scores and quality move to what chance cannot explain. So do the limits on equal rows in a table with few different values.
+
+### Data quality
+
+These look at one dataset on its own, such as your raw data before you split it. If you pass a second one, they ignore it. What changed between two datasets is under [Drift](#drift).
+
+| Check | Question | Default limits |
+|---|---|---|
+| `ColumnProfile` | What is in each column? | For information |
+| `MissingValues` | How complete is each column? | Missing values in the worst column: warns above 5%, fails above 50%; Rows with no values at all: warns if it is not 0 |
+| `HiddenMissing` | Are gaps hidden behind values such as 'N/A', -999, 1900-01-01 or infinity? | Columns affected: warns if it is not 0 |
+| `DuplicateRows` | Are the same rows counted more than once? | Share of duplicate rows: warns above 1%, fails above 10% |
+| `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
+| `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
+| `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
+| `MixedTypes` | Does a column mix numbers and words, or store only some of its numbers as text? | Columns with mixed types: warns if it is not 0 |
+| `SpellingVariants` | Is one category written several ways? | Categories with several spellings: warns if it is not 0 |
+| `JunkText` | Do any text values contain nothing but symbols? | Highest share of symbol-only values: warns above 0.1% |
+| `BrokenText` | Did encoding or export problems damage any text? | Highest share of damaged values in a column: warns above 0.2%, fails above 5% |
+| `StringLengths` | Are any values much longer or shorter than the rest of their column? | Highest share of unusual lengths: warns above 1% |
+| `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 5% |
+| `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1% |
+| `ClassBalance` | Is any class too rare to learn or measure? | Smallest class share: warns below 5%; Classes: warns below 2 |
+| `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against the average: warns at or above 20% |
+| `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
+| `LabelLeakage` | Can a single feature give the label away? | Strongest single-feature power: warns at or above 80%, fails at or above 95% |
+| `IdentifierLeakage` | Can the row's ID, date or position predict the label? | Strongest power of an ID, date or position: warns at or above 20%, fails at or above 80% |
+
+`HiddenMissing`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths` and `Outliers` look at the label too. To leave it out: `vm.Outliers().ignore("price")`.
+
+Three of them offer code that changes values. It only touches what is wrong for sure:
+
+- `HiddenMissing` replaces what can only be a gap, such as 'N/A', '?', 0000-00-00 or an age of -999. Under "Check first" is what can have a meaning of its own: a word such as 'none', 'NA' or 'missing', a '-', a -1 that comes right after 0, a 999, or a date such as 1900-01-01. Where it is a gap, name it: `vm.HiddenMissing(also=["none", 999, "1900-01-01"])`.
+- `SpellingVariants` merges the same words, such as 'New York', 'new-york' and 'NEW YORK '. "Check first" says that the difference can matter: a space or a sign beside a digit (A15, A 15 and A-15), an accent ('valide' and 'validé'), two words written as one ('West Side' and 'Westside'), or the case of one or two letters ('AA' and 'Aa'). `NewCategories` goes by the same rules.
+- `MixedTypes` makes a column all numbers when nothing gets lost by it. An 'unknown' is no loss, but '1,200', '5+', 'V57', the code 007 and a 'free' that stands for 0 are.
+
+In the label of a classification, and in a feature with up to 10 different values, words such as 'none' are often the name of a category, and so is -1 beside 0 and 1. There, they only count when they are rare, in less than 5% of the rows. When they are common, they are among what was not checked. A '-' doesn't count when the other categories are signs as well, such as '+'.
+
+1.5 and 15, or the grades A- and A, don't count as spellings of one category at all.
+
+`LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away.
+
+With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%.
+
+### Split
+
+| Check | Question | Default limits |
+|---|---|---|
+| `SampleSize` | Is there enough data on both sides to trust the results? | Rows: warns below 100; Size relative to the reference: warns below 1% |
+| `RowOverlap` | Do rows from the current data also appear in the reference? | Share of current rows also in the reference: warns if it is not 0%, fails above 5% |
+| `IndexOverlap` | Do the same IDs appear on both sides? | Share of current IDs also in the reference: warns if it is not 0%, fails above 1% |
+| `DateOverlap` | Does the current data start after the reference ends? | Share of current rows from before the reference ends: warns if it is not 0% |
+
+### Drift
+
+| Check | Question | Default limits |
+|---|---|---|
+| `SchemaMatch` | Does the current data have the columns and types the reference had? | Missing columns: fails if it is not 0; Columns with a changed type: warns if it is not 0; Unexpected columns: warns if it is not 0 |
+| `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30% |
+| `MultivariateDrift` | Can a model tell the two datasets apart, even when single features look fine? | Separation score (AUC): warns at or above 0.600, fails at or above 0.750 |
+| `NewMissingValues` | Do any columns have more missing values than before? | Biggest rise in missing values: warns above 1%, fails above 10% |
+| `CorrelationChange` | Do features still move together the way they did? | Changed correlations: warns if it is not 0 |
+| `NewCategories` | Does the current data contain categories the reference never had? | Highest share beyond what rare values explain: warns if it is not 0%, fails above 5% |
+| `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 1%, fails above 10% |
+| `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
+| `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
+| `PowerChange` | Do features relate to the label the way they did before? | Largest change in single-feature power: warns at or above 20% |
+| `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
+| `StatisticsChange` | How far did the average and the spread of each number move? | For information |
+
+### Model
+
+| Check | Question | Default limits |
+|---|---|---|
+| `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0 |
+| `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference |
+| `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference |
+| `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
+| `QualityOverTime` | Does quality hold up from the first rows to the last? | Quality lost from start to end: warns at or above 10%, fails at or above 25% |
+| `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80% |
+| `SegmentHeatmap` | How does quality vary across two features at once? | For information |
+| `ConfusionMatrix` | Which classes get mistaken for which? | For information |
+| `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
+| `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
+| `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5% |
+| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error: warns at or above 50% |
+| `FeatureImportance` | Which features does the model actually rely on? | For information |
+| `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
+| `PredictionSpeed` | How long does the model take to answer? | For information |
+| `ModelInfo` | Which model is this, exactly? | For information |
+
+These limits compare with the reference, with a simple model or with chance. Whether a score is good enough for you is something that only you can say, such as `suite["ClassificationQuality"].expect("f1", vm.gte(0.8))`. Without a reference and without a limit of yours, the scores are for information, and the report says so.
+
+F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.
+
+ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class.
+
+### Checks that need settings
+
+No suite includes these, because they need something from you.
+
+| Check | What it does |
+|---|---|
+| `RowRules({"age": [rules.in_range(0, 120)]})` | Tests every row against rules for ranges, lists, patterns, words, JSON, SQL, Python and your own functions |
+| `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. It also measures how often each group gets the positive class, and the recall of that class. Those two have no limit until you set one on `selection_gap` or `recall_gap` |
+| `ModelComparison({"old": a, "new": b})` | Ranks models and says how sure the lead is |
+| `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
+| `MultilabelQuality("labels", "predicted_labels")` | Several labels per row |
+
+## What a pass covers
+
+These checks go through several things, and can't always check all of them. The result says what was left out and why, `result.left_out` has the whole list, and the metric `coverage` is the share that was checked. To insist on all of it, set a limit: `.expect("coverage", vm.eq(1))`. When nothing is left to check, the check is skipped.
+
+| Check | Goes through | Leaves out |
+|---|---|---|
+| `FeatureDrift` | features | dates, columns of numbers without a value on one side, and columns with too few rows to tell |
+| `NewCategories` | category features | columns without a value in the current data |
+| `OutOfRange` | number features | the same, and columns with fewer than 20 values in the reference |
+| `PowerChange` | features | columns without a value on one side |
+| `CorrelatedFeatures` | pairs of features | all beyond the first 60 columns (`max_columns`), and pairs with fewer than 20 rows that have both |
+| `CorrelationChange` | pairs of features | the same with 40 columns, and columns that hardly vary on one side |
+| `HiddenMissing` | columns | those where 'none', 'missing' or -1 is so common that it can be a category |
+| `SpellingVariants` | category columns | columns with more than 5,000 different values |
+| `Outliers` | columns of numbers or dates | columns with fewer than 20 values |
+| `QualityOverTime` | periods | periods with fewer than 20 rows (`min_rows`) |
+| `GroupFairness` | groups | groups with fewer than 30 rows (`min_rows`), or without another one to compare with |
+| `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
+| `RowRules` | rules | rules for a column without any value |
+
+A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
+
+`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`).
+
+## Checks that know the rows
+
+These checks tell which rows of the current data are behind what they found. `report["DuplicateRows"].rows` is True for each of them, and the report shows a few.
+
+`MissingValues`, `HiddenMissing`, `DuplicateRows`, `ConflictingLabels`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths`, `Outliers`, `UnusualRows`, `UnlabelledSegments`, `RowOverlap`, `IndexOverlap`, `DateOverlap`, `NewMissingValues`, `NewCategories`, `OutOfRange`, `NewLabels`, `MissingPredictions`, `ClassificationQuality`, `WeakSegments`, `RowRules` and `MultilabelQuality`.
+
+`GroupBy` has the rows of the check that it repeats.
+
+## All plots
+
+A report lists all of its plots under *Plots*. Each column also has its distribution, the label by its values, and its path over time, under *Features*.
+
+| Plot | Check |
+|---|---|
+| Correlation matrix. Pick a cell to see its two features against each other: as dots, box plots or shares | `CorrelatedFeatures` |
+| Missing share by column | `MissingValues` |
+| How often rows repeat | `DuplicateRows` |
+| Share of extreme values by column | `Outliers` |
+| Share of rows by class | `ClassBalance` |
+| Labels found on conflicting rows | `ConflictingLabels` |
+| Unlabelled share by group | `UnlabelledSegments` |
+| Predictive power of each feature alone, and of IDs, dates and position | `LabelLeakage`, `IdentifierLeakage` |
+| Distributions before and now, for each feature, the label and the prediction | `FeatureDrift`, `LabelDrift`, `PredictionDrift` |
+| Matrix of the correlations that changed, with both datasets for the cell you pick | `CorrelationChange` |
+| Features that tell the datasets apart | `MultivariateDrift` |
+| Missing share and predictive power, before and now | `NewMissingValues`, `PowerChange` |
+| Share of values outside the known range | `OutOfRange` |
+| How many rows are behind the scores | `MissingPredictions` |
+| F1, precision and recall by class | `ClassificationQuality` |
+| ROC curve and precision-recall curve, for each class | `ClassificationQuality` |
+| Predicted probability by true class | `ThresholdExplorer`, and `ClassificationQuality` with three or more classes |
+| Confusion matrix, for both datasets | `ConfusionMatrix` |
+| Precision and recall by threshold, with a slider | `ThresholdExplorer` |
+| Gains curve | `GainsCurve` |
+| Calibration curve | `Calibration` |
+| Predicted against actual, one dot per row | `RegressionQuality` |
+| Distribution of the errors | `RegressionErrors` |
+| Quality over time, and predicted and actual numbers over time | `QualityOverTime` |
+| Quality by segment, and a heatmap around each weak one | `WeakSegments` |
+| Quality across two features as a heatmap | `SegmentHeatmap` |
+| Your model against simple ones | `BaselineComparison` |
+| Feature importance | `FeatureImportance` |
+| Training curve of a boosted model | `TrainingCurve` |
+| Quality by group, models compared, rows that follow each rule, F1 by label | `GroupFairness`, `ModelComparison`, `RowRules`, `MultilabelQuality` |
+
+## The three packages side by side
+
+What each package calls its check. *Old* means Evidently's older tests and metrics, which its current version keeps under `evidently.legacy`. A dash means that I found none.
+
+### Data quality, side by side
+
+| What it checks | Deepchecks | Evidently | validmetrics |
+|---|---|---|---|
+| What is in each column | ColumnsInfo | MeanValue, MinValue, RowCount and 7 more | ColumnProfile |
+| Missing values | PercentOfNulls | MissingValueCount, EmptyRowsCount and 2 more | `MissingValues` |
+| Hidden gaps, such as 'N/A' | MixedNulls | TestNumberOfDifferentMissingValues (old) | `HiddenMissing` |
+| Repeated rows | DataDuplicates | DuplicatedRowCount | `DuplicateRows` |
+| Repeated columns | – | DuplicatedColumnsCount, AlmostDuplicatedColumnsCount | `DuplicateColumns` |
+| Same input, different label | ConflictingLabels | TestConflictTarget, TestConflictPrediction (old) | `ConflictingLabels` |
+| Columns with one value | IsSingleValue | ConstantColumnsCount, AlmostConstantColumnsCount | `ConstantColumns` |
+| Numbers mixed with words, or stored as text in some rows | MixedDataTypes | – | `MixedTypes` |
+| One category, several spellings | StringMismatch | – | `SpellingVariants` |
+| Values made only of symbols | SpecialCharacters | – | `JunkText` |
+| Broken characters | – | – | `BrokenText` |
+| Odd text lengths | StringLengthOutOfBounds | – | `StringLengths` |
+| Extreme or absurd values | – | – | `Outliers` |
+| Unusual rows | OutlierSampleDetection | – | `UnusualRows` |
+| Rare classes | ClassImbalance | ClassificationClassBalance (old) | `ClassBalance` |
+| Labels missing more in some groups | – | – | `UnlabelledSegments` |
+| Correlated features | FeatureFeatureCorrelation | CorrelationMatrix, DatasetCorrelations and 2 more | `CorrelatedFeatures` |
+| A feature that gives the label away | FeatureLabelCorrelation | TestTargetFeaturesCorrelations (old) | `LabelLeakage` |
+| An ID or date that predicts the label | IdentifierLabelCorrelation | – | `IdentifierLeakage` |
+
+### Split, side by side
+
+| What it checks | Deepchecks | Evidently | validmetrics |
+|---|---|---|---|
+| Enough rows on both sides | DatasetsSizeComparison | TestNumberOfRows (old) | `SampleSize` |
+| Same rows on both sides | TrainTestSamplesMix | – | `RowOverlap` |
+| Same IDs on both sides | IndexTrainTestLeakage | – | `IndexOverlap` |
+| Dates that overlap | DateTrainTestLeakageDuplicates, DateTrainTestLeakageOverlap | – | `DateOverlap` |
+
+### Drift, side by side
+
+| What it checks | Deepchecks | Evidently | validmetrics |
+|---|---|---|---|
+| Columns or types that changed | – | TestColumnsType, TestNumberOfColumns (old) | `SchemaMatch` |
+| Drift of each feature | FeatureDrift | ValueDrift, DriftedColumnsCount | `FeatureDrift` |
+| Drift of all features together | MultivariateDrift | – | `MultivariateDrift` |
+| More missing values than before | – | MissingValueCount | `NewMissingValues` |
+| Correlations that changed | – | TestCorrelationChanges (old) | `CorrelationChange` |
+| New categories | NewCategoryTrainTest, StringMismatchComparison | TestCatColumnsOutOfListValues (old) | `NewCategories` |
+| Numbers outside the known range | – | TestNumColumnsOutOfRangeValues (old) | `OutOfRange` |
+| Drift of the label | LabelDrift | ValueDrift | `LabelDrift` |
+| New classes in the label | NewLabelTrainTest | TestValueList (old) | `NewLabels` |
+| Features that predict the label differently | FeatureLabelCorrelationChange | TestTargetFeaturesCorrelations (old) | `PowerChange` |
+| Drift of the predictions | PredictionDrift | ValueDrift | `PredictionDrift` |
+| Averages that moved | – | MeanValue | `StatisticsChange` |
+
+### Model, side by side
+
+| What it checks | Deepchecks | Evidently | validmetrics |
+|---|---|---|---|
+| Rows without a prediction | – | MissingValueCount | `MissingPredictions` |
+| Scores for classes | SingleDatasetPerformance, TrainTestPerformance, RocReport | Accuracy, F1Score, RocAuc and 11 more | `ClassificationQuality` |
+| Scores for numbers | SingleDatasetPerformance, TrainTestPerformance | MAE, RMSE, R2Score and 3 more | `RegressionQuality` |
+| Better than a simple model? | SimpleModelComparison | DummyAccuracy, DummyMAE and 11 more | `BaselineComparison` |
+| Quality from first to last rows | – | RegressionPreset | `QualityOverTime` |
+| Groups where the model is weak | WeakSegmentsPerformance | ClassificationQualityByFeatureTable, RegressionErrorBiasTable (old) | `WeakSegments` |
+| Quality across two features | SegmentPerformance | – | `SegmentHeatmap` |
+| Confusion matrix | ConfusionMatrixReport | ClassificationPreset | `ConfusionMatrix` |
+| Moving the decision threshold | – | ClassificationPreset | `ThresholdExplorer` |
+| Gains and lift | – | ClassificationLiftCurve, ClassificationLiftTable (old) | `GainsCurve` |
+| Calibration | CalibrationScore | – | `Calibration` |
+| Errors that lean one way | RegressionErrorDistribution, RegressionSystematicError | MeanError | `RegressionErrors` |
+| Features the model relies on | UnusedFeatures | DataDriftTable (old) | `FeatureImportance` |
+| Boosting trained too long | BoostingOverfit | – | `TrainingCurve` |
+| Prediction speed | ModelInferenceTime | – | `PredictionSpeed` |
+| Type and settings of the model | ModelInfo | – | `ModelInfo` |
+
+### Checks you set up yourself, side by side
+
+| What it checks | Deepchecks | Evidently | validmetrics |
+|---|---|---|---|
+| Your own rules for values | – | InRangeValueCount, InListValueCount and 4 more | `RowRules` |
+| Fairness between groups | PerformanceBias | – | `GroupFairness` |
+| Several models compared | MultiModelPerformanceReport | – | `ModelComparison` |
+| Any check, once per group | – | GroupBy | `GroupBy` |
+| Several labels per row | – | – | `MultilabelQuality` |
+
+## Where each Deepchecks check went
+
+Its checks for tables, with the old names it still accepts.
+
+| Deepchecks | Here |
+|---|---|
+| ClassImbalance | `ClassBalance` |
+| ColumnsInfo | `ColumnProfile` |
+| ConflictingLabels | `ConflictingLabels` |
+| DataDuplicates | `DuplicateRows` |
+| FeatureFeatureCorrelation | `CorrelatedFeatures` |
+| FeatureLabelCorrelation | `LabelLeakage` |
+| FeatureLabelCorrelationChange | `PowerChange` |
+| IdentifierLabelCorrelation | `IdentifierLeakage` |
+| IsSingleValue | `ConstantColumns` |
+| MixedDataTypes | `MixedTypes` |
+| MixedNulls | `HiddenMissing` |
+| PercentOfNulls | `MissingValues` |
+| OutlierSampleDetection | `UnusualRows`, and `Outliers` for a few absurd values |
+| SpecialCharacters | `JunkText`, `BrokenText` |
+| StringLengthOutOfBounds | `StringLengths` |
+| StringMismatch | `SpellingVariants` |
+| StringMismatchComparison | `NewCategories` |
+| DatasetsSizeComparison | `SampleSize` |
+| DateTrainTestLeakageDuplicates, DateTrainTestLeakageOverlap | `DateOverlap` |
+| IndexTrainTestLeakage | `IndexOverlap` |
+| TrainTestSamplesMix | `RowOverlap` |
+| CategoryMismatchTrainTest, NewCategoryTrainTest | `NewCategories` |
+| NewLabelTrainTest | `NewLabels` |
+| FeatureDrift, TrainTestFeatureDrift | `FeatureDrift` |
+| LabelDrift, TrainTestLabelDrift | `LabelDrift` |
+| PredictionDrift, TrainTestPredictionDrift | `PredictionDrift` |
+| MultivariateDrift, WholeDatasetDrift | `MultivariateDrift` |
+| SingleDatasetPerformance, TrainTestPerformance | `ClassificationQuality`, `RegressionQuality` |
+| ConfusionMatrixReport | `ConfusionMatrix` |
+| RocReport | `ClassificationQuality` |
+| CalibrationScore | `Calibration` |
+| SimpleModelComparison | `BaselineComparison` |
+| MultiModelPerformanceReport | `ModelComparison` |
+| WeakSegmentsPerformance | `WeakSegments` |
+| SegmentPerformance | `SegmentHeatmap` |
+| PerformanceBias | `GroupFairness` |
+| RegressionErrorDistribution, RegressionSystematicError | `RegressionErrors` |
+| UnusedFeatures | `FeatureImportance` |
+| BoostingOverfit | `TrainingCurve` |
+| ModelInferenceTime, ModelInfo | `PredictionSpeed`, `ModelInfo` |
+
+## Where each Evidently metric went
+
+Its metrics for tables, and its tests for strings.
+
+| Evidently | Here |
+|---|---|
+| RowCount, ColumnCount, DatasetStats, DataSummaryPreset, ValueStats | `ColumnProfile` |
+| MinValue, MaxValue, MeanValue, MedianValue, StdValue, SumValue, QuantileValue, UniqueValueCount | `ColumnProfile`, as metrics such as `mean.price` or `q95.price`, and `StatisticsChange` to compare with the reference |
+| MissingValueCount, DatasetMissingValueCount, EmptyRowsCount, EmptyColumnsCount | `MissingValues`, and `NewMissingValues` to compare with the reference |
+| ConstantColumnsCount, AlmostConstantColumnsCount | `ConstantColumns` |
+| DuplicatedRowCount, DuplicatedColumnsCount, AlmostDuplicatedColumnsCount | `DuplicateRows`, `DuplicateColumns` |
+| InRangeValueCount, OutRangeValueCount, InListValueCount, OutListValueCount, CategoryCount, ColumnTest, RowTestSummary | `RowRules`, and `OutOfRange` or `NewCategories` to compare with the reference |
+| CorrelationMatrix, ColumnCorrelationMatrix, ColumnCorrelations, DatasetCorrelations, ColumnInteractionPlot | `CorrelatedFeatures`, `CorrelationChange` |
+| ValueDrift, DriftedColumnsCount, DataDriftPreset | `FeatureDrift` |
+| ClassificationPreset, Accuracy, Precision, Recall, F1Score, RocAuc, LogLoss, TPR, TNR, FPR, FNR, and the ByLabel versions | `ClassificationQuality` |
+| RegressionPreset, MAE, RMSE, MAPE, R2Score, MeanError, AbsMaxError | `RegressionQuality` |
+| All Dummy metrics and presets | `BaselineComparison`, as metrics such as `constant.accuracy` |
+| ROC and PR curves, PR table, probability distribution, class separation | `ClassificationQuality`, `ThresholdExplorer` |
+| Lift curve, lift table | `GainsCurve` |
+| Quality by feature, error bias table | `WeakSegments`, `SegmentHeatmap`, `RegressionErrors` |
+| Error distribution, error normality, top errors | `RegressionErrors` |
+| Predicted against actual, errors over time | `RegressionQuality`, `QualityOverTime` |
+| Conflicting target, conflicting prediction | `ConflictingLabels` |
+| Target by feature, values over time | Each feature in the report |
+| Mean within a number of standard deviations | `StatisticsChange`, as `mean_shift.price` |
+| GroupBy | `GroupBy` |
+| Contains, DoesNotContain, IncludesWords, ExcludesWords, BeginsWith, EndsWith, RegExp, ExactMatch, ItemMatch, ItemNoMatch, WordMatch, WordNoMatch, ContainsLink, TriggerWordsPresent | `rules` |
+| IsValidJSON, JSONMatch, JSONSchemaMatch, IsValidPython, IsValidSQL | `rules` |
+| TextLength, WordCount, SentenceCount, NonLetterCharacterPercentage | Worked out for every column of free text |
+| Drift methods: Anderson-Darling, chi-squared, Cramér-von Mises, energy, Fisher, G, Hellinger, Jensen-Shannon, KL, KS, Mann-Whitney, MMD, PSI, t, total variation, Wasserstein, z | `FeatureDrift(method=...)` |
+| Guardrails | `rules.broken(value, rules)` |
+| The older tests, such as TestColumnValueMean or TestShareOfMissingValues | A limit on the same number, such as `ColumnProfile().expect("mean.price", vm.between(10, 20))` |
+
+## Not covered
+
+- **Text, images and rankings:** the checks for whole texts, pictures and recommendations are taken out for now, together with entity tags, embeddings and a language model as judge. Strings in tables are covered.
+- **Evidently's platform:** tracing, prompt management, synthetic data, alerting, user accounts, and Spark.
+- **A few older extras of Evidently** that say less than what is here:
+  - TestPredictionFeaturesCorrelations and TestTargetPredictionCorrelation: how closely predictions follow each feature, and the label. See `FeatureImportance` and the quality scores.
+  - RegressionErrorNormality: a Q-Q plot of the errors. `RegressionErrors` has the heaviness of their tails as a number.
+- **The Epps-Singleton drift test.** It can't handle a column of mostly zeros, and with few rows on one side it finds drift in every second column that did not change. Use `method="mmd"`.
+
+## Weaknesses found in the originals
+
+I ran each case below on the published packages, through their public interface, and then on this package. Deepchecks 0.19.1 ran on Python 3.11 with NumPy 1.26 and scikit-learn 1.3. Evidently 0.7.23 ran with pandas 2.
+
+| What was tested | There | Here |
+|---|---|---|
+| Weak segments when mistakes are purely random (1,000 rows) | Deepchecks warned in 32 of 40 runs, because it finds and measures a segment on the same rows | 2 of 100 |
+| Weak segments after dividing the target by 100 | Deepchecks went from 15 of 15 found to 0 of 15, because of a fixed minimum gain | Same result in both units |
+| Titles of the largest regression errors | Deepchecks lists the largest *under*-estimates as "Largest over estimation errors" | Named by direction |
+| Default drift test, reference of 5,000 rows, unchanged batch of 100 | Evidently flagged 41 of 60, because it picks the method from the reference size alone | 5 of 600 |
+| Cramér-von Mises test on whole numbers, 300 unchanged rows against 3,000 | Evidently flagged 200 of 200, because it can't handle equal values | 12 of 200, with a limit of 5% |
+| PSI for a real shift, after adding one extreme value | Evidently fell from 0.94 to 0.0003 | 0.85 both times |
+| Import with the newest NumPy, pandas, scikit-learn and setuptools (December 2026) | Both failed | Works |
+| The condition on rare classes | Deepchecks warned about 500 rows of each class, and passed 20 against 980 | The other way round |
+| 5 gaps in a table of 4 rows and 3 columns | Evidently's DatasetMissingValueCount says 125% are missing | 42% |
+| DummyMAE of a model that is 50 too high everywhere | Evidently gives the 49.9 of the model itself | 15.9, by always predicting the average |
+
+Some of these may be fixed in later versions.
+
+## How chance is handled
+
+Most false alarms in this kind of tool come from small samples. These rules keep them down:
+
+- **Drift** has to be large enough to matter and larger than chance explains. The same goes for a class that became more or less common.
+- **Wide tables** give no more false alarms than narrow ones, because the evidence that a feature needs grows with their number. Each test can still flag a feature in a table with a thousand of them.
+- **A drift test that you name** raises a false alarm as rarely as its limit says, also with a small batch, many equal values, or 40 columns. The package's own tests simulate that for each of them. Welch's t test is the exception: with few rows and a long tail, it is wrong more often.
+- **Quality** drops have to exceed both your tolerance and the uncertainty of the score. In a small batch, a rare class can go unnoticed by chance, so that uncertainty also comes from the reference.
+- **Changed correlations and predictive power** have to stand out from chance too. The rows of both datasets are dealt out again at random, 20 times, as many to each side as before. A change only counts when it is far larger than in all of these. With few rows, the power of a feature is the average of several cross-validations. So a batch of 100 rows is not blamed for lacking what only a large table has.
+- **Segments** are found on half of the rows and tested on the other half.
+- **New categories** are compared with how often a column with many rare values shows new ones anyway. A new spelling of a known category always counts.
+- **Many categories**, such as a column of cities, get a test that stays right when most of them have only a few rows. A small batch never has them all, and that is no drift.
+- **Equal rows** are normal in a table with few different values, such as a survey. Limits on duplicate, shared and conflicting rows move up by what you would find with every column shuffled, doubled because real columns depend on each other.
+- **Correlations and leaks through an ID or date** have to be stronger than a column that says nothing would seem with this many rows.
+- **New missing values** only count when chance does not explain them.
+- **Unusual rows** are compared with the same values in shuffled combinations, so skewed columns and rare categories don't count as unusual.
+- **Out-of-range values and separation scores** have limits that depend on the number of rows.
+- **Absurd values** always count, even a single age of 999. What is absurd depends on how fast the rest of the column thins out, so the long tail of incomes or prices is not.
+- **Calibration** gaps are compared with the gap that perfect probabilities would show.
+
+I tested the full suite on 108 random datasets with nothing wrong in them, from 200 to 5,000 rows: 6 of about 4,900 results were false alarms. Two checks also fired 33 times for a real reason. The test models were weaker near their decision boundary (`WeakSegments`), and some were barely better than a small tree (`BaselineComparison`).
+
+I also cut 264 real tables that come with R packages in two at random, so that nothing can have changed. The checks for drift of features, labels, correlations and predictive power warned on 0 to 2 of them. `PredictionDrift` warned on 19, because those models knew their training half by heart.
+
+Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 500 or 1,000 rows and a class of 2%, 5% or 20%, and compared them with 5,000 rows. First with nothing changed in them, then with one thing changed.
+
+- **Nothing changed.** `CorrelationChange` and `ClassificationQuality` warned on at most 1.5% of the batches of a kind, and `PowerChange` on at most 6% of those that it judged. It skips a batch with fewer than three rows of a class, which were 147 of the 200 with 100 rows and a class of 2%.
+- **Something changed.** `CorrelationChange` noticed all of it. The other two need enough rows of the rare class. With a class of 20%, `PowerChange` noticed a feature that lost its power in 65% of the batches of 200 rows and in all of 500. With a class of 5%, that was 31% of 500 rows and 88% of 1,000. A model that guessed in half of the rows stood out in 90% of the batches of 500 rows with a class of 20%, but only in 10% of 1,000 rows with a class of 5%.
+
+So with fewer than about 50 rows of a class, a pass of these two says little. The result says so itself: in the batches where they noticed less than half, every pass came with "A smaller change can go unnoticed", and where they noticed all, none did. This is one simulated table. How much you can notice in yours depends on the model and on what changes.

@@ -1,0 +1,117 @@
+"""Rules for rows."""
+
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from validmetrics import rules as r
+
+
+@pytest.mark.parametrize(
+    "rule,good,bad",
+    [
+        (r.in_range(0, 10), [0, 10, 5.5], [-1, 11]),
+        (r.in_range(low=1), [1, 99], [0]),
+        (r.in_list(["a", "b"]), ["a"], ["c"]),
+        (r.not_in_list(["a"]), ["b"], ["a"]),
+        (r.length(2, 3), ["ab", "abc"], ["a", "abcd"]),
+        (r.contains(["cat", "dog"]), ["my CAT"], ["bird"]),
+        (r.contains(["cat", "dog"], how="all"), ["cat dog"], ["cat"]),
+        (r.excludes("cat"), ["dog"], ["Cats"]),
+        (r.has_words("cat"), ["a cat!"], ["concat"]),
+        (r.no_words(["C++"]), ["I use C"], ["I use c++."]),
+        (r.begins_with("a"), ["ab"], ["ba"]),
+        (r.ends_with("a"), ["ba"], ["ab"]),
+        (r.matches(r"^\d+$"), ["12"], ["1a"]),
+        (r.matches(r"\d+", whole=True), ["12"], ["1a"]),
+        (r.has_link(), ["see https://a.b/c"], ["see a.b"]),
+        (r.is_json(), ['{"a": 1}', "3", "null"], ["{a: 1}", "", "NaN", '{"a": -Infinity}']),
+        (
+            r.has_json_keys({"a": "integer"}),
+            ['{"a": 1, "b": 2}'],
+            ['{"a": true}', '{"b": 1}', "[1]"],
+        ),
+        (r.has_json_keys({"a": "number"}, exact=True), ['{"a": 1.5}'], ['{"a": 1, "b": 2}']),
+        (r.is_python(), ["x = 1"], ["x ="]),
+        (r.custom("even", lambda v: v % 2 == 0), [2], [3]),
+    ],
+)
+def test_rules(rule, good, bad):
+    df = pd.DataFrame({"v": pd.Series([*good, *bad, None], dtype=object)})
+    assert rule(df, "v").tolist()[:-1] == [True] * len(good) + [False] * len(bad)
+    assert rule(df, "v").isna().iloc[-1]
+
+
+def test_rules_across_columns():
+    df = pd.DataFrame(
+        {
+            "a": ["x", "y"],
+            "same": ["x", "z"],
+            "list": [["x", "q"], ["q"]],
+            "j": ['{"p":1,"q":2}', "1"],
+            "k": ['{"q": 2, "p": 1}', "2"],
+            "t": ["red car", "blue car"],
+            "w": [["Red"], ["green"]],
+        }
+    )
+    for rule, column in (
+        (r.equals("same"), "a"),
+        (r.in_column("list"), "a"),
+        (r.json_equals("k"), "j"),
+        (r.has_words_from("w"), "t"),
+    ):
+        assert rule(df, column).tolist() == [True, False], rule.name
+    for rule, column in ((r.not_in_column("list"), "a"), (r.no_words_from("w"), "t")):
+        assert rule(df, column).tolist() == [False, True], rule.name
+    assert r.unique()(pd.DataFrame({"a": [1, 1, 2]}), "a").tolist() == [False, False, True]
+    assert r.not_null()(pd.DataFrame({"a": [1, None]}), "a").tolist() == [True, False]
+    assert r.broken("hi", [r.length(5), r.contains("h")]) == ["has at least 5 characters"]
+
+
+def test_sql_rule():
+    pytest.importorskip("sqlglot")
+    df = pd.DataFrame({"q": ["SELECT a FROM t WHERE b = 1", "SELECT FROM WHERE", "hello"]})
+    assert r.is_sql()(df, "q").tolist() == [True, False, False]
+
+
+def test_row_rules():
+    df = pd.DataFrame({"age": [20, 30, 200, None], "mail": ["a@b.c", "x", "c@d.e", "e@f.g"]})
+    rules = {"age": r.in_range(0, 120), "mail": [r.matches("@"), r.not_null()]}
+    res = vm.RowRules(rules).run(vm.Dataset(df))
+    assert res.status == "fail" and res.metrics["pass_share"] == 0.5
+    assert [row[0] for row in res.blocks[1]["rows"]] == ["1", "2"]
+    assert list(res.rows) == [False, True, True, False]
+    assert vm.RowRules({"mail": r.not_null()}).run(vm.Dataset(df)).status == "pass"
+
+
+def test_rules_of_the_same_kind():
+    """Each one counts, whatever it is called."""
+    df = pd.DataFrame({"x": [1, 2, 3, 3]})
+    rules = {"x": [r.in_list([1, 2]), r.in_list([2, 3]), r.in_list([2, 3])]}
+    names = ["x is one of 1, 2", "x is one of 2, 3", "x is one of 2, 3 (2)"]
+    assert list(r.apply(df, rules)) == names
+    res = vm.RowRules(rules).run(df)
+    assert [res.metrics[f"pass.{name}"] for name in names] == [0.5, 0.75, 0.75]
+    assert res.status == "fail" and list(res.rows) == [True, False, True, True]
+    assert r.broken(3, rules["x"]) == ["is one of 1, 2"]
+    assert r.not_in_list(list("abcde")).name == "is none of 'a', 'b', 'c' and 2 more"
+    with pytest.raises(TypeError, match="is not a rule"):
+        vm.RowRules({"x": [r.unique]})
+
+
+def test_rules_without_values_to_judge():
+    df = pd.DataFrame({"x": [None] * 20, "y": [1.0, None] * 10}, dtype=float)
+    nothing = vm.RowRules({"x": r.in_range(0, 1)}).run(df)
+    assert nothing.status == "skip" and "x is from 0 to 1 (no values)" in nothing.summary
+    rules = {"x": r.in_range(0, 1), "y": r.in_range(0, 9)}
+    res = vm.RowRules(rules).run(df)
+    assert res.status == "pass" and res.summary == (
+        "No value breaks a rule. 30 missing values were not judged. Not checked: x is from 0 to 1 "
+        "(no values)."
+    )
+    assert res.metrics["coverage"] == 0.5 and res.metrics["judged.y is from 0 to 9"] == 0.5
+    assert vm.RowRules(rules).expect("coverage", vm.eq(1)).run(df).status == "fail"
+    gate = vm.RowRules(rules).expect("pass.x is from 0 to 1", vm.gte(1)).require().run(df)
+    assert gate.status == "fail" and "because its column has no values" in gate.summary
+    present = vm.RowRules({"y": [r.in_range(0, 9), r.not_null()]}).run(df)
+    assert present.summary == "50% of rows follow every rule."  # not_null judges every gap

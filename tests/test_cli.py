@@ -1,0 +1,78 @@
+"""The command line."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from samples import frame01
+from validmetrics.cli import main
+
+
+def test_cli(tmp_path, capsys):
+    names = ("cur.csv", "ref.csv", "report.html", "trends.html", "runs")
+    cur, ref, report, trends, runs = (str(tmp_path / name) for name in names)
+    frame01(seed=1, shift=1).to_csv(cur, index=False)
+    frame01(seed=2).to_csv(ref, index=False)
+    args = ["run", "--current", cur, "--reference", ref, "--label", "y", "--suite", "drift"]
+    args += ["--html", report, "--history", runs]
+    assert main(args) == 1
+    assert main([*args, "--fail-on", "never"]) == 0
+    assert main(["history", runs, "--html", trends]) == 0
+    assert Path(report).exists() and Path(trends).exists()
+    assert '"names":["cur.csv","ref.csv"]' in Path(report).read_text(encoding="utf-8")
+    assert '"type":"rows"' in Path(report).read_text(encoding="utf-8")
+    main([*args, "--no-examples"])
+    assert '"type":"rows"' not in Path(report).read_text(encoding="utf-8")
+    assert main(["run", "--current", cur, "--label", "nope"]) == 2
+
+
+def test_cli_threshold(tmp_path, capsys):
+    path, out = str(tmp_path / "scores.csv"), tmp_path / "out.json"
+    frame01(seed=1).assign(p=np.linspace(0, 1, 1500)).to_csv(path, index=False)
+    args = ["run", "--current", path, "--label", "y", "--proba", "p", "--suite", "performance"]
+    args += ["--fail-on", "never", "--json", str(out)]
+    assert main([*args, "--threshold", "0.9"]) == 0
+    checks = {c["id"]: c for c in json.loads(out.read_text(encoding="utf-8"))["checks"]}
+    share_called_1 = checks["ClassificationQuality"]["metrics"]
+    assert share_called_1["tpr"] < 0.2
+    assert main([*args, "--threshold", "9"]) == 2
+    assert "from 0 to 1" in capsys.readouterr().err
+
+
+def test_cli_tells_a_failed_check_from_no_verdict(tmp_path, capsys):
+    path, empty = str(tmp_path / "new.csv"), str(tmp_path / "empty.csv")
+    df = frame01(seed=1).assign(p=lambda d: d["y"], stars=np.arange(1500) % 5)
+    df.to_csv(path, index=False)
+    Path(empty).write_text("", encoding="utf-8")
+
+    def ends(*args, current=path):
+        code = main(["run", "--current", current, "--label", "y", "--prediction", "p", *args])
+        return code, capsys.readouterr().err
+
+    assert ends("--suite", "performance") == (0, "")
+    main(["run", "--current", path, "--label", "y", "--prediction", "p", "--positive", "0"])
+    assert "Predicts y (2 classes). The positive class is 0" in capsys.readouterr().out
+    required = ends("--suite", "performance", "--require", "BaselineComparison")
+    assert required[0] == 1  # skipped, although you count on it
+    for code, said in (
+        ends("--suite", "drift"),  # everything skipped
+        ends("--require", "Typo"),
+        ends(current=empty),
+        ends(current=str(tmp_path / "new.xlsx")),
+        ends("--html", str(Path(empty) / "r.html")),  # not a folder
+    ):
+        assert code == 2 and said.startswith("validmetrics: ") and "Traceback" not in said, said
+    assert ends("--suite", "drift", "--fail-on", "never")[0] == 0
+    assert main(["history", str(tmp_path / "none"), "--html", "x.html"]) == 2
+    main(["run", "--current", path, "--label", "stars", "--suite", "integrity"])
+    assert "validmetrics: stars holds 5 different whole numbers" in capsys.readouterr().err
+
+
+def test_cli_can_stop_at_warnings(tmp_path):
+    path = str(tmp_path / "new.csv")
+    frame01().assign(stars=np.arange(1500) % 5).to_csv(path, index=False)
+    args = ["run", "--current", path, "--label", "stars", "--suite", "integrity"]
+    assert main(args) == 0  # it only says that stars could be amounts
+    assert main([*args, "--fail-on", "warn"]) == 1
+    assert main([*args, "--fail-on", "warn", "--task", "classification"]) == 0

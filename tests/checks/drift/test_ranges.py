@@ -1,0 +1,23 @@
+"""Values outside the known range."""
+
+import validmetrics as vm
+from samples import ds, frame
+
+
+def test_out_of_range():
+    cur, ref = frame(seed=1), frame(seed=2)
+    cur.loc[0, "a"] = ref["a"].max() + 0.1
+    res = vm.OutOfRange().run(ds(cur), ds(ref))
+    assert res.status == "pass" and res.metrics["outside_values"] > 0 and res.rows[0]
+    assert res.summary.endswith(
+        "just outside the known range, which is normal for data of this size."
+    )
+    inside = vm.OutOfRange().run(ds(ref.head(500)), ds(ref))
+    assert inside.summary == "Numbers stay within the range of the reference."
+    cur.loc[[1, 2], "a"] = [999.0, 640.0]  # too few to matter as a share
+    res = vm.OutOfRange().run(ds(cur), ds(ref))
+    assert res.status == "warn" and list(res.rows[res.rows].index) == [1, 2]
+    assert res.summary == "2 values lie far outside the known range, such as 999 in a."
+    cur.loc[:199, "a"] *= 1000  # another unit
+    res = vm.OutOfRange().run(ds(cur), ds(ref))
+    assert res.status == "fail" and list(res.features) == ["a"]

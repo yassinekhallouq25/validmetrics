@@ -1,0 +1,77 @@
+"""Columns as counts: rows per category or per bin, for a comparison or for a drawing."""
+
+from __future__ import annotations
+
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+from .kinds import CAT, NUM
+from .values import categories, finite
+
+OTHER = "(other)"
+BINS = 24  # bars at most
+
+
+def counts_of(ref: pd.Series, cur: pd.Series, most: Optional[int] = None) -> tuple:
+    """(names, counts, counts) of the categories on both sides.
+
+    With ``most``, only so many of those that are common on either side, and the rest as one.
+    """
+    a, b = categories(ref).value_counts(), categories(cur).value_counts()
+    share = (a / a.sum()).add(b / b.sum(), fill_value=0)
+    # Equal ones in the order of their names, which has nothing to do with the rows.
+    names = list(share.sort_index().sort_values(ascending=False, kind="stable").index[:most])
+    kept = [side.reindex(names, fill_value=0).to_numpy(dtype=float) for side in (a, b)]
+    if len(share) > len(names):
+        names = [*names, OTHER]
+        kept = [np.append(k, side.sum() - k.sum()) for k, side in zip(kept, (a, b))]
+    return names, *kept
+
+
+def rare_share(classes: int) -> float:
+    """A class with a smaller share of the rows is a rare one. Of 40 classes, none can have 5%.
+    Then that is half of an equal share."""
+    return min(0.05, 0.5 / classes)
+
+
+def binned(ref: np.ndarray, cur: np.ndarray, bins: int = 10):
+    """Counts per bin on both sides. Each bin holds about the same number of reference rows."""
+    edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)))
+    if len(edges) < 3:
+        edges = np.linspace(min(ref.min(), cur.min()), max(ref.max(), cur.max()) + 1e-9, bins + 1)
+    edges = edges.astype(float)
+    edges[0], edges[-1] = -np.inf, np.inf
+    return np.histogram(ref, edges)[0].astype(float), np.histogram(cur, edges)[0].astype(float)
+
+
+def histogram(cur: pd.Series, ref: Optional[pd.Series], kind: str) -> Optional[dict]:
+    """Shares per bin or category, ready for the ``dist`` block."""
+    if kind != NUM:
+        names, a, b = counts_of(cur if ref is None else ref, cur, 12)
+        before = None if ref is None else a / a.sum()
+        return {"kind": CAT, "labels": names, "current": b / b.sum(), "reference": before}
+    now, old = finite(cur), None if ref is None else finite(ref)
+    both = now if old is None else np.concatenate([now, old])
+    if len(both) == 0:
+        return None
+    edges = _edges(both)
+
+    def share(v):
+        return np.histogram(np.clip(v, edges[0], edges[-1]), edges)[0] / max(1, len(v))
+
+    before = None if old is None else share(old)
+    return {"kind": NUM, "edges": edges, "current": share(now), "reference": before}
+
+
+def _edges(v: np.ndarray) -> np.ndarray:
+    """Limits of the bars: one bar per value for a few whole numbers, otherwise equal widths."""
+    if np.all(v == np.round(v)) and v.max() - v.min() < BINS:
+        return np.arange(v.min() - 0.5, v.max() + 1)
+    lo, hi = np.quantile(v, [0.005, 0.995])
+    if lo == hi:
+        lo, hi = v.min(), v.max()
+    if lo == hi:
+        lo, hi = lo - 0.5, hi + 0.5
+    return np.linspace(lo, hi, BINS + 1)

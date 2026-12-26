@@ -1,0 +1,112 @@
+/* Touchstone: an assayer drags metal across dark stone and reads the streak.
+   The slab at the top holds one streak per check. Everything else stays quiet. */
+:root {
+  --paper: #e8ecf0;
+  --sheet: #ffffff;
+  --well: #f1f4f7;
+  --ink: #0f1921;
+  --ink2: #465561;
+  --line: #d4dbe1;
+  --edge: #b9c4cd;
+  --slab: #18222a;
+  --slab-ink: #f1f5f8;
+  --slab-ink2: #a9b8c4;
+  --cur: #2c45d0;
+  --heat: #6480dd;
+  --heat-neg: #c98b62;
+  --cur-soft: #2c45d01c;
+  --ref: #94a3b0;
+  --mid: #e8ecef;
+  --pass: #0d7f58;
+  --warn: #b26b00;
+  --fail: #cc1f3a;
+  --info: #566773;
+  --on: #ffffff;
+  --z-pass: #8fd0b6;
+  --z-warn: #ecc06a;
+  --z-fail: #ee95a1;
+  --s-pass: #3fd39d;
+  --s-warn: #ffc233;
+  --s-fail: #ff5b70;
+  --s-info: #7e909d;
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: #0f151a;
+  --sheet: #182128;
+  --well: #212c34;
+  --ink: #f1f5f8;
+  --ink2: #abbac5;
+  --line: #2f3d47;
+  --edge: #465762;
+  --slab: #070b0e;
+  --slab-ink: #f1f5f8;
+  --slab-ink2: #9fafbb;
+  --cur: #8c9dff;
+  --heat: #5a6ba8;
+  --heat-neg: #8a664e;
+  --cur-soft: #8c9dff2e;
+  --ref: #6d7f8c;
+  --mid: #2a363f;
+  --pass: #45cc98;
+  --warn: #f8b93a;
+  --fail: #ff6f81;
+  --info: #9aabb6;
+  --on: #182128;
+  --z-pass: #2f7d61;
+  --z-warn: #8d6a22;
+  --z-fail: #94394a;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.5 "Avenir Next",
+    Avenir,
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    "Noto Sans",
+    Ubuntu,
+    Roboto,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+:focus-visible {
+  outline: 2px solid var(--cur);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+#app {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 22px 24px 40px;
+}

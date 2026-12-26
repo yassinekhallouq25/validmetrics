@@ -1,0 +1,289 @@
+"""What do the predicted probabilities tell, and which threshold fits?"""
+
+from __future__ import annotations
+
+from typing import NamedTuple, Optional
+
+import numpy as np
+import pandas as pd
+
+from ...calc.counts import histogram
+from ...calc.kinds import NUM
+from ...calc.scores import Chances, brier, others
+from ...core import WARN, Condition, Measured, Shown, lt
+from ...display import blocks as B
+from ...errors import NotApplicable, Unavailable
+from ...wording import fmt_value
+from .base import ModelCheck
+from .scoring import if_there
+
+NEEDS = ("label", "predictions", "classification")
+
+
+def _two_classes(ctx) -> Chances:
+    """The rows with a label and probabilities, for checks on the probability of one class."""
+    chances = ctx.predictions.chances()
+    if len(ctx.classes) != 2:
+        raise NotApplicable("Only applies to two-class problems")
+    return chances
+
+
+def _negative(ctx, y: np.ndarray) -> str:
+    """What to call the rows that are not of the positive class."""
+    no, yes = ctx.classes
+    return f"not {yes}" if others(ctx.classes, y) else no
+
+
+def separation_of(p: np.ndarray, yes: np.ndarray) -> Optional[dict]:
+    """How the probability of a class is spread: for the rows that have it, and for all others."""
+    if not 0 < yes.sum() < len(yes):
+        return None
+    return histogram(pd.Series(p[yes]), pd.Series(p[~yes]), NUM)
+
+
+def by_true_class(shares: dict, name: str, rest: str) -> dict:
+    return B.dist(
+        f"Predicted probability of {name}, by true class",
+        {**shares, "names": [name, rest]},
+        "The less the two overlap, the better the model separates them.",
+    )
+
+
+# ---- the checks ----
+
+
+class _At(NamedTuple):
+    """What happens at one threshold."""
+
+    threshold: float
+    tp: int
+    fp: int
+    fn: int
+    tn: int
+
+    @property
+    def f1(self) -> float:
+        return 2 * self.tp / max(1, 2 * self.tp + self.fp + self.fn)
+
+
+class ThresholdExplorer(ModelCheck):
+    name = "Decision threshold"
+    aka = "cutoff, class separation"
+    question = "What do you gain and lose by moving the decision threshold?"
+    requires = NEEDS
+    labels = {
+        "best_f1_threshold": ("Threshold with the best F1", "num"),
+        "best_f1": ("Best F1", "score"),
+    }
+
+    def measure(self, ctx):
+        truth, proba = _two_classes(ctx)
+        y, p = truth.astype(str) == ctx.classes[1], proba[:, 1]
+
+        def at(t: float) -> _At:
+            hit = p >= t
+            tp, fp = int((hit & y).sum()), int((hit & ~y).sum())
+            return _At(t, tp, fp, int(y.sum()) - tp, int((~y).sum()) - fp)
+
+        curve = [at(float(t)) for t in np.round(np.linspace(0, 1, 101), 2)]
+        best = max(curve, key=lambda point: point.f1)  # the first of several that are equally good
+        return Measured(
+            {"best_f1_threshold": best.threshold, "best_f1": best.f1},
+            classes=(_negative(ctx, truth), ctx.classes[1]),
+            curve=curve,
+            yours=None if ctx.threshold is None else at(ctx.threshold),
+            separation=separation_of(p, y),
+        )
+
+    def show(self, found):
+        (neg, pos), yours = found.classes, found.yours
+        start = 0.5 if yours is None else yours.threshold
+        curve = [list(point) for point in found.curve]
+        blocks = [B.threshold("Precision and recall by threshold", pos, neg, curve, start)]
+        if found.separation:
+            blocks.append(by_true_class(found.separation, pos, neg))
+        summary = f"F1 for {pos} peaks at a threshold of {found.metrics['best_f1_threshold']:.2f}"
+        if yours is not None:
+            peak, here = (fmt_value(v, "score") for v in (found.metrics["best_f1"], yours.f1))
+            compared = "the same" if here == peak else here
+            summary += f", at {peak}. At yours, {fmt_value(yours.threshold)}, it is {compared}"
+        return Shown(f"{summary}. Choose the final value on validation data.", blocks)
+
+
+class _Top(NamedTuple):
+    """What acting on the rows with the highest scores gives."""
+
+    share: float  # of all rows
+    rows: int
+    positive: float  # share of these rows
+    caught: float  # share of all positives
+    lift: float
+
+
+class GainsCurve(ModelCheck):
+    name = "Gains by score"
+    aka = "lift curve, cumulative gains"
+    question = "If you act only on the highest scores, how much do you catch?"
+    requires = NEEDS
+    labels = {
+        "lift_at_10": ("Lift in the top 10%", "num"),
+        "captured_at_10": ("Share of positives in the top 10%", "pct"),
+        "separation": ("Largest separation of the classes (KS)", "pct"),
+    }
+
+    def measure(self, ctx):
+        s, r, pos = _two_classes(ctx), if_there(ctx.predictions.chances), ctx.classes[1]
+        now = self._gains(s, pos)
+        if now is None:
+            raise Unavailable("Needs rows of both classes")
+        before = None if r is None else self._gains(r, pos)
+        base, n = float((s.y.astype(str) == pos).mean()), len(s.y)
+
+        def caught(share, curve=now):
+            return np.interp(share, curve[0], curve[1])
+
+        grid, top = np.linspace(0, 1, 101), []
+        for q in (0.01, 0.05, 0.1, 0.2, 0.3, 0.5):
+            if q * n >= 5:
+                c = float(caught(q))
+                top.append(_Top(q, int(round(q * n)), c * base / q, c, c / q))
+        tenth = float(caught(0.1))
+        both = {"current": now, "reference": before}
+        return Measured(
+            {"lift_at_10": tenth / 0.1, "captured_at_10": tenth, "separation": now[2]},
+            positive=pos,
+            top=top,
+            curves={
+                side: np.column_stack([grid, caught(grid, curve)])
+                for side, curve in both.items()
+                if curve is not None
+            },
+        )
+
+    @staticmethod
+    def _gains(s, pos):
+        """(share of rows, share of positives, largest gap between the classes).
+
+        Starts with the highest scores. Rows with equal scores move together, so their order
+        cannot matter.
+        """
+        y, p = s.y.astype(str) == pos, s.proba[:, 1]
+        if not 0 < y.sum() < len(y):
+            return None
+        level, code = np.unique(-p, return_inverse=True)
+        size = np.bincount(code, minlength=len(level))
+        hits = np.bincount(code, y, minlength=len(level))
+        x = np.append(0, np.cumsum(size) / len(y))
+        tp = np.append(0, np.cumsum(hits) / y.sum())
+        fp = np.append(0, np.cumsum(size - hits) / (~y).sum())
+        return x, tp, float(np.abs(tp - fp).max())
+
+    def show(self, found):
+        pos, metrics = found.positive, found.metrics
+        cols = [
+            ("Rows acted on", "str"),
+            ("Rows", "int"),
+            (f"Share that is {pos}", "pct"),
+            (f"Share of all {pos}", "pct"),
+            ("Lift", "num"),
+        ]
+        rows = [[f"Top {t.share:.0%}", *t[1:]] for t in found.top]
+        series = [{"role": side, "points": points} for side, points in found.curves.items()]
+        x_title = "Share of rows, highest scores first"
+        title = f"Gains curve: share of {pos} caught"
+        return Shown(
+            f"The top 10% of scores holds {fmt_value(metrics['captured_at_10'], 'pct')} of all "
+            f"{pos}, {fmt_value(metrics['lift_at_10'])} times as many as a random pick.",
+            [
+                B.line(title, series, x_title, "", "pct", "pct", diagonal=True),
+                B.table("What acting on the top scores gives", cols, rows),
+            ],
+        )
+
+
+class Calibration(ModelCheck):
+    name = "Calibration"
+    aka = "calibration score, reliability diagram, Brier score"
+    question = "When the model says 80%, is it right 80% of the time?"
+    advice = (
+        "Calibrate the probabilities on held-out data, for example with scikit-learn's "
+        "CalibratedClassifierCV."
+    )
+    requires = NEEDS
+    labels = {
+        "calibration_error": ("Average gap", "pct"),
+        "chance_gap": ("Gap that chance alone would give", "pct"),
+        "excess_gap": ("Gap beyond chance", "pct"),
+        "brier": ("Brier score", "num"),
+    }
+
+    def default_conditions(self, found):
+        return [Condition("excess_gap", lt(0.05), WARN)]
+
+    def measure(self, ctx):
+        (y, proba), classes = ctx.predictions.chances(), ctx.classes
+        y, two = y.astype(str), len(classes) == 2
+        if two:
+            said, right = proba[:, 1], y == classes[1]
+        else:
+            said, right = proba.max(axis=1), np.array(classes)[proba.argmax(axis=1)] == y
+        bins = np.clip((said * 10).astype(int), 0, 9)
+        gap, points = self._gap(said, right, bins)
+        chance = self._chance_gap(said, bins, ctx.seed)
+        return Measured(
+            {
+                "calibration_error": gap,
+                "chance_gap": chance,
+                "excess_gap": max(0.0, gap - chance),
+                "brier": brier(y, proba, classes),
+            },
+            points=points,
+            positive=classes[1] if two else None,
+        )
+
+    @staticmethod
+    def _gap(said, right, bins) -> tuple:
+        """Average distance between probabilities and what happened, and the points to draw."""
+        points, gap = [], 0.0
+        for b in range(10):
+            m = bins == b
+            if not m.any():
+                continue
+            x, y = said[m].mean(), right[m].mean()
+            gap += m.mean() * abs(x - y)
+            if m.sum() >= 10:  # tiny bins only add noise to the picture
+                points.append([float(x), float(y)])
+        return float(gap), points
+
+    @staticmethod
+    def _chance_gap(said, bins, seed: int, rounds: int = 50) -> float:
+        """The gap that perfect probabilities would show on a sample of this size, by simulation."""
+        rng = np.random.default_rng(seed)
+        size = np.bincount(bins, minlength=10)
+        weight, some = size / len(said), np.maximum(1, size)
+        mean = np.bincount(bins, said, minlength=10) / some
+        gaps = []
+        for _ in range(rounds):
+            fake = np.bincount(bins, rng.random(len(said)) < said, minlength=10) / some
+            gaps.append(float((weight * np.abs(mean - fake)).sum()))
+        return float(np.mean(gaps))
+
+    def show(self, found):
+        gap, chance = (
+            fmt_value(found.metrics[k], "pct") for k in ("calibration_error", "chance_gap")
+        )
+        blocks = []
+        if len(found.points) > 1:
+            said = "Confidence in the top class"
+            if found.positive is not None:
+                said = f"Predicted probability of {found.positive}"
+            axes, series = (
+                (said, "Observed frequency"),
+                [{"role": "current", "points": found.points}],
+            )
+            blocks.append(B.line("Calibration curve", series, *axes, "pct", "pct", diagonal=True))
+        return Shown(
+            f"Predicted probabilities are off by {gap} on average. Chance alone would give "
+            f"{chance}.",
+            blocks,
+        )

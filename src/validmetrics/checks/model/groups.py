@@ -1,0 +1,221 @@
+"""Does the model work equally well for the groups that you name?"""
+
+from __future__ import annotations
+
+from typing import Callable, NamedTuple, Optional
+
+import numpy as np
+import pandas as pd
+
+from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
+from ...display import blocks as B
+from ...errors import Unavailable
+from ...wording import fmt_value
+from .base import ModelCheck
+from .per_row import each_row, levels, yardstick
+
+
+class _Group(NamedTuple):
+    level: str  # of the second column, or empty when there is none
+    name: str
+    value: float
+    margin: float  # the true value probably lies so far around it
+    rows: int
+    gap: float  # to the average, as a share. Above 0 is worse
+    sure: bool  # whether chance does not explain the gap
+
+
+def _called(name: str, level: str) -> str:
+    return f"{name}, {level}" if level else name
+
+
+class GroupFairness(ModelCheck):
+    """Compare the model across the groups of one column.
+
+    Its limits are on how well each group is predicted. How often each one gets the positive class
+    is measured too, as ``selection_gap``, and has no limit until you set one.
+
+    ``control`` compares them within the levels of a second column. ``cost`` replaces the score.
+    """
+
+    name = "Performance by group"
+    aka = "performance bias, fairness"
+    weight = 7
+    question = "Does the model work equally well for every group?"
+    advice = (
+        "Look at how many examples each group has and how they were labelled. If the gap remains, "
+        "a separate threshold or more data for the group are the usual next steps."
+    )
+    requires = ("label", "predictions")
+    labels = {
+        "worst_gap": ("Largest confirmed gap to the average", "pct"),
+        "selection_gap": ("Gap in how often the positive class is predicted", "pct"),
+        "recall_gap": ("Gap in recall of the positive class", "pct"),
+        "groups": ("Groups compared", "int"),
+    }
+    FEW = 10  # rows of a class say nothing about its recall
+    LARGE = 0.2  # so different can selection rates be without a word
+
+    def __init__(
+        self,
+        column,
+        control=None,
+        max_groups: int = 10,
+        min_rows: int = 30,
+        cost: Optional[Callable] = None,
+    ):
+        super().__init__()
+        self.column, self.control, self.cost = column, control, cost
+        self.max_groups, self.min_rows = max_groups, min_rows
+
+    @property
+    def id(self):
+        return f"GroupFairness.{self.column}"
+
+    def default_conditions(self, found):
+        return [Condition("worst_gap", lt(0.1), WARN), Condition("worst_gap", lt(0.2), FAIL)]
+
+    def measure(self, ctx):
+        stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)
+        names, within = self._levels_of(ctx, self.column), np.full(len(values), "")
+        if self.control is not None:
+            within = self._levels_of(ctx, self.control).astype(str).to_numpy()
+        groups, left_out = self._groups(values, names, within, stick.is_share)
+        if not groups:
+            where = "" if self.control is None else f" at the same level of {self.control}"
+            raise Unavailable(f"Needs two groups{where} with at least {self.min_rows} rows each")
+        worst = max([0.0, *(g.gap for g in groups if g.sure)])
+        metrics = {"worst_gap": float(worst), "groups": len({g.name for g in groups})}
+        rates, positive = {}, None
+        if ctx.task == "classification" and len(ctx.classes) == 2 and self.control is None:
+            s, positive = ctx.predictions.scored(), ctx.classes[1]
+            rates = {g.name: self._rates(s, names == g.name, positive) for g in groups}
+            metrics.update(self._spread(rates))
+        return Measured(
+            metrics,
+            coverage=Coverage("group", len(groups), left_out),
+            no_value={"recall_gap": f"fewer than two groups have {self.FEW} rows of that class"},
+            groups=groups,
+            stick=stick,
+            overall=float(values.mean()),
+            rates=rates,
+            positive=positive,
+        )
+
+    def _groups(self, values, names: pd.Series, within: np.ndarray, as_share: bool) -> tuple:
+        """(every group next to the others at its level, {one that can't be compared: why})."""
+        groups, left_out = [], {}
+        for level in pd.unique(within):
+            here = within == level
+            masks = {str(name): here & (names == name).to_numpy() for name in names.cat.categories}
+            large = [name for name, mask in masks.items() if mask.sum() >= self.min_rows]
+            for name, mask in masks.items():
+                if name in large and len(large) > 1:
+                    groups.append(_Group(level, name, *self._compare(values, mask, here, as_share)))
+                elif mask.any():
+                    few = f"fewer than {self.min_rows} rows"
+                    why = "no other group to compare it with" if name in large else few
+                    left_out[_called(name, level)] = why
+        return groups, left_out
+
+    def _levels_of(self, ctx, column) -> pd.Series:
+        ds = ctx.current
+        if column not in ds.df.columns:
+            raise ValueError(f"Column not found: {column!r}")
+        # The rows with a prediction, by position, so that repeated index values are safe.
+        s = ds.df[column][ctx.predictions.kept()]
+        kind = ctx.kinds.get(column) or ds.kind(column)
+        return levels(s, kind, self.max_groups).reset_index(drop=True)
+
+    @staticmethod
+    def _compare(values, mask, here, as_share: bool) -> tuple:
+        """One group against the others at the same level: the end of a ``_Group``."""
+        good = values if as_share else -values  # higher is better, for errors too
+        mine, rest, usual = good[mask], good[here & ~mask], good[here].mean()
+        n, behind, sure = len(mine), usual - mine.mean(), False
+        if len(rest) >= 2:
+            noise = np.sqrt(mine.var(ddof=1) / n + rest.var(ddof=1) / len(rest))
+            sure = rest.mean() - mine.mean() > 2.5 * noise
+        gap = behind if as_share else behind / -usual if usual else 0.0
+        return values[mask].mean(), 1.96 * mine.std(ddof=1) / np.sqrt(n), n, gap, sure
+
+    def _rates(self, s, mask, pos) -> tuple:
+        """How often the group is predicted positive, and its recall."""
+        mask = mask.to_numpy()
+        yes = mask & (s.y == pos)
+        recall = float((s.pred[yes] == pos).mean()) if yes.sum() >= self.FEW else None
+        return float((s.pred[mask] == pos).mean()), recall
+
+    @staticmethod
+    def _spread(rates: dict) -> dict:
+        chosen = [r for r, _ in rates.values()]
+        recall = [q for _, q in rates.values() if q is not None]
+        return {
+            "selection_gap": max(chosen) - min(chosen),
+            "recall_gap": max(recall) - min(recall) if len(recall) > 1 else None,
+        }
+
+    def show(self, found):
+        groups, stick, alone = found.groups, found.stick, self.control is None
+        word, fmt, _ = stick
+        cols = [("Group", "str"), (word, fmt), ("Rows", "int")]
+        table = [[_called(g.name, g.level), g.value, g.rows] for g in groups]
+        if found.rates:
+            pos = found.positive
+            cols += [(f"Predicted {pos}", "pct"), (f"Recall of {pos}", "pct")]
+            table = [[*row, *found.rates[row[0]]] for row in table]
+        low = max(groups, key=lambda g: g.gap)
+        where = low.name + ("" if alone else f" ({self.control}: {low.level})")
+        said, at = [], fmt_value(float(low.value), fmt)
+        if low.gap <= 0:
+            said.append(f"{word} is the same for every group, {at}.")
+        else:
+            said.append(f"{word} is weakest for {where}, at {at}.")
+            said.append("" if low.sure else "The gap is within what chance explains.")
+        said.append(self._other_gap(found))
+        chart = self._bars(found) if alone else self._grid(found)
+        text = f"{word} differs between groups", found.metrics["worst_gap"] >= 0.1
+        blocks = [chart, B.table("Group sizes and rates", cols, table)]
+        return Shown(said, blocks, {str(self.column): [text]})
+
+    def _other_gap(self, found) -> str:
+        """How often each group gets the positive class can differ a lot when all are predicted
+        equally well. Whether that is a problem depends on the use, so there is no limit on it."""
+        if found.metrics.get("selection_gap", 0) < self.LARGE:
+            return ""
+        chosen = {name: rate for name, (rate, _) in found.rates.items()}
+        most, least = max(chosen, key=chosen.get), min(chosen, key=chosen.get)
+        text = (
+            f"{found.positive} is predicted for {fmt_value(chosen[most], 'pct')} of {most} and "
+            f"{fmt_value(chosen[least], 'pct')} of {least}."
+        )
+        if any(c.metric == "selection_gap" for c in self._custom):
+            return text
+        return f"{text} To judge that too, set a limit on selection_gap."
+
+    @staticmethod
+    def _bars(found) -> dict:
+        items, (word, fmt, as_share) = [], found.stick
+        for g in found.groups:
+            low, high = max(0.0, g.value - g.margin), g.value + g.margin
+            high = min(1.0, high) if as_share else high
+            flag = g.sure and g.gap >= 0.1
+            items.append(B.item(g.name, g.value, low=low, high=high, flag=flag))
+        note = "Thin lines show the range that the true value probably lies in."
+        return B.bars(f"{word} by group", items, fmt, found.overall, "overall", note=note)
+
+    def _grid(self, found) -> dict:
+        word, fmt, as_share = found.stick
+        cells = {(g.level, g.name): g.value for g in found.groups}
+        rows, names = (list(dict.fromkeys(k)) for k in zip(*cells))
+        return B.matrix(
+            f"{word} by group",
+            rows,
+            names,
+            [[cells.get((level, name)) for name in names] for level in rows],
+            "seq",
+            fmt,
+            str(self.control),
+            str(self.column),
+            top=1.0 if as_share else max(abs(v) for v in cells.values()) or 1.0,
+        )

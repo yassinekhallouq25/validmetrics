@@ -1,0 +1,87 @@
+"""Drift of features, of the label and of statistics."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import ds, frame, pair01
+
+
+def test_drift_is_found_and_named():
+    cur, ref = pair01(shift=0.8)
+    res = vm.FeatureDrift().run(cur, ref)
+    assert res.status == "fail"
+    assert res.metrics["drifted_features"] == 1
+    assert res.blocks[0]["items"][0]["name"] == "a"
+    assert vm.MultivariateDrift().run(cur, ref).status != "pass"
+
+
+def test_unknown_method_is_reported_not_raised():
+    cur, ref = pair01()
+    res = vm.FeatureDrift(method="nope").run(cur, ref)
+    assert res.status == "error" and "nope" in res.summary
+
+
+def test_unique_names_are_no_drift():
+    """The order of the rows must not leak into the codes of categories."""
+    df = frame(1000).assign(name=[f"customer {i:04d}" for i in range(1000)])
+    df = df.sample(frac=1, random_state=0)
+    first, second = df.iloc[:500], df.iloc[500:]
+    assert vm.MultivariateDrift().run(ds(second), ds(first)).metrics["domain_auc"] < 0.6
+    assert vm.CorrelationChange().run(ds(second), ds(first)).status == "pass"
+
+
+def test_columns_without_values_are_left_out():
+    cur, ref = frame(seed=1), frame(seed=2)
+    cur["a"], ref["b"] = np.nan, np.nan
+    res = vm.OutOfRange().run(ds(cur), ds(ref))
+    assert res.status == "skip" and "a (no values in the current data)" in res.summary
+    ref["b"] = frame(seed=2)["b"]
+    for check, left in ((vm.OutOfRange, ["a"]), (vm.PowerChange, ["a"]), (vm.FeatureDrift, ["a"])):
+        res = check().run(ds(cur), ds(ref))
+        assert res.status == "pass" and list(res.left_out) == left, res.summary
+    assert vm.NewLabels().run(ds(cur.assign(y=None)), ds(ref)).summary == "No row has a label"
+
+
+def test_a_rare_class_that_triples_is_noticed():
+    def batch(share, n, **kw):
+        rare = np.arange(n) < round(share * n)
+        df = pd.DataFrame({"x": range(n), "y": np.where(rare, "fraud", "ok"), "p": rare * 0.8})
+        return ds(df, features=["x"], **kw)
+
+    before, now = batch(0.01, 5000), batch(0.03, 5000)
+    res = vm.LabelDrift().run(now, before)
+    assert res.metrics["strength"] < 1  # the distance alone sees nothing
+    assert res.status == "warn" and res.metrics["class_change"] == pytest.approx(3)
+    assert res.summary.startswith("The share of rows labelled fraud went from 1% to 3%.")
+    assert vm.LabelDrift().run(before, now).metrics["class_change"] == pytest.approx(3)
+    assert vm.LabelDrift().run(batch(0.0, 5000), before).status == "warn"  # it disappeared
+    assert vm.LabelDrift().run(before, before).metrics["class_change"] == 1
+    assert vm.LabelDrift().run(batch(0.03, 200), batch(0.01, 200)).status == "pass"  # by chance
+    assert vm.LabelDrift(method="js").run(now, before).status == "pass"  # your method decides
+
+    said = [batch(share, 5000, proba="p") for share in (0.03, 0.01)]
+    res = vm.PredictionDrift().run(*said, positive="fraud")
+    assert "rows predicted as fraud went from 1% to 3%" in res.summary
+
+
+def test_drift_of_numbers_has_no_classes():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": range(400), "y": rng.normal(size=400)})
+    df["p"] = df["y"]
+    for check in (vm.LabelDrift, vm.PredictionDrift):
+        res = check().run(ds(df, prediction="p"), ds(df, prediction="p"))
+        assert res.status == "pass" and "class_change" not in res.metrics
+
+
+def test_averages_before_and_now():
+    cur, ref = frame(seed=1, shift=1.0), frame(seed=2)
+    check = vm.StatisticsChange().expect("mean.a", vm.near_reference(0.2))
+    res = check.expect("mean_shift.a", vm.lt(0.5)).run(ds(cur), ds(ref))
+    assert [c.status for c in res.conditions] == ["fail", "fail"]
+    assert res.metrics["reference_mean.a"] == pytest.approx(ref["a"].mean())
+    assert res.summary.startswith("The average of a moved most, from ")
+    assert vm.StatisticsChange().run(ds(cur), ds(ref)).status == "info"
+    empty = vm.StatisticsChange().run(ds(cur.assign(b=np.nan)), ds(ref.assign(b=np.nan)))
+    assert empty.metrics["missing.b"] == empty.metrics["reference_missing.b"] == 1

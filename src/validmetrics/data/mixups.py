@@ -1,0 +1,238 @@
+"""Inputs that can't be right, such as percentages where probabilities should be.
+
+Left alone, they would make every score wrong or perfect without a word. What is wrong for sure
+raises a ValueError here that says what to do. A doubt becomes a sentence for the reader.
+"""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+import numpy as np
+import pandas as pd
+
+from ..calc.values import as_str, has_decimals, in_order, infinities, is_number, strings
+from ..snippets import source
+from ..wording import capital, clip, plural
+
+FEW = 20  # rows. With fewer, a poor model explains what looks like a mix-up
+_SIDES = ("current", "reference")
+_HELD_OUT = ("test", "valid")  # how the name of such a dataset starts
+
+
+def reject_two_roles(roles: Sequence, features: Sequence):
+    """A model that is compared with itself, or that is given the answer, looks perfect.
+
+    roles: (role, column) for each column that is no feature
+    """
+    taken: dict = {}
+    for role, c in roles:
+        if role == "the index" and taken.get(c) == "the datetime":  # rows named by their time
+            continue
+        if c in taken:
+            hint = ""
+            if {taken[c], role} == {"the prediction", "a probability"}:
+                hint = ". Leave out prediction= when you only have probabilities"
+            raise ValueError(f"{c!r} can't be both {taken[c]} and {role}{hint}")
+        taken[c] = role
+    for c in features:
+        if taken.get(c) in ("the label", "the prediction", "a probability"):
+            raise ValueError(f"{c!r} is {taken[c]}, so it can't be a feature too")
+    twice = [c for c in dict.fromkeys(features) if features.count(c) > 1]
+    if twice:
+        raise ValueError(f"features has columns more than once: {twice}")
+
+
+def reject_two_tasks(sides: dict):
+    """The same column can't hold classes in one dataset and amounts in the other.
+
+    sides: {"current": Dataset}, and "reference" when there is one
+    """
+    said = [(_called(side, ds), ds.task) for side, ds in sides.items() if ds.task]
+    if len({task for _, task in said}) > 1:
+        both = " and ".join(f"{name} has task={source(task)}" for name, task in said)
+        raise ValueError(f"Both datasets need the same task, but {both}.")
+
+
+def _called(side: str, ds) -> str:
+    return ds.name or f"the {side} dataset"
+
+
+def reject_words(columns: Sequence):
+    """Names such as 'high' where amounts should be. A few of them only count as gaps."""
+    for values in columns:
+        words = _words(values)
+        if 2 * len(words) >= len(values):
+            what = "The prediction" if values.name is None else repr(values.name)
+            raise ValueError(
+                f"{what} holds words such as {source(words.iloc[0])}, and a regression needs "
+                "numbers."
+            )
+
+
+def _words(values: pd.Series) -> pd.Series:
+    """What can't be read as a number."""
+    if is_number(values):
+        return values.iloc[:0]
+    return values[pd.to_numeric(strings(values), errors="coerce").isna().to_numpy()]
+
+
+def reject_decimals(labels: Sequence, predictions: Sequence, stored: bool):
+    """Predictions such as 0.73 for a label with classes.
+
+    stored: whether they come from a column and not from a model
+    """
+    odd = [p for p in predictions if has_decimals(p)]
+    if not odd or any(map(has_decimals, labels)):
+        return
+    said = pd.concat(odd).astype(float)
+    some, hint = next(v for v in said if v % 1), ""
+    if said.between(0, 1).all():
+        how = "pass it as proba=" if stored else "give it a predict_proba method"
+        hint = f" If it is a probability, {how} instead."
+    raise ValueError(
+        f"The label has classes such as {source(labels[0].iloc[0])}, but the prediction has "
+        f'numbers such as {some:.6g}.{hint} If both are amounts, say task="regression".'
+    )
+
+
+def reject_other_names(known: set, said: set, rows: int):
+    """Predictions such as 'yes' for a label with 0 and 1.
+
+    known: the classes in the label
+    said:  the classes that are predicted
+    rows:  how many have a label
+    """
+    if known & said or not said or len(known) < 2 or rows < FEW:
+        return
+    raise ValueError(
+        f"None of the classes in the label is ever predicted: the label has {_some(known)}, and "
+        f"the prediction has {_some(said)}. Write them the same way in both."
+    )
+
+
+def _some(names: set) -> str:
+    first = ", ".join(clip(name, 30) for name in in_order(names)[:3])
+    return first + (" and others" if len(names) > 3 else "")
+
+
+def about_swapped_sides(sides: dict) -> list:
+    """What to say when the names of two datasets suggest that they changed places."""
+    current, reference = (str(ds and ds.name or "") for ds in map(sides.get, _SIDES))
+    if not (current.lower().startswith("train") and reference.lower().startswith(_HELD_OUT)):
+        return []
+    return [
+        f"{current} is judged against {reference}. For a train/test split you probably want the "
+        "other way round: run(test, train)."
+    ]
+
+
+def about_one_class_twice(values: pd.Series) -> str:
+    """What to say when a label has two values with the same name, such as 1 and '1'."""
+    try:
+        every = values.unique()
+    except TypeError:  # lists, as with several labels per row
+        return ""
+    names = pd.Series(as_str(every), dtype=object)
+    again = names[names.duplicated(keep=False)]
+    if again.empty:
+        return ""
+    one, other = (source(every[i]) for i in again.index[again == again.iloc[0]][:2])
+    return (
+        f"{values.name!r} holds both {one} and {other}, which count as the same class. If they are "
+        "not, give one of them another name."
+    )
+
+
+def about_numbers_as_text(labels: pd.Series) -> str:
+    """What to say when most values of a label with many classes are numbers, stored as text."""
+    words = _words(labels)
+    if 2 * len(words) >= len(labels):
+        return ""
+    such = f" and words such as {source(words.iloc[0])}" if len(words) else ""
+    classes = len({*as_str(labels.unique())})
+    return (
+        f"{labels.name!r} holds numbers as text{such}, which are taken as {classes:,} classes. If "
+        'they are amounts, say task="regression". With task="classification", this note goes away.'
+    )
+
+
+def about_odd_amounts(sides: dict) -> list:
+    """What to say when some labels are no amounts, such as 'unknown' or infinity.
+
+    sides: as in ``reject_two_tasks``
+    """
+    said = []
+    for side, ds in sides.items():
+        if ds.label is None:
+            continue
+        labels = ds.df[ds.label].dropna()
+        words, endless = _words(labels), sum(infinities(labels).values())
+        odd = []
+        if endless:
+            odd.append(plural(endless, "infinite label"))
+        if len(words):
+            kind = "that is no number" if len(words) == 1 else "that are no numbers"
+            odd.append(f"{plural(len(words), 'label')} {kind} ({source(words.iloc[0])})")
+        if odd:
+            them = "it" if endless + len(words) == 1 else "them"
+            has = f"{_called(side, ds)} has {' and '.join(odd)}"
+            said.append(f"{capital(has)}. No score counts {them}.")
+    return said
+
+
+def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
+    """The same numbers, when they can be probabilities. A gap in a row stays a gap.
+
+    They have to lie between 0 and 1. With one column per class, each row has to add up to 1, where
+    numbers that were rounded to two decimals are fine. ``name`` starts the message otherwise.
+    """
+    if not len(p) or np.isnan(p).all():
+        return p
+    low, high = float(np.nanmin(p)), float(np.nanmax(p))
+    if low < -1e-6 or high > 1 + 1e-6:
+        hint = "Raw scores, such as log-odds, have to be turned into probabilities first."
+        if low >= 0 and 10 < high <= 100.0001:
+            hint = "If they are percentages, divide them by 100."
+        raise ValueError(
+            f"{name}: values go from {low:.3g} to {high:.3g}, and a probability lies between 0 and "
+            f"1. {hint}"
+        )
+    total, classes = p.sum(axis=1), p.shape[1]
+    off = np.abs(total - 1) > 0.01 + 0.005 * classes
+    if classes > 1 and off.any():
+        raise ValueError(
+            f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
+            f"{total[off][0]:.3g}. Give one column for every class, or divide each row by its sum."
+        )
+    return np.clip(p, 0, 1)
+
+
+def of_another_class(p: np.ndarray, own: np.ndarray) -> bool:
+    """Whether a probability is lower in the rows of its own class than in all others, by more than
+    chance explains. Then it belongs to another class."""
+    mine, others = p[own], p[~own]
+    if min(len(mine), len(others)) < FEW:
+        return False
+    noise = np.sqrt(mine.var() / len(mine) + others.var() / len(others))
+    return bool(others.mean() - mine.mean() > max(0.02, 4 * noise))
+
+
+def about_another_class(column, name: str, by, proba, classes: Sequence) -> str:
+    """What to say then.
+
+    by:    the column that tells the class of each row
+    proba: how the columns were passed
+    """
+    others = [c for c in classes if c != name]
+    if isinstance(proba, dict):
+        hint = "Is it the wrong column?"
+    elif len(others) == 1:
+        hint = f"If it is that of {others[0]}, say positive={source(others[0])}."
+    else:
+        order = ", ".join(in_order(classes))
+        hint = f"A list goes by the order {order}. A dict can name them: proba={{class: column}}."
+    return (
+        f"{column!r} should be the probability of {name}, but it is lower in the rows where {by} "
+        f"is {name} than in all others. {hint}"
+    )

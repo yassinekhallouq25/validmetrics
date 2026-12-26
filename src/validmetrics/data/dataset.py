@@ -1,0 +1,118 @@
+"""A table, and the role that each of its columns plays."""
+
+from __future__ import annotations
+
+import copy
+from typing import Optional, Sequence, Union
+
+import pandas as pd
+from pandas.api.types import is_list_like
+
+from ..calc.kinds import CAT, TEXT, infer_kind
+from . import mixups
+
+
+class Dataset:
+    """A DataFrame plus the role each column plays.
+
+    Whether a column holds numbers, categories, dates or free text is worked out from its
+    values. ``cat_features`` and ``text_features`` overrule that.
+
+    Predictions can come from a model passed to ``Suite.run`` or from columns
+    that are already in the data (``prediction`` and ``proba``).
+
+    ``proba`` is one column name (probability of the positive class), a dict of
+    ``{class: column}``, or a list of columns in sorted class order.
+    """
+
+    def __init__(
+        self,
+        df: pd.DataFrame,
+        label: Optional[str] = None,
+        *,
+        features: Optional[Sequence] = None,
+        cat_features: Optional[Sequence] = None,
+        text_features: Optional[Sequence] = None,
+        datetime: Optional[str] = None,
+        index: Optional[str] = None,
+        prediction: Optional[str] = None,
+        proba: Union[str, dict, Sequence, None] = None,
+        task: Optional[str] = None,
+        name: Optional[str] = None,
+    ):
+        if not isinstance(df, pd.DataFrame):
+            raise TypeError(f"Dataset needs a pandas DataFrame, got {type(df).__name__}")
+        if df.empty:
+            raise ValueError("Dataset is empty")
+        if not df.columns.is_unique:
+            raise ValueError("Column names must be unique")
+        if task not in (None, "classification", "regression"):
+            raise ValueError("task must be 'classification', 'regression' or None")
+
+        self.df = df
+        self.label = label
+        self.cat_features = list(cat_features or [])
+        self.text_features = list(text_features or [])
+        self.datetime = datetime
+        self.index = index
+        self.prediction = prediction
+        self.proba = proba
+        self.task = task
+        self.name = name
+
+        roles = [c for _, c in self._roles()]
+        self.features = (
+            [c for c in df.columns if c not in roles] if features is None else list(features)
+        )
+        self.inputs = self.features  # what the model gets, also when a check looks at fewer
+        wanted = [*roles, *self.features, *self.cat_features, *self.text_features]
+        missing = [c for c in dict.fromkeys(wanted) if c not in df.columns]
+        if missing:
+            raise ValueError(f"Columns not found in the data: {missing}")
+        mixups.reject_two_roles(self._roles(), self.features)
+
+    @property
+    def proba_columns(self) -> list:
+        """The columns with probabilities, however ``proba`` names them."""
+        if self.proba is None:
+            return []
+        if isinstance(self.proba, dict):
+            return list(self.proba.values())
+        return list(self.proba) if is_list_like(self.proba) else [self.proba]
+
+    def _roles(self) -> list:
+        """(role, column) for each column that is no feature. The answers come first."""
+        roles = [("the label", self.label), ("the prediction", self.prediction)]
+        roles += [("a probability", c) for c in self.proba_columns]
+        roles += [("the datetime", self.datetime), ("the index", self.index)]
+        return [(role, c) for role, c in roles if c is not None]
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __repr__(self) -> str:
+        return f"Dataset({len(self.df)} rows, {len(self.features)} features, label={self.label!r})"
+
+    def has_values(self, columns: Sequence) -> bool:
+        """Whether there is anything at all in these columns."""
+        return bool(self.df[list(columns)].notna().any(axis=None))
+
+    def with_df(self, df: pd.DataFrame) -> Dataset:
+        """The same roles on other rows."""
+        out = copy.copy(self)
+        out.df = df
+        return out
+
+    def with_features(self, features: Sequence) -> Dataset:
+        """The same data with fewer features to look at. A model still gets all of them."""
+        out = copy.copy(self)
+        out.features = list(features)
+        return out
+
+    def kind(self, column) -> str:
+        """How a column is treated: num, cat, text or date. Your own choice comes first."""
+        if column in self.cat_features:
+            return CAT
+        if column in self.text_features:
+            return TEXT
+        return infer_kind(self.df[column])

@@ -1,0 +1,83 @@
+"""One value per row, to average over groups of rows: right or wrong, an error, or your own cost."""
+
+from __future__ import annotations
+
+from typing import Callable, NamedTuple, Optional
+
+import numpy as np
+import pandas as pd
+
+from ...calc.kinds import NUM
+from ...calc.values import MISSING, as_str, categories
+from ...wording import fmt_value
+
+
+class Yardstick(NamedTuple):
+    """What is averaged: right answers, errors, or your own cost."""
+
+    name: str
+    fmt: str
+    is_share: bool  # of right answers, so that higher is better. The others are errors
+
+
+def yardstick(ctx, cost: Optional[Callable]) -> Yardstick:
+    if cost is not None:
+        return Yardstick("Average cost", "num", False)
+    if ctx.task == "classification":
+        return Yardstick("Accuracy", "pct", True)
+    return Yardstick("Mean absolute error", "num", False)
+
+
+def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarray:
+    """The value of each row with a label and a prediction.
+
+    A cost is a function of (true, predicted, rows) that returns one number per row: 0 for no harm,
+    and more for worse. ``rows`` is the table with all columns, such as the amount at stake.
+    """
+    s, classify = ctx.predictions.scored(which), ctx.task == "classification"
+    if cost is None:
+        return (s.y == s.pred).astype(float) if classify else np.abs(s.pred - s.y)
+    table = ctx.side(which).df[ctx.predictions.kept(which)]
+    true, said = (_as_labelled(ctx, v) if classify else v for v in (s.y, s.pred))
+    each = np.asarray(cost(true, said, table), dtype=float)
+    if each.shape != true.shape or not (each >= 0).all():
+        raise ValueError("cost must return one number for each row, 0 or more")
+    return each
+
+
+def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:
+    """Classes as your label column holds them, so that a cost can compare with 1, not '1'."""
+    names = dict(zip(ctx.classes, ctx.classes))
+    for ds in (ctx.reference, ctx.current):
+        if ds is not None and ds.label is not None:
+            known = ds.df[ds.label].dropna().unique()
+            names.update(zip(as_str(known), known))
+    return np.array([names.get(v, v) for v in values], dtype=object)
+
+
+def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
+    """Readable groups: categories as they are, numbers in equal-size bins.
+
+    ``cuts`` are values where a bin has to end.
+    """
+    if kind == NUM and s.nunique() > limit:
+        v = pd.to_numeric(s, errors="coerce")
+        edges = np.unique(np.nanquantile(v, np.linspace(0, 1, limit + 1)))
+        if len(cuts):  # instead of the ends that are close to them
+            here = np.sort(v.dropna().to_numpy())
+            places = [np.searchsorted(here, x) / len(here) for x in (edges, np.sort(cuts))]
+            near = np.abs(np.subtract.outer(*places)).min(axis=1) < 0.5 / limit
+            near[[0, -1]] = False
+            edges = np.unique(np.append(edges[~near], cuts))
+        ends = [fmt_value(float(e)) for e in edges]
+        names = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])]
+        code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(names) - 1)
+        t = pd.Series([names[i] for i in code], index=s.index, dtype=object)
+        t[v.isna()] = MISSING
+        return pd.Series(pd.Categorical(t, [*names, MISSING], ordered=True), index=s.index)
+    t = categories(s)
+    top = list(t.value_counts().index[:limit])
+    if kind == NUM:
+        top.sort(key=lambda name: (name == MISSING, name if name == MISSING else float(name)))
+    t = t.where(t.isin(top), "(other)")
+    return pd.Series(pd.Categorical(t, [*top, "(other)"]), index=s.index)

@@ -1,0 +1,72 @@
+"""Kinds of rows where the model does worse."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import ds
+
+
+def test_weak_segment_is_found_and_noise_is_not():
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame(
+        {
+            "x": rng.uniform(0, 1, 6000),
+            "z": rng.normal(size=6000),
+            "g": rng.choice(list("pqrs"), 6000),
+        }
+    )
+    d["y"] = rng.integers(0, 2, 6000)
+    wrong = rng.random(6000) < np.where((d["x"] > 0.8) & (d["g"] == "q"), 0.6, 0.1)
+    uneven = d.assign(p=np.where(wrong, 1 - d["y"], d["y"]))
+    bad = vm.WeakSegments(min_share=0.03).run(ds(uneven, prediction="p"))
+    assert bad.status == "warn" and "q" in bad.summary and "x" in bad.summary
+    around = bad.blocks[1]["items"][0]["blocks"][0]
+    assert around["type"] == "matrix" and around["marks"]
+    inside = {tuple(m) for m in np.asarray(around["marks"]).tolist()}
+    shades = {(i, j): v for i, row in enumerate(around["values"]) for j, v in enumerate(row)}
+    assert max(shades[m] for m in inside) < min(v for m, v in shades.items() if m not in inside)
+    even = d.assign(p=np.where(rng.random(6000) < 0.15, 1 - d["y"], d["y"]))
+    assert vm.WeakSegments().run(ds(even, prediction="p")).status == "pass"
+
+
+def test_cost_replaces_the_score():
+    """Missing a 1 costs the amount of that row. Everything else is free."""
+
+    def cost(true, said, rows):
+        return np.where((true == 1) & (said == 0), rows["amount"], 0)
+
+    rng = np.random.default_rng(0)
+    n = 6000
+    df = pd.DataFrame({"a": rng.normal(size=n), "g": rng.choice(["u", "v"], n)})
+    df["amount"] = np.where(df["g"] == "v", 100, 1)
+    df["y"] = rng.integers(0, 2, n)
+    df["p"] = np.where(rng.random(n) < 0.2, 1 - df["y"], df["y"])  # equally often wrong
+    df["when"] = pd.date_range("2026-01-01", periods=n, freq="h")
+    data = ds(df, features=["a", "g"], prediction="p", datetime="when")
+    costs = cost(df["y"], df["p"], df)
+
+    assert vm.WeakSegments().run(data).status == "pass"
+    weak = vm.WeakSegments(cost=cost).run(data)
+    assert weak.status == "warn" and "g is v" in weak.summary
+    assert weak.metrics["overall"] == pytest.approx(costs.mean(), rel=0.2)  # half of the rows
+    assert vm.GroupFairness("g").run(data).status == "pass"
+    unfair = vm.GroupFairness("g", cost=cost).run(data)
+    assert unfair.status == "fail"
+    assert unfair.blocks[0]["items"][0]["value"] == pytest.approx(costs[df["g"] == "u"].mean())
+    grid = vm.SegmentHeatmap("a", "g", cost=cost).run(data)
+    assert grid.summary.startswith("Average cost is weakest") and "g is v" in grid.summary
+    assert "Average cost" in vm.QualityOverTime(cost=cost).run(data).summary
+    for wrong in (lambda t, p, rows: 1, lambda t, p, rows: -np.ones(len(t))):
+        res = vm.WeakSegments(cost=wrong).run(data)
+        assert res.status == "error" and "one number for each row" in res.summary
+
+
+def test_a_search_in_some_features_says_so():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(600, 9)), columns=list("abcdefghi"))
+    df["y"], df["p"] = rng.integers(0, 2, 600), rng.integers(0, 2, 600)
+    note = "Searched in the 6 features that errors depend on most."
+    assert note in vm.WeakSegments().run(ds(df, prediction="p")).summary
+    assert note not in vm.WeakSegments(max_features=9).run(ds(df, prediction="p")).summary

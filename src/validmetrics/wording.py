@@ -1,0 +1,143 @@
+"""Numbers, names and counts in sentences, and what a report calls the two datasets."""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Optional, Sequence
+
+# After a sentence about rows that are equal.
+BY_CHANCE = "With so few different values, that can happen by chance."
+# Below a table of spellings that differ in one of these.
+MAY_DIFFER = (
+    "What stands beside a digit, an accent, two words written as one, or the case of a short name "
+    "can have a meaning, so there is no code that replaces those."
+)
+
+
+class Names:
+    """What a report calls the two datasets.
+
+    Checks write "the reference" and "the current data". When you named the datasets, such as
+    "Train" and "Test", calling this with a text puts the names there.
+    """
+
+    _WORDS = re.compile(
+        r"\b(?P<reference>[Tt]he reference\b|reference(?= rows?\b)|(?<=, )reference$)"
+        r"|\b(?P<current>[Tt]he current data\b|current(?= (?:rows?|IDs?)\b))"
+    )
+
+    def __init__(self, current: Optional[str] = None, reference: Optional[str] = None):
+        if current == reference:  # they would not tell the two apart
+            current = reference = None
+        self.given = {"current": current, "reference": reference}
+
+    def of(self, side: str) -> str:
+        """The name of one side, for a legend or a title."""
+        return str(self.given[side] or side.capitalize())
+
+    def __call__(self, text: str) -> str:
+        if not any(self.given.values()):
+            return text
+        return self._WORDS.sub(lambda m: str(self.given[m.lastgroup] or m.group()), text)
+
+
+def fmt_value(v: Any, fmt: str = "num") -> str:
+    """A number as people read it. Formats: num, int, pct, score (always three decimals)."""
+    if v is None or isinstance(v, float) and not math.isfinite(v):
+        return "n/a"
+    if isinstance(v, str):
+        return v
+    if fmt == "score":  # F1, AUC and the like, so that columns of them line up
+        return f"{v:.3f}"
+    if fmt == "pct":
+        p = v * 100
+        return f"{p:.0f}%" if p == round(p) else f"{p:.2g}%" if abs(p) < 1 else f"{p:.1f}%"
+    if fmt == "int" or float(v).is_integer() and abs(v) < 1e15:
+        return f"{int(v):,}"
+    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:.3g}"
+
+
+def plural(n: int, word: str, many: str = "") -> str:
+    """'1 row', '3 rows'."""
+    return f"{n:,} {word if n == 1 else many or word + 's'}"
+
+
+def says(n: int, word: str, verb: str, many: str = "") -> str:
+    """'1 row repeats', '3 rows repeat'. ``verb`` is the plural form."""
+    one = {"have": "has", "mix": "mixes"}.get(verb, verb + "s")
+    return f"{plural(n, word, many)} {one if n == 1 else verb}"
+
+
+def says_or_may(n: int, unsure: int, word: str, verb: str, rest: str, many: str = "") -> str:
+    """'2 columns hide gaps. 1 more column may do so.' For a finding with some that are not sure."""
+    if not n:
+        return f"{plural(unsure, word, many)} may {verb} {rest}."
+    others = plural(unsure, f"more {word}", many and f"more {many}")
+    return f"{says(n, word, verb, many)} {rest}." + (f" {others} may do so." if unsure else "")
+
+
+def rows_of(counts: dict) -> str:
+    """'25 rows of churn', for the rarest of several classes. ``counts`` is {class: rows}."""
+    name = min(counts, key=counts.get)
+    return f"{plural(counts[name], 'row') if counts[name] else 'no row'} of {name}"
+
+
+def unnoticed(basis: str, what: str) -> str:
+    """Why a pass says little. ``basis`` is what it rests on, such as '25 rows of churn'."""
+    start = f"With {basis or 'so few rows'}, only {what} would stand out from chance."
+    return f"{start} A smaller change can go unnoticed."
+
+
+def not_counted(n: int, lacks: str, of: str = "") -> str:
+    """A sentence about rows that a check had to leave out: '3 rows have no ID and don't count.'
+    Empty when there are none."""
+    if not n:
+        return ""
+    return f"{says(n, 'row', 'have')} no {lacks} and {'does' if n == 1 else 'do'}n't count{of}."
+
+
+def capital(text: str) -> str:
+    """The same text, to start a sentence with."""
+    return text[:1].upper() + text[1:]
+
+
+def small(text: str) -> str:
+    """The same text, to go on in a sentence. Abbreviations such as F1 stay as they are."""
+    return text[:1].lower() + text[1:] if re.match(r"\w[a-z ]", text) else text
+
+
+def some(names: Sequence, most: int = 5) -> str:
+    """'a and b', or 'a, b, c and 4 more'."""
+    names = [str(name) for name in names]
+    if len(names) > most:
+        return f"{', '.join(names[:most])} and {len(names) - most:,} more"
+    return "".join(listed(names))
+
+
+def listed(items: list) -> list:
+    """The items with commas and an 'and' between them, for a sentence made of parts."""
+    out: list = []
+    for i, item in enumerate(items):
+        out += [" and " if i == len(items) - 1 else ", "] if i else []
+        out.append(item)
+    return out
+
+
+def numbered(names: Sequence[str]) -> list:
+    """The same names, with a number behind those that come again: 'A', 'A (2)'. No two are equal,
+    also when one of the names looks like that already."""
+    out: list = []
+    for name in names:
+        one, k = name, 1
+        while one in out or k > 1 and one in names:
+            k += 1
+            one = f"{name} ({k})"
+        out.append(one)
+    return out
+
+
+def clip(text: str, limit: int = 110) -> str:
+    """A text on one line, cut when it is long."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."

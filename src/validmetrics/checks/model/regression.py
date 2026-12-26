@@ -1,0 +1,198 @@
+"""How good are predicted numbers, and which way are they wrong?"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from scipy import stats as sps
+
+from ...calc.counts import histogram
+from ...calc.kinds import NUM
+from ...calc.scores import regression_scores
+from ...calc.segments import find_segments
+from ...core import FAIL, WARN, Condition, Measured, Shown, lt, lte, no_worse_than_reference
+from ...display import blocks as B
+from ...display.examples import Rows, as_table, marked, spread_out, take
+from ...wording import fmt_value, not_counted, plural
+from .base import ModelCheck
+from .scoring import QualityCheck, if_there, true_and_predicted, unanswered, with_reference
+
+_NEEDS = ("label", "predictions", "regression")
+DOTS = 400  # of each dataset, at most
+
+
+class RegressionQuality(QualityCheck):
+    name = "Prediction quality"
+    aka = "train test single dataset performance, predicted vs true, MAE, metrics"
+    requires = _NEEDS
+    headline = ("rmse", "mae", "mape", "r2", "max_error")
+    goal = ("rmse", lte)
+    labels = {
+        "rmse": ("RMSE", "num"),
+        "mae": ("Mean absolute error", "num"),
+        "r2": ("R²", "num"),
+        "bias": ("Average bias", "num"),
+        "mape": ("Mean percentage error", "pct"),
+        "max_error": ("Largest error", "num"),
+        "median_error": ("Median error", "num"),
+    }
+
+    def default_conditions(self, found):
+        warn = no_worse_than_reference(0.1, higher_is_better=False)
+        fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
+        return [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
+
+    def measure(self, ctx):
+        s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
+        now = regression_scores(s, self.scorers)
+        old = None if r is None else regression_scores(r, self.scorers)
+        order = np.argsort(s.y, kind="stable")
+        groups = [g for g in np.array_split(order, min(10, len(order))) if len(g)]
+        dots = {}
+        if ctx.examples:  # they are rows of your data
+            for side, one in (("reference", r), ("current", s)):
+                if one is not None:
+                    some = np.random.default_rng(ctx.seed).permutation(len(one.y))[:DOTS]
+                    dots[side] = np.column_stack([one.y[some], one.pred[some]])
+        return Measured(
+            with_reference(now, old),
+            basis=plural(len(s.y), "row"),
+            compared=old is not None,
+            unanswered=unanswered(ctx),
+            no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
+            average=[[float(s.y[g].mean()), float(s.pred[g].mean())] for g in groups],
+            dots=dots,
+            in_a_sample=len(s.y) > DOTS,
+        )
+
+    def show(self, found):
+        summary = f"RMSE is {fmt_value(found.metrics['rmse'])}"
+        if found.compared:
+            summary += f", against {fmt_value(found.metrics['reference_rmse'])} on the reference"
+        return Shown(
+            [
+                f"{summary}.",
+                not_counted(found.unanswered, "prediction"),
+                not_counted(found.no_amount, "finite number as a label"),
+            ],
+            [self._tiles(found), self._against_truth(found)],
+        )
+
+    @staticmethod
+    def _against_truth(found) -> dict:
+        """One dot per row, for some of them, and the average prediction over the true value."""
+        axes = ("Predicted against actual", ("Actual", "Predicted"))
+        line = {"name": "Average prediction", "role": "current", "points": found.average}
+        if not found.dots:
+            return B.line(axes[0], [line], *axes[1], diagonal=True)
+        series = [{"role": side, "points": points} for side, points in found.dots.items()]
+        series.append({**line, "line": True})
+        note = "On the dashed line, a prediction is exactly right."
+        if found.in_a_sample:
+            note += f" Shows {DOTS} random rows of each dataset."
+        return B.points(axes[0], series, *axes[1], diagonal=True, note=note)
+
+
+class RegressionErrors(ModelCheck):
+    name = "Error distribution"
+    aka = "regression error distribution, systematic error, residuals, residual plot, bias"
+    question = "Are the errors centred on zero, or does the model lean one way?"
+    advice = (
+        "A lean means the model misses something systematic. Compare it with the weak segments."
+    )
+    requires = _NEEDS
+    labels = {
+        "relative_bias": ("Bias relative to typical error", "pct"),
+        "bias": ("Average bias", "num"),
+        "heavy_tails": ("Heaviness of tails (kurtosis)", "num"),
+        "lean_is_real": ("Chance of this lean without a real one", "num"),
+    }
+
+    def default_conditions(self, found):
+        return [Condition("relative_bias", lt(0.5), WARN)]
+
+    def measure(self, ctx):
+        s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
+        err = s.pred - s.y
+        typical, bias = float(np.abs(err).mean()), float(err.mean())
+        spread = err.std(ddof=1) if len(err) > 1 else 0.0
+        if not spread > 1e-9 * np.abs(err).max():  # the same error everywhere, up to rounding
+            spread = 0.0
+        if spread:
+            chance = float(2 * sps.norm.sf(abs(bias) / (spread / np.sqrt(len(err)))))
+        else:
+            chance = float(bias == 0)
+        sure = chance < 0.01
+        before = None if r is None else pd.Series(r.pred - r.y)
+        return Measured(
+            {
+                "relative_bias": abs(bias) / typical if typical and sure else 0.0,
+                "bias": bias,
+                "lean_is_real": chance,
+                "heavy_tails": float(sps.kurtosis(err)) if len(err) > 3 and spread else None,
+            },
+            sure=sure,
+            shares=histogram(pd.Series(err), before, NUM),
+            groups=self._leaning_groups(ctx, err),
+            largest=self._largest(ctx, err) if ctx.examples else {},
+        )
+
+    @staticmethod
+    def _leaning_groups(ctx, err) -> dict:
+        """Groups of rows where predictions are mostly too high, and mostly too low."""
+        names = ctx.frames.columns()
+        if len(err) < 200 or not names:
+            return {}
+        pick = np.random.default_rng(ctx.seed).permutation(len(err))[:20000]
+        frame = ctx.frames.of()[ctx.predictions.kept()][names].iloc[pick]
+        out = {}
+        for side, sign in (("Too high", 1), ("Too low", -1)):
+            found, _ = find_segments(frame, ctx.frames.kinds, sign * err[pick], ctx.seed)
+            out[side] = [q for q in found if q.sure and q.value > 0]
+        return {side: groups for side, groups in out.items() if groups}
+
+    @staticmethod
+    def _largest(ctx, err) -> dict:
+        """The eight worst rows in each direction."""
+        size, places = len(ctx.current), np.flatnonzero(ctx.predictions.kept())
+        beside = {**true_and_predicted(ctx), "Error": spread_out(err, places, size)}
+        order = places[np.argsort(err, kind="stable")]
+        return {
+            side: take(
+                ctx.current,
+                Rows(marked(worst, size), hidden=[ctx.label], beside=beside, order=worst, limit=8),
+            )
+            for side, worst in (("Too high", order[::-1][:8]), ("Too low", order[:8]))
+        }
+
+    def show(self, found):
+        bias = found.metrics["bias"]
+        way = "too high" if bias > 0 else "too low"
+        summary = f"Predictions are {fmt_value(abs(bias))} {way} on average"
+        summary += "." if found.sure else ", which is within chance."
+        note = (
+            "Average distance from the true value, on rows that played no part in finding the "
+            "group."
+        )
+        views = []
+        for side, groups in found.groups.items():
+            items = [
+                B.item(
+                    q.rule,
+                    q.value,
+                    low=max(0.0, q.value - 1.96 * q.error),
+                    high=q.value + 1.96 * q.error,
+                )
+                for q in groups
+            ]
+            views.append({"name": side, "blocks": [B.bars("", items, "num", note=note)]})
+        blocks = [B.dist("Errors: prediction minus true value", found.shares)]
+        if views:
+            blocks.append(B.tabs("Groups where predictions lean one way", views))
+        if found.largest:
+            views = [
+                {"name": side, "blocks": [as_table(taken, "")]}
+                for side, taken in found.largest.items()
+            ]
+            blocks.append(B.tabs("Largest errors", views))
+        return Shown(summary, blocks)

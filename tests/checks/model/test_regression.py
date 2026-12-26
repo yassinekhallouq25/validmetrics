@@ -1,0 +1,51 @@
+"""Scores and errors of amounts."""
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+import validmetrics as vm
+from samples import ds
+
+
+def test_regression():
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame(rng.normal(size=(1200, 3)), columns=list("abc"))
+    d["y"] = d["a"] * 3 + rng.normal(0, 0.3, 1200)
+    m = LinearRegression().fit(d[list("abc")][:600], d["y"][:600])
+    rep = vm.full_suite().run(vm.Dataset(d[600:], "y"), vm.Dataset(d[:600], "y"), model=m)
+    assert rep.counts["error"] == 0, rep
+    assert rep["RegressionQuality"].status == "pass" and rep["BaselineComparison"].status == "pass"
+    assert "ConfusionMatrix" not in rep.to_frame()["check"].tolist()
+
+
+def test_predicted_against_actual():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=900), "when": pd.date_range("2026-01-01", periods=900)})
+    df["y"] = df["x"] * 3 + 10
+    df["p"] = df["y"] + rng.normal(size=900)
+    now, before = (ds(df, name=n, prediction="p", datetime="when") for n in ("New", "Old"))
+    chart = vm.RegressionQuality().run(now, before).blocks[1]
+    assert chart["type"] == "points" and chart["diagonal"]
+    assert [q["name"] for q in chart["series"]] == ["Old", "New", "Average prediction"]
+    dots = np.array(chart["series"][1]["points"])
+    assert dots.shape == (400, 2) and set(dots[:, 0]) <= set(df["y"])
+    bare = vm.RegressionQuality().run(now, before, examples=False).blocks[1]
+    assert bare["type"] == "line" and len(bare["series"]) == 1  # no dots, which are rows
+    assert len(bare["series"][0]["points"]) == 10
+    over_time = vm.QualityOverTime().run(now).blocks[1]
+    assert [q["name"] for q in over_time["series"]] == ["Predicted", "Actual"]
+    said, true = (np.array(q["points"])[:, 1] for q in over_time["series"])
+    assert np.abs(said - true).max() < 0.5
+
+
+def test_regression_groups_that_lean():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": rng.normal(size=2000), "g": rng.choice(["p", "q"], 2000)})
+    df["y"] = df["x"] * 2 + 10
+    df["pred"] = df["y"] + rng.normal(0, 1, 2000) + np.where(df["g"] == "q", 1.5, -1.5)
+    res = vm.RegressionErrors().run(ds(df, prediction="pred"))
+    views = {v["name"]: v["blocks"][0]["items"][0]["label"] for v in res.blocks[1]["items"]}
+    assert "g is q" in views["Too high"] and "g is p" in views["Too low"]
+    always_high = df.assign(pred=df["y"] + 1)
+    assert vm.RegressionErrors().run(ds(always_high, prediction="pred")).status == "warn"

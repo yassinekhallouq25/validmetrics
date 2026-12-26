@@ -1,0 +1,405 @@
+"""Data quality of strings: types, spelling, symbols, encoding and length."""
+
+from __future__ import annotations
+
+from typing import Any, NamedTuple
+
+import numpy as np
+import pandas as pd
+from pandas.api import types as pt
+
+from ...calc.damage import find_damage, unusual_symbols
+from ...calc.kinds import CAT, TEXT
+from ...calc.placeholders import can_be_a_gap, is_a_gap, named_by_signs, only_punctuation
+from ...calc.spelling import spelling, surely_the_same
+from ...calc.values import lost_as_numbers, stored_as_numbers, strings, with_places
+from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
+from ...display import blocks as B
+from ...display.examples import Rows, marked
+from ...errors import NotApplicable
+from ...snippets import replacing, source
+from ...wording import MAY_DIFFER, fmt_value, says, says_or_may
+from .base import FEW, DataCheck, with_role
+
+
+class _StringCheck(DataCheck):
+    """About the features that are stored as strings, and the label when it is."""
+
+    finds_rows = True
+
+    def _columns(self, ctx, kinds: tuple = (CAT, TEXT), skip_categories: bool = False):
+        """(column, its values as strings by position) for each of them.
+
+        skip_categories: leave out those with the type category, where someone chose the values
+        """
+        ds, some = ctx.current, False
+        for c in [*ds.features, *with_role(self, ds, "label")]:
+            s = ds.df[c]
+            if pt.is_numeric_dtype(s) or s.isna().all():
+                continue
+            if skip_categories and isinstance(s.dtype, pd.CategoricalDtype):
+                continue
+            if (ctx.kinds.get(c) or ds.kind(c)) in kinds:
+                some = True
+                yield c, strings(with_places(s))
+        if not some:
+            raise NotApplicable("Needs a column of strings")
+
+
+class _Mixed(NamedTuple):
+    column: Any
+    numbers: float  # share of the values that are numbers
+    stored: str  # how the rarer values are stored when all are numbers: as 'text' or 'numbers'
+    rarer: list  # the most common values of the rarer type
+    lost: list  # the most common ones that would not survive if all became numbers
+
+
+class MixedTypes(_StringCheck):
+    name = "Mixed types"
+    aka = "mixed data types, numbers stored as text"
+    question = "Does a column mix numbers and words, or store only some of its numbers as text?"
+    advice = (
+        "Look for placeholders such as 'unknown' in a numeric column, then parse the column to one "
+        "type. To a model, the number 1 and the text '1' are two categories."
+    )
+    labels = {"mixed_columns": ("Columns with mixed types", "int")}
+
+    def default_conditions(self, found):
+        return [Condition("mixed_columns", eq(0), WARN)]
+
+    def measure(self, ctx):
+        columns, cells = [], {}
+        for c, t in self._columns(ctx, skip_categories=True):
+            is_number = pd.to_numeric(t, errors="coerce").notna()
+            as_number = is_number & stored_as_numbers(with_places(ctx.current.df[c]))
+            as_text, share = is_number & ~as_number, float(is_number.mean())
+            stored = ""
+            if 0 < share < 1 and t.nunique() > FEW:  # with few, they are codes
+                odd = t[~is_number] if share >= 0.5 else t[is_number]
+            elif as_number.any() and as_text.any():
+                stored = "text" if as_text.sum() <= as_number.sum() else "numbers"
+                odd = t[as_text] if stored == "text" else t[as_number]
+            else:
+                continue
+            lost = t[~as_number & lost_as_numbers(t)]
+            common = (list(some.value_counts().index[:4]) for some in (odd, lost))
+            columns.append(_Mixed(c, share, stored, *common))
+            cells[c] = marked(odd.index, len(ctx.current))
+        rows = Rows.with_cells(len(ctx.current), cells) if columns else None
+        return Measured({"mixed_columns": len(columns)}, rows, columns=columns)
+
+    def show(self, found):
+        if not found.columns:
+            return Shown("Every column has one type.")
+        rows = [
+            [str(c), share, ", ".join(rarer) + (f" (as {stored})" if stored else "")]
+            for c, share, stored, rarer, _ in found.columns
+        ]
+        cols = [("Column", "feature"), ("Numeric share", "pct"), ("Unusual values", "str")]
+        twice = sum(bool(c.stored) for c in found.columns)
+        words = len(found.columns) - twice
+        lossy = [c for c in found.columns if c.numbers >= 0.5 and c.lost]
+        such = ", ".join(f"{c.column} ({c.lost[0]!r})" for c in lossy)
+        note = f"There is no code for what would lose values as numbers: {such}."
+        return Shown(
+            [
+                f"{says(words, 'column', 'mix')} numbers and words." if words else "",
+                f"{says(twice, 'column', 'store')} some numbers as text." if twice else "",
+            ],
+            [B.table("Mixed columns", cols, rows, note if lossy else "")],
+            {
+                str(c.column): [(self._note(c, values), True)]
+                for c, (*_, values) in zip(found.columns, rows)
+            },
+            rows="Rows with the rarer type",
+            fix="\n".join(filter(None, map(self._parsed, found.columns[:6]))),
+        )
+
+    @staticmethod
+    def _note(c: _Mixed, values: str) -> str:
+        what = "Stores some numbers as text" if c.stored else "Mixes numbers and words"
+        return f"{what}, such as {values}"
+
+    @staticmethod
+    def _parsed(c: _Mixed) -> str:
+        """Code that makes the column all numbers, when nothing gets lost."""
+        one = f"df[{source(c.column)}]"
+        return "" if c.lost else f'{one} = pd.to_numeric({one}, errors="coerce")'
+
+
+class _Variants(NamedTuple):
+    column: str
+    spellings: dict  # {the spelling: how often}, the most common ones first
+    rows: int
+    sure: bool  # whether they can only mean the same
+
+
+class SpellingVariants(_StringCheck):
+    name = "Spelling variants"
+    aka = "string mismatch, typos"
+    question = "Is one category written several ways?"
+    advice = (
+        "Where they mean the same, write them the same way at the source. Otherwise the model sees "
+        "several categories instead of one."
+    )
+    labels = {"variant_groups": ("Categories with several spellings", "int")}
+    MOST = 5000  # spellings to compare in a column
+
+    def default_conditions(self, found):
+        return [Condition("variant_groups", eq(0), WARN)]
+
+    def measure(self, ctx):
+        variants, cells, merged, seen, left_out = [], {}, {}, 0, {}
+        for c, t in self._columns(ctx, (CAT,)):
+            counts, rarer = t[~is_a_gap(t)].value_counts(), []  # 'N/A' is no spelling of 'NA'
+            if len(counts) > self.MOST:
+                left_out[c] = f"more than {self.MOST:,} different values"
+                continue
+            seen += 1
+            for _, group in counts.groupby(counts.index.map(spelling)):
+                if len(group) == 1:
+                    continue
+                usual, sure = " ".join(group.idxmax().split()), surely_the_same(group.index)
+                others = [v for v in group.index if v != usual]
+                rarer += others
+                if sure:
+                    merged.setdefault(c, {}).update(dict.fromkeys(others, usual))
+                top = group.sort_values(ascending=False).head(6)
+                variants.append(_Variants(str(c), top.to_dict(), int(group.sum()), sure))
+            if rarer:
+                cells[c] = marked(t.index[t.isin(rarer)], len(ctx.current))
+        variants.sort(key=lambda v: -v.rows)
+        rows = Rows.with_cells(len(ctx.current), cells) if variants else None
+        coverage = Coverage("category column", seen, left_out)
+        return Measured(
+            {"variant_groups": len(variants)}, rows, coverage, variants=variants, merged=merged
+        )
+
+    @staticmethod
+    def _note(sure: bool) -> str:
+        return f"The same category {'is' if sure else 'may be'} written several ways"
+
+    def show(self, found):
+        n, sure = len(found.variants), sum(v.sure for v in found.variants)
+        if not n:
+            return Shown("Each category has one spelling.")
+        rows = [
+            [
+                *(v.column, ", ".join(f"'{word}' ({k:,})" for word, k in v.spellings.items())),
+                *(v.rows, "no" if v.sure else "yes"),
+            ]
+            for v in found.variants
+        ]
+        cols = [("Column", "feature"), ("Spellings (rows)", "str"), ("Rows", "int")]
+        cols, note = [*cols, ("Check first", "str")], MAY_DIFFER
+        if sure == n:
+            cols, rows, note = cols[:-1], [r[:-1] for r in rows], ""
+        ways = "under several spellings"
+        in_turn = sorted(found.variants, key=lambda v: v.sure)  # a sure one replaces the others
+        return Shown(
+            says_or_may(sure, n - sure, "category", "appear", ways, "categories"),
+            [B.table("Variants found", cols, rows, note)],
+            {v.column: [(self._note(v.sure), True)] for v in in_turn},
+            rows="Rows with another spelling",
+            fix=replacing({c: v for c, v in found.merged.items() if len(v) <= 20}),
+        )
+
+
+class _Junk(NamedTuple):
+    column: str
+    share: float  # of the rows
+    values: list  # the most common ones
+
+
+class JunkText(_StringCheck):
+    name = "Symbols only"
+    aka = "special characters"
+    question = "Do any text values contain nothing but symbols?"
+    advice = (
+        "Values such as '!!!' or '###' usually come from broken forms or encodings. Treat them as "
+        "missing, unless they mean something here."
+    )
+    labels = {
+        "max_junk_share": ("Highest share of symbol-only values", "pct"),
+        "affected_columns": ("Columns affected", "int"),
+    }
+
+    def default_conditions(self, found):
+        return [Condition("max_junk_share", lte(0.001), WARN)]
+
+    def measure(self, ctx):
+        columns, cells = [], {}
+        for c, t in self._columns(ctx):
+            hit = t[only_punctuation(t) & ~can_be_a_gap(t)]
+            if len(hit) and not named_by_signs(t):
+                common = list(hit.value_counts().index[:5])
+                columns.append(_Junk(str(c), len(hit) / len(ctx.current), common))
+                cells[c] = marked(hit.index, len(ctx.current))
+        columns.sort(key=lambda c: -c.share)
+        most = columns[0].share if columns else 0.0
+        metrics = {"max_junk_share": most, "affected_columns": len(columns)}
+        rows = Rows.with_cells(len(ctx.current), cells) if columns else None
+        return Measured(metrics, rows, columns=columns)
+
+    def show(self, found):
+        if not found.columns:
+            return Shown("No symbol-only values.")
+        rows = [[c, share, ", ".join(map(repr, values))] for c, share, values in found.columns]
+        cols = [("Column", "feature"), ("Share of rows", "pct"), ("Examples", "str")]
+        return Shown(
+            f"{says(len(rows), 'column', 'have')} values made only of symbols.",
+            [B.table("Symbol-only values", cols, rows)],
+            {r[0]: [(f"Has symbol-only values such as {r[2]}", True)] for r in rows},
+            rows="Rows with only symbols",
+        )
+
+
+class _Lengths(NamedTuple):
+    column: str
+    share: float  # of the values
+    shortest: float  # the usual range
+    longest: float
+    examples: list
+
+
+class StringLengths(_StringCheck):
+    name = "Unusual text lengths"
+    aka = "string length out of bounds"
+    question = "Are any values much longer or shorter than the rest of their column?"
+    advice = (
+        "Very short values are often cut off and very long ones often hold two fields merged into "
+        "one."
+    )
+    labels = {
+        "max_odd_share": ("Highest share of unusual lengths", "pct"),
+        "affected_columns": ("Columns affected", "int"),
+    }
+
+    def default_conditions(self, found):
+        return [Condition("max_odd_share", lte(0.01), WARN)]
+
+    def measure(self, ctx):
+        columns, cells = [], {}
+        for c, t in self._columns(ctx, skip_categories=True):
+            if t.nunique() < 20:  # with few categories, a long name is just a long name
+                continue
+            size = np.log1p(t.str.len().to_numpy(dtype=float))  # lengths vary by ratio
+            q1, q3 = np.quantile(size, [0.25, 0.75])
+            reach = max(3 * (q3 - q1), np.log(2))
+            odd = (size < q1 - reach) | (size > q3 + reach)
+            if odd.any():
+                usual = float(np.expm1(max(0, q1 - reach))), float(np.expm1(q3 + reach))
+                columns.append(_Lengths(str(c), float(odd.mean()), *usual, list(t[odd].iloc[:3])))
+                cells[c] = marked(t.index[odd], len(ctx.current))
+        columns.sort(key=lambda c: -c.share)
+        most = columns[0].share if columns else 0.0
+        metrics = {"max_odd_share": most, "affected_columns": len(columns)}
+        rows = Rows.with_cells(len(ctx.current), cells) if columns else None
+        return Measured(metrics, rows, columns=columns)
+
+    def show(self, found):
+        if not found.columns:
+            return Shown("Text lengths look regular.")
+        rows = []
+        for c in found.columns:
+            some = (repr(v if len(v) <= 40 else v[:37] + "...") for v in c.examples)
+            usual = f"{c.shortest:.0f} to {c.longest:.0f}"
+            rows.append([c.column, c.share, usual, ", ".join(some)])
+        cols = [
+            ("Column", "feature"),
+            ("Share of values", "pct"),
+            ("Usual length", "str"),
+            ("Examples", "str"),
+        ]
+        return Shown(
+            f"{says(len(rows), 'column', 'have')} values of unusual length.",
+            [B.table("Unusual lengths", cols, rows)],
+            {c.column: [("Has values of unusual length", c.share > 0.01)] for c in found.columns},
+            rows="Rows with an unusual length",
+        )
+
+
+class _Damage(NamedTuple):
+    column: str
+    problem: str
+    share: float  # of the values
+    examples: list
+
+
+class _Symbol(NamedTuple):
+    column: str
+    symbol: str
+    name: str
+    share: float  # of the values
+
+
+class BrokenText(_StringCheck):
+    name = "Broken characters"
+    aka = "special characters, encoding"
+    question = "Did encoding or export problems damage any text?"
+    advice = (
+        "Fix how the data is read (usually encoding='utf-8') instead of cleaning the damage "
+        "afterwards."
+    )
+    SAMPLE = 20000  # values to look at in each column
+    labels = {
+        "broken_share": ("Highest share of damaged values in a column", "pct"),
+        "affected_columns": ("Columns affected", "int"),
+    }
+
+    def default_conditions(self, found):
+        return [
+            Condition("broken_share", lte(0.002), WARN),
+            Condition("broken_share", lte(0.05), FAIL),
+        ]
+
+    def measure(self, ctx):
+        damage, symbols, shares, cells, size = [], [], {}, {}, len(ctx.current)
+        for c, t in self._columns(ctx):
+            t = ctx.sample(t, self.SAMPLE)
+            if t.empty:
+                continue
+            found, broken = find_damage(t)
+            shares[c] = float(broken.mean())
+            if broken.any():
+                cells[c] = marked(t.index[broken], size)
+            damage += [_Damage(str(c), *one) for one in found]
+            symbols += [_Symbol(str(c), *one) for one in unusual_symbols(t)]
+        damage.sort(key=lambda d: -d.share)
+        symbols.sort(key=lambda s: -s.share)
+        shares = {c: v for c, v in shares.items() if v}
+        return Measured(
+            {
+                "broken_share": max(shares.values(), default=0.0),
+                "affected_columns": len(shares),
+            },
+            Rows.with_cells(size, cells),
+            shares=shares,
+            damage=damage,
+            symbols=symbols,
+            in_a_sample=size > self.SAMPLE,
+        )
+
+    def show(self, found):
+        blocks, column = [], ("Column", "feature")
+        if found.damage:
+            cols = [("Problem", "str"), ("Share of values", "pct"), ("Examples", "str")]
+            rows = [[*d[:3], ", ".join(map(repr, d.examples))] for d in found.damage]
+            blocks.append(B.table("Damage found", [column, *cols], rows))
+        if found.symbols:
+            cols = [("Symbol", "str"), ("Name", "str"), ("Share of values", "pct")]
+            rows = [list(s) for s in found.symbols]
+            blocks.append(B.table("Unusual symbols", [column, *cols], rows, limit=15))
+        n = len(found.shares)
+        misread = any(d.problem == "Wrong encoding" for d in found.damage)
+        return Shown(
+            f"{says(n, 'column', 'have')} damaged text." if n else "No damaged text.",
+            blocks,
+            {
+                str(c): [(f"{fmt_value(v, 'pct')} of values have damaged text", v > 0.002)]
+                for c, v in found.shares.items()
+            },
+            rows="Rows with damaged text",
+            rows_note=f"Looked for in {self.SAMPLE:,} random rows." if found.in_a_sample else "",
+            fix='df = pd.read_csv(path, encoding="utf-8")' if misread else "",
+        )

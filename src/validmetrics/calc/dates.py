@@ -1,0 +1,179 @@
+"""Dates, whether a column holds them as dates, strings or numbers."""
+
+from __future__ import annotations
+
+import re
+
+import numpy as np
+import pandas as pd
+from pandas.api import types as pt
+
+from .placeholders import can_be_a_gap
+from .values import numbers, strings, with_places
+
+# 2024-03-01, 01/03/2024, 3.1.2024 and the like, maybe with a time behind it.
+_DAY, _TIME = r"([0-2]?\d|3[01])", r"((?:[T\s].*)?)"
+_YEAR_FIRST = rf"\s*(\d{{4}})[-/.]{_DAY}[-/.]{_DAY}{_TIME}"
+_YEAR_LAST = rf"\s*{_DAY}[-/.]{_DAY}[-/.](\d{{4}}){_TIME}"
+_DATE = re.compile(f"{_YEAR_FIRST}|{_YEAR_LAST}", re.S)
+# What programs write when there is no date, as year, month and day in one number. The years of the
+# others were never meant.
+_NO_DATE = (17530101, 18991230, 18991231, 19000101, 19691231, 19700101, 20991231)
+_NO_YEAR = (0, 1, 2999, 9999)
+
+
+def holds_dates(s: pd.Series) -> bool:
+    """Whether the strings of a column are dates, apart from a few that are not."""
+    t = strings(s.dropna().head(2000))
+    t = t[~can_be_a_gap(t)]
+    return len(t) > 0 and float(t.str.fullmatch(_DATE).mean()) >= 0.9
+
+
+def timestamps(s: pd.Series) -> pd.Series:
+    """The dates as pandas knows them, and NaT for what can't be read.
+
+    They always have a time zone, so that dates from two places compare as they should: their own,
+    or UTC when nothing says which.
+    """
+    if pt.is_datetime64_any_dtype(s):
+        when = s
+    elif pt.is_numeric_dtype(s):
+        when = _from_numbers(s)
+    else:
+        t = strings(with_places(s))
+        when = _read(_year_first(t))
+        if when.notna().mean() < 0.5:  # such as "1 March 2024"
+            when = pd.to_datetime(t, errors="coerce", utc=True)
+        when = when.reindex(range(len(s))).set_axis(s.index)
+    return when.dt.tz_localize("UTC") if when.dt.tz is None else when
+
+
+def on_one_clock(columns: dict) -> dict:
+    """The dates of several columns, all in the time zone of the first."""
+    out = {name: timestamps(s) for name, s in columns.items()}
+    zone = next((when.dt.tz for when in out.values()), None)
+    return {name: when.dt.tz_convert(zone) for name, when in out.items()}
+
+
+def seconds(s: pd.Series) -> pd.Series:
+    """The dates as numbers that grow with time, and NaN for what can't be read."""
+    when = timestamps(s).dt.tz_convert("UTC")
+    return (when - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds()
+
+
+def _read(t: pd.Series) -> pd.Series:
+    """Strings that start with the year, some with a time and some without."""
+    mixed = {} if pd.__version__.startswith("1.") else {"format": "ISO8601"}
+    return pd.to_datetime(t, errors="coerce", utc=True, **mixed)
+
+
+def _from_numbers(s: pd.Series) -> pd.Series:
+    """Years, days such as 20240301, or the time that has passed since 1970."""
+    v = pd.Series(numbers(s), index=s.index)
+    most = v.abs().max()
+    for limit, form in ((3000, "%Y"), (3e7, "%Y%m%d")):
+        if most < limit:
+            return pd.to_datetime(v.map("{:.0f}".format), format=form, errors="coerce")
+    unit = next((u for limit, u in ((1e11, "s"), (1e14, "ms"), (1e17, "us")) if most < limit), "ns")
+    return pd.to_datetime(v, unit=unit, errors="coerce")
+
+
+def _order(t: pd.Series) -> tuple:
+    """Where the year, month and day are among the groups of a string that ends with the year.
+
+    Only a day can be above 12. When nothing tells, the day comes first.
+    """
+    two = t.str.extract(rf"^{_YEAR_LAST}", flags=re.S)[[0, 1]].astype(float)
+    return (2, 0, 1) if (two[1] > 12).any() and not (two[0] > 12).any() else (2, 1, 0)
+
+
+def _year_first(t: pd.Series) -> pd.Series:
+    """01/03/2024 becomes 2024-03-01. Other strings stay as they are."""
+    order = _order(t)
+
+    def turned(m):
+        year, month, day = (m.group(k + 1) for k in order)
+        return f"{year}-{month:0>2}-{day:0>2}{m.group(4)}"
+
+    return t.str.replace(re.compile(f"^{_YEAR_LAST}$", re.S), turned, regex=True)
+
+
+def first_and_last(s: pd.Series) -> tuple:
+    """The first and last date of a column as strings, with the time when it matters."""
+    when = timestamps(s).dropna()
+    if not len(when):
+        return None, None
+    size = 10 if (when == when.dt.normalize()).all() else 16  # 2024-03-01 or 2024-03-01 09:30
+    return tuple(t.isoformat(sep=" ")[:size] for t in (when.min(), when.max()))
+
+
+def name_of_period(first, last, periods: int) -> str:
+    """How to write the start of each period, so that they differ and stay short."""
+    days = (last - first).days
+    if days >= 60 * periods:
+        return "%b %Y"
+    if days >= periods:
+        return "%d %b" if first.year == last.year else "%d %b %Y"
+    return "%d %b %H:%M"
+
+
+# ---- dates that can't be right, also those that pandas has no room for ----
+
+
+def calendar(s: pd.Series) -> tuple:
+    """(year, month, day) of every row as numbers, NaN where there is no date."""
+    if pt.is_datetime64_any_dtype(s):
+        return tuple(v.to_numpy(dtype=float) for v in (s.dt.year, s.dt.month, s.dt.day))
+    found = _year_first(strings(with_places(s))).str.extract(rf"^{_YEAR_FIRST}$", flags=re.S)
+    found = found.reindex(range(len(s)))
+    return tuple(found[k].to_numpy(dtype=float) for k in range(3))
+
+
+def day_numbers(days: tuple) -> np.ndarray:
+    """One number per date, such as 20240301, and NaN where there is none. ``days`` is what
+    ``calendar`` found."""
+    year, month, day = days
+    return year * 10000 + month * 100 + day
+
+
+def in_years(year: np.ndarray, month: np.ndarray, day: np.ndarray) -> np.ndarray:
+    """One number per date: the year, and how much of it has passed."""
+    return year + (month - 1) / 12 + (day - 1) / 372
+
+
+def written_date(v: np.ndarray, days: tuple, one: float) -> str:
+    """The date behind one of the numbers of ``in_years``. ``days`` is what ``calendar`` found."""
+    at = int(np.nanargmin(np.abs(v - one)))
+    year, month, day = (int(k[at]) for k in days)
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def stand_ins(days: tuple) -> tuple:
+    """(dates that can stand for a gap, those of them that can be nothing else), as True and False
+    for each row. ``days`` is what ``calendar`` found.
+
+    A date such as 1900-01-01 has to be far away from all others of the column, or far more common
+    than those around it. It is sure when several rows have it, and it is ten times as far away as
+    the others are from each other. So are dates that never were, such as 0000-00-00.
+    """
+    code, when = day_numbers(days), in_years(*days)
+    sure = np.isin(days[0], _NO_YEAR)
+    can = sure.copy()
+    rest = when[np.isfinite(when) & ~sure & ~np.isin(code, _NO_DATE)]
+    if len(rest) < 5:
+        return can, sure
+    known, rows = np.unique(rest, return_counts=True)
+    steps = np.diff(known)
+    apart = max(1.0, 2 * np.quantile(steps, 0.95)) if len(steps) else 1.0  # in years, as is all
+    span = max(1.0, known[-1] - known[0])
+    for c in _NO_DATE:
+        hit = code == c
+        if hit.any():
+            at, size = when[hit][0], hit.sum()
+            away = max(known[0] - at, at - known[-1])
+            around = max(rows[np.abs(known - at) < 2], default=0)
+            if away > apart or size >= 5 and size > 10 * around:
+                can |= hit
+            if away > 10 * span and size >= 3:
+                sure |= hit
+    return can, sure

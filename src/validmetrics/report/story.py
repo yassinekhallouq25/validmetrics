@@ -1,0 +1,154 @@
+"""What to read first and why, from which checks found a problem together."""
+
+from __future__ import annotations
+
+from collections import Counter
+from itertools import permutations
+from typing import NamedTuple
+
+from ..core import FAIL, INFO, PASS, SKIP, WARN, CheckResult, no_worse_than_reference
+from ..wording import listed, says, small
+
+
+class _Score(NamedTuple):
+    """The number that tells how good a model is."""
+
+    metric: str
+    more_is_better: bool
+    tolerance: float  # so much worse than on the reference is fine, as in the limits of the check
+
+
+# The checks on the quality of a model.
+QUALITY = {
+    "ClassificationQuality": _Score("f1", True, 0.05),
+    "RegressionQuality": _Score("rmse", False, 0.1),
+    "MultilabelQuality": _Score("f1", True, 0.05),
+}
+
+
+def story(results: list, pages: dict) -> list:
+    """In parts: a text, or a pair of a name and the address of its widget.
+
+    pages: what is known about each feature, by name
+    """
+    main, weak = _main_point(results, pages), [r for r in results if r.weak]
+    if not weak:
+        return main
+    links = listed([[r.name, r.key] for r in weak])
+    return [
+        *main,
+        *([" "] if main else []),
+        *links,
+        " passed, but on too few rows to rule out a change that matters.",
+    ]
+
+
+def _main_point(results: list, pages: dict) -> list:
+    if all(r.status in (INFO, SKIP) for r in results):
+        return [why_not_judged(results)]
+    status = {r.id: r.status for r in results}
+    if status.get("SchemaMatch") == FAIL:
+        return [
+            "Columns are missing. Fix that first, because every comparison below depends on it."
+        ]
+    if FAIL in (status.get("LabelLeakage"), status.get("IdentifierLeakage")):
+        return [
+            "Something gives the label away. Fix that first: until then, good scores mean little."
+        ]
+    quality = [r for r in results if r.id in QUALITY]
+    poor = [r for r in quality if any(c.status in (FAIL, WARN) for c in r.conditions)]
+    dropped = any(map(_dropped, poor))
+    drifted = [
+        name
+        for name, page in pages.items()
+        if any(n["check"] == "FeatureDrift" and n["bad"] for n in page["notes"])
+    ]
+    moved = drifted or status.get("MultivariateDrift") in (FAIL, WARN)
+    if dropped and moved:
+        return ["Quality dropped and the data drifted.", *_shared_cause(results, drifted)]
+    if dropped and status.get("FeatureDrift") == PASS:
+        return [
+            "Quality dropped although the features did not drift. That points to overfitting, or "
+            "to a change in how labels are made."
+        ]
+    if poor:
+        return [_below_the_limit(poor, bool(moved))]
+    if moved:
+        passed = [r for r in quality if r.status == PASS]
+        if any(map(_dropped, passed)):
+            return ["The data drifted and quality dropped, but it still keeps to your limit."]
+        if passed and not any(r.weak for r in passed):
+            return ["The data drifted, but quality held up."]
+        if passed:
+            return ["The data drifted."]
+        return ["The data drifted. Whether that hurts the model was not checked here."]
+    free = next((r for r in quality if r.status == INFO), None)
+    if free:
+        name = [free.name, free.id]
+        return ["The scores of the model were not judged, because ", name, " has no limit yet."]
+    return []
+
+
+def _dropped(result: CheckResult) -> bool:
+    """Whether a model does worse than on the reference, by more than chance explains."""
+    score, found = QUALITY[result.id], result.metrics
+    limit = no_worse_than_reference(score.tolerance, score.more_is_better)
+    value = found.get(score.metric)
+    return value is not None and limit.test(value, found, score.metric) is False
+
+
+def _below_the_limit(poor: list, moved: bool) -> str:
+    """Quality that breaks a limit of yours, without having dropped."""
+    if any(f"reference_{QUALITY[r.id].metric}" in r.metrics for r in poor):
+        return "Quality misses your limit, and it was hardly better on the reference."
+    if moved:
+        return (
+            "Quality misses your limit, and the data drifted. Whether that is the reason can't be "
+            "told without scores on the reference."
+        )
+    return "Quality misses your limit."
+
+
+def why_not_judged(results: list) -> str:
+    """The reason when no check gave a verdict."""
+    reasons = Counter(r.summary for r in results if r.status == SKIP)
+    skipped, every = sum(reasons.values()), len(results)
+    if not skipped:
+        return "The check has no limit." if every == 1 else "None of the checks has a limit."
+    reason, n = reasons.most_common(1)[0]
+    why = small(reason)
+    if n < skipped:
+        why = f"{n} of them: {why}"
+    if skipped < every:
+        which = f"{says(every - skipped, 'check', 'have')} no limit, and {skipped}"
+    else:
+        which = "The check" if every == 1 else f"All {every} checks"
+    return f"{which} {'was' if skipped == 1 else 'were'} skipped ({why})."
+
+
+def _shared_cause(results: list, drifted: list) -> list:
+    """The drifted features that the model relies on most."""
+    rank = {}
+    for r in results:
+        if r.id == "FeatureImportance":
+            rank = {
+                name: i
+                for i, (name, notes) in enumerate(r.features.items())
+                if notes[0][0].startswith("Number")
+            }
+    both = sorted((n for n in drifted if n in rank), key=rank.get)[:3]
+    if not both:
+        return []
+    verb = "is" if len(both) == 1 else "are"
+    links = listed([[name, f"feature={name}"] for name in both])
+    return [" The model relies on ", *links, f", which {verb} among the drifted features."]
+
+
+def same_features(pages: dict) -> dict:
+    """{check: {another one that found a problem in the same features: those features}}."""
+    out: dict = {}
+    for name, page in pages.items():
+        found = dict.fromkeys(n["check"] for n in page["notes"] if n["bad"])
+        for one, other in permutations(found, 2):
+            out.setdefault(one, {}).setdefault(other, []).append(name)
+    return out

@@ -1,0 +1,223 @@
+/* header */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  justify-content: space-between;
+}
+.top h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+.lead {
+  margin-top: 6px;
+  font-size: 17px;
+  line-height: 1.45;
+  max-width: 78ch;
+}
+.lead strong {
+  font-weight: 600;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.facts div {
+  display: flex;
+  gap: 6px;
+}
+.facts dt {
+  color: var(--ink2);
+}
+.facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.theme {
+  flex: none;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 5px 11px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.theme:hover {
+  color: var(--ink);
+  border-color: var(--ink2);
+}
+
+/* slab */
+.stone {
+  margin: 18px 0 20px;
+  background: var(--slab);
+  border-radius: 5px;
+}
+.slab {
+  --least: 18.5px;
+  --gap: 24px;
+  padding: 16px 18px 8px;
+  display: flex;
+  flex-wrap: wrap; /* so that no family is out of sight */
+  gap: 14px var(--gap);
+  overflow-x: auto;
+  position: relative;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff3d transparent;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 28px;
+  padding: 0 18px;
+  border-top: 1px solid #ffffff24;
+}
+.caption {
+  display: flex;
+  flex: 1 1 340px; /* below that, the filters get a line of their own */
+  min-width: 0;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--slab-ink2);
+  font-size: 14px;
+}
+.caption strong {
+  color: var(--slab-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.caption span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vein {
+  display: flex;
+  flex-direction: column;
+  flex: var(--n) 1 0;
+  min-width: max(calc(var(--n) * var(--least)), min(var(--places) * 150px, 100%), var(--title));
+}
+.vein h2 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--slab-ink);
+  white-space: nowrap;
+}
+.vein h2 button {
+  border-bottom: 2px solid transparent;
+}
+.vein h2 button:hover {
+  border-color: #ffffff5c;
+}
+.vein h2 button[aria-pressed="true"] {
+  border-color: var(--slab-ink);
+}
+.vein h2 button:disabled,
+.filters button:disabled,
+.tabs button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.vein h2 button:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.vein h2 span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+.figures {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px 16px;
+  margin: 7px 0 6px;
+}
+.figure {
+  color: var(--slab-ink2);
+  font-size: 13px;
+  line-height: 1.4;
+  align-self: start;
+}
+.figure b {
+  display: block;
+  font-size: 25px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.014em;
+  color: var(--slab-ink);
+}
+.figure small {
+  display: block;
+  font-size: 13px;
+}
+.figure:hover {
+  color: var(--slab-ink);
+}
+.figure:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.streaks {
+  display: flex;
+  height: 78px;
+  align-items: flex-end;
+  border-bottom: 1px solid #ffffff3d;
+}
+.streak {
+  flex: 1 1 0;
+  min-width: var(--least);
+  max-width: var(--wide);
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  position: relative;
+  transition: opacity 0.2s;
+}
+.streak svg {
+  width: 18px;
+  height: 76px;
+  overflow: visible;
+  shape-rendering: crispEdges;
+  transform-origin: bottom;
+  transition: transform 0.35s var(--ease);
+}
+.picked .streak {
+  opacity: 0.5;
+}
+.streak:hover,
+.picked .streak[aria-current="true"] {
+  opacity: 1;
+}
+.streak:hover svg {
+  transform: scaleY(1.05);
+}
+.streak[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 3px;
+  background: var(--slab-ink);
+}
+.streak:focus-visible {
+  outline-color: var(--slab-ink);
+  outline-offset: -2px;
+}
+.streak.dim {
+  opacity: 0.16;
+}

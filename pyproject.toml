@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "validmetrics"
+dynamic = ["version"]  # in src/validmetrics/version.py
+description = "Validate ML data and models before release, then track drift and quality after it, with interactive widget reports."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["machine-learning", "validation", "data-drift", "monitoring", "mlops"]
+dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "scikit-learn>=1.1"]
+
+[project.optional-dependencies]
+sql = ["sqlglot"]  # rules.is_sql
+dev = ["pytest>=7", "ruff", "sqlglot", "xgboost", "lightgbm"]
+
+[project.scripts]
+validmetrics = "validmetrics.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "validmetrics.version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"validmetrics.report" = ["assets/*.html", "assets/css/*", "assets/js/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "--import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+# Style errors, unused names, import order, likely bugs, and functions that do too much at once.
+select = ["E", "F", "I", "B", "C90"]
+mccabe.max-complexity = 12
+# An __init__.py is there to pass on what is in its folder.
+per-file-ignores = { "__init__.py" = ["F401"] }

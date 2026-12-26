@@ -1,0 +1,555 @@
+/* the charts and tables that a check can show, see display/blocks.py */
+.duo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+  gap: 0 28px;
+}
+.block {
+  margin-top: 28px;
+  min-width: 0;
+}
+.block > h4 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.note {
+  color: var(--ink2);
+  font-size: 13.5px;
+  margin-top: 6px;
+  max-width: 74ch;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+  color: var(--ink2);
+  margin-top: 5px;
+}
+.legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.legend i.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  vertical-align: 0;
+}
+.legend i.line {
+  width: 16px;
+  height: 3px;
+  vertical-align: 3px;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+.stats .v {
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.014em;
+}
+.stats .v small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.stats .l {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.stats .r {
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.hbars {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) minmax(90px, 1fr) max-content;
+  gap: 7px 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 14px;
+  position: relative;
+}
+.hbars .lab {
+  max-width: 300px;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.track {
+  position: relative;
+  min-height: 14px;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+}
+.track b {
+  display: block;
+  height: 10px;
+  background: var(--cur);
+  min-width: 1px;
+  width: 0;
+  transition: width 0.5s var(--ease);
+}
+.track b.ref {
+  background: var(--ref);
+  height: 7px;
+}
+.track b.muted {
+  background: var(--ref);
+}
+.track b.flag {
+  background: var(--fail);
+}
+.track u {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 0;
+  border-left: 2px dashed var(--ink2);
+  text-decoration: none;
+}
+.track s {
+  position: absolute;
+  top: calc(50% - 1px);
+  height: 2px;
+  background: var(--ink);
+}
+.track s::before,
+.track s::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  height: 8px;
+  width: 2px;
+  background: var(--ink);
+  left: 0;
+}
+.track s::after {
+  left: auto;
+  right: 0;
+}
+.hbars .val {
+  text-align: right;
+}
+.hbars .val small {
+  color: var(--ink2);
+  font-size: 12.5px;
+  margin-left: 6px;
+}
+
+svg text {
+  fill: var(--ink2);
+  font-size: 12px;
+}
+svg text.strong {
+  fill: var(--ink);
+}
+.plot {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  margin-top: 10px;
+  touch-action: pan-y;
+}
+.grid {
+  stroke: var(--line);
+  shape-rendering: crispEdges;
+}
+.axis {
+  stroke: var(--edge);
+  shape-rendering: crispEdges;
+}
+
+.explore {
+  display: grid;
+  grid-template-columns: minmax(210px, 34%) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 12px;
+}
+.picks {
+  max-height: 330px;
+  overflow-y: auto;
+  margin-left: -8px;
+  padding: 2px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 14px;
+}
+.pick:hover {
+  background: var(--well);
+}
+.pick[aria-pressed="true"] {
+  background: var(--cur-soft);
+}
+.pick span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick em {
+  font-style: normal;
+  color: var(--ink2);
+}
+.pick.flag em {
+  color: var(--fail);
+  font-weight: 600;
+}
+.pick .meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--line);
+  position: relative;
+}
+.pick .meter b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ref);
+}
+.pick.flag .meter b {
+  background: var(--fail);
+}
+.pick .meter u {
+  position: absolute;
+  left: 40%;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--ink2);
+}
+.shown {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.scroll {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+thead th {
+  border-bottom-color: var(--edge);
+}
+th,
+td {
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th.n,
+td.n {
+  text-align: right;
+  white-space: nowrap;
+}
+td {
+  overflow-wrap: anywhere;
+  min-width: 60px;
+}
+td:first-child {
+  min-width: 120px; /* names of columns, which would break in the middle on a phone */
+}
+
+.heat {
+  display: grid;
+  gap: 2px;
+  margin-top: 12px;
+  font-size: 13px;
+  width: max-content;
+  max-width: none;
+}
+.heat .c {
+  min-width: 46px;
+  height: 34px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+}
+.heat.big .c {
+  min-width: 104px;
+  height: 58px;
+  flex-direction: column;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.heat .c small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.heat .rh {
+  padding-right: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 170px;
+  text-align: right;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+.heat .ch {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: center;
+  padding-top: 4px;
+}
+.heat .ch.tilt {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  justify-content: flex-end;
+  align-items: center;
+  justify-self: center;
+  padding: 4px 0 0;
+  white-space: nowrap;
+}
+/* The names of the picked cell, bold without taking more room */
+.heat .on {
+  -webkit-text-stroke: 0.5px currentColor;
+}
+/* the names of the two axes */
+.heat :is(.rt, .ct) {
+  color: var(--ink2);
+  text-align: center;
+}
+.heat .rt {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  padding-left: 7px;
+}
+.heat .ct {
+  padding-top: 3px;
+}
+.heat.tight .c {
+  min-width: 36px;
+  padding: 0;
+  font-size: 12px;
+}
+.heat.fine .c {
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+}
+.heat button.c:hover {
+  outline: 1px solid var(--ink2);
+  outline-offset: 0;
+}
+.heat button.c[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+  border-radius: 1px;
+  z-index: 1;
+}
+.heat button.c:focus-visible {
+  outline-color: var(--cur);
+}
+.ramp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.ramp i {
+  width: 120px;
+  height: 9px;
+  border-radius: 2px;
+}
+/* A grid, and the two features of the cell that you picked. */
+.pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 30px;
+}
+.pairs > div:first-child {
+  max-width: 100%;
+}
+.pairs > div > .scroll {
+  margin-top: 0;
+  padding: 3px; /* room for the outline of a cell */
+}
+.pairs > div:first-child > .note {
+  width: 0; /* as wide as the grid above it, whatever its own length */
+  min-width: 100%;
+}
+.pair {
+  flex: 1 1 300px;
+  min-width: 0;
+  max-width: 560px;
+  padding-top: 12px;
+}
+.pair h5 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.pair .note {
+  margin-top: 2px;
+}
+.median {
+  stroke: var(--sheet);
+  stroke-width: 2;
+}
+/* charts next to each other */
+.beside {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 0 28px;
+}
+.beside.matrix {
+  display: flex;
+  flex-wrap: wrap;
+}
+:is(.beside, .pair) > .block {
+  margin-top: 14px;
+}
+/* Below a title of their own, these are smaller. */
+:is(h4 ~ .beside, .pair) .block > h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.beside .hbars {
+  grid-template-columns: minmax(30px, max-content) minmax(60px, 1fr) max-content;
+  margin-top: 8px;
+}
+.beside .hbars .lab {
+  max-width: 120px;
+}
+:is(.beside, .pair) .heat {
+  margin-top: 8px;
+}
+:is(.beside, .pair) .heat.big .c {
+  min-width: 82px;
+  height: 52px;
+}
+
+.thr {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(230px, 1fr);
+  gap: 20px 34px;
+  margin-top: 12px;
+}
+.thr input {
+  width: 100%;
+  accent-color: var(--cur);
+  margin: 8px 0 14px;
+}
+.thr output {
+  font-weight: 600;
+}
+.quad {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 3px;
+  font-size: 13px;
+  text-align: center;
+  align-items: center;
+  align-content: start;
+}
+.quad div {
+  padding: 9px 6px;
+  border-radius: 4px;
+}
+.quad .ok {
+  background: var(--cur-soft);
+}
+.quad .no {
+  background: var(--well);
+}
+.quad .ok,
+.quad .no {
+  font-size: 18px;
+  font-weight: 600;
+}
+.quad .rh {
+  text-align: right;
+}
+.quad .rh,
+.quad .ch {
+  color: var(--ink2);
+}
+
+.runs {
+  display: flex;
+  gap: 3px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.runs > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--well);
+  border-radius: 4px;
+}
+
+.scroll.tall {
+  max-height: 420px;
+  overflow-y: auto;
+}
+details {
+  margin-top: 26px;
+  font-size: 14px;
+}
+summary {
+  cursor: pointer;
+  color: var(--ink2);
+  width: max-content;
+}
+summary:hover {
+  color: var(--ink);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--well);
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+#tip {
+  position: fixed;
+  z-index: 9;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  background: var(--slab);
+  color: var(--slab-ink);
+  padding: 7px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  max-width: 280px;
+  white-space: pre-line;
+}
+#tip[hidden] {
+  display: none;
+}

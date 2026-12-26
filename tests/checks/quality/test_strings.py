@@ -1,0 +1,125 @@
+"""Types, spelling, symbols, encoding and length."""
+
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import ds, frame01
+
+
+def test_junk_broken_and_odd_lengths():
+    rng = np.random.default_rng(0)
+    names = [f"Customer {i} Müller" for i in range(400)]
+    clean = pd.DataFrame({"name": names, "note": ["a < b & c, 50% café"] * 400})
+    for check in (vm.JunkText, vm.BrokenText, vm.StringLengths):
+        assert check().run(vm.Dataset(clean)).status == "pass", check
+    df = clean.copy()
+    df.loc[:9, "name"] = "###"
+    df.loc[10:19, "name"] = "Customer MÃ¼ller"
+    df.loc[20:29, "name"] = "Tom &amp; Jerry"
+    df.loc[30:39, "name"] = "bad \ufffd char"
+    df.loc[40:49, "name"] = "x" * 400
+    assert vm.JunkText().run(vm.Dataset(df)).metrics["max_junk_share"] == pytest.approx(10 / 400)
+    broken = vm.BrokenText().run(vm.Dataset(df))
+    assert broken.metrics["broken_share"] == pytest.approx(30 / 400)
+    problems = {row[1] for row in broken.blocks[0]["rows"]}
+    assert problems == {"Wrong encoding", "HTML left in", "Lost characters"}
+    assert vm.StringLengths().run(vm.Dataset(df)).metrics["max_odd_share"] >= 10 / 400
+    numbers = pd.DataFrame({"a": rng.normal(size=50)})  # no strings, so nothing to look at
+    assert vm.JunkText().run(vm.Dataset(numbers)).status == "n/a"
+
+
+def test_unusual_symbols_are_listed_in_the_order_of_the_text():
+    symbols = ["™", "®", "¶", "†", "‡", "◊", "∞", "✓"]
+    df = pd.DataFrame({"name": ["Acme " + "".join(symbols), "Other", "Third"]})
+    table = vm.BrokenText().run(vm.Dataset(df, cat_features=["name"])).blocks[-1]
+    assert [row[1] for row in table["rows"]] == symbols
+
+
+def test_the_label_can_have_the_same_problems():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"x": range(600), "y": rng.choice(["spam", "ham"], 600)})
+    for check, value in (
+        (vm.SpellingVariants, "Spam "),
+        (vm.JunkText, "###"),
+        (vm.BrokenText, "spÃ¤m"),
+    ):
+        assert check().run(ds(df)).status == "pass", check
+        bad = df.copy()
+        bad.loc[:4, "y"] = value
+        res = check().run(ds(bad))
+        assert res.status == "warn" and list(res.rows[res.rows].index) == [*range(5)], check
+        assert not res.features  # it is no feature
+        assert check().ignore("y").run(ds(bad)).status == "n/a"
+        if "replace" in res.fix:
+            scope = dict(df=bad.copy(), np=np)
+            exec(res.fix, scope)
+            assert check().run(ds(scope["df"])).status == "pass", check
+
+
+def test_words_among_numbers():
+    df = frame01(300).assign(zip=[f"{i % 50 + 100}" for i in range(300)])
+    assert vm.MixedTypes().run(ds(df)).status == "pass"
+    df.loc[:4, "zip"], df.loc[10:19, "zip"] = "unknown", None
+    res = vm.MixedTypes().run(ds(df))
+    assert res.summary == "1 column mixes numbers and words." and res.rows.sum() == 5
+    scope = dict(df=df.copy(), pd=pd)
+    exec(res.fix, scope)
+    assert scope["df"]["zip"].isna().sum() == 15
+    assert vm.MixedTypes().run(scope["df"]).status == "pass"
+    codes = pd.DataFrame({"code": ["1", "2", "A", "B"] * 50})  # with so few, they are names
+    assert vm.MixedTypes().run(codes).status == "pass"
+
+
+@pytest.mark.parametrize("value", ["V57", "1,200", "5+", "free", "none", "-", "007"])
+def test_no_code_for_numbers_that_would_lose_something(value):
+    df = pd.DataFrame({"n": [*map(str, range(100, 400)), *["unknown"] * 5, *[value] * 3]})
+    res = vm.MixedTypes().run(df)
+    assert res.status == "warn" and not res.fix
+    assert res.blocks[0]["note"].endswith(f"would lose values as numbers: n ({value!r}).")
+    names = pd.DataFrame({"name": [f"word{i}" for i in range(20)] + ["123", None]})
+    res = vm.MixedTypes().run(names)
+    assert res.status == "warn" and not res.fix and not res.blocks[0]["note"]
+
+
+def test_code_only_for_spellings_that_mean_the_same():
+    df = pd.DataFrame({"x": range(400), "city": ["Oslo ", "Oslo ", "OSLO", "Bern"] * 100})
+    same = vm.SpellingVariants().run(df)
+    assert same.fix == 'df["city"] = df["city"].replace({"Oslo ": "Oslo", "OSLO": "Oslo"})'
+    assert not same.blocks[0]["note"] and len(same.blocks[0]["columns"]) == 3
+    df["code"] = ["A-15", "A-15", "A15", "A 15"] * 100
+    df["region"] = ["NA", "NA", "EU", "N/A"] * 100
+    res = vm.SpellingVariants().run(df)
+    assert res.metrics["variant_groups"] == 2 and res.fix == same.fix
+    assert {row[0]: row[-1] for row in res.blocks[0]["rows"]} == {"city": "no", "code": "yes"}
+    assert "no code" in res.blocks[0]["note"] and res.rows.sum() == 400
+
+
+def test_an_emoji_is_no_junk():
+    words = [f"text {i} is fine" for i in range(300)]
+    fine, odd = (pd.DataFrame({"note": words + more * 9}) for more in (["👍", "€"], ["###", ":("]))
+    assert vm.JunkText().run(fine).status == "pass"
+    res = vm.JunkText().run(odd)
+    assert res.status == "warn" and res.rows.sum() == 18 and not res.fix
+
+
+@pytest.mark.parametrize("role", ["label", "feature"])
+def test_a_number_that_is_text_in_some_rows(role):
+    """To a model, 1 and '1' are two categories. It happens when two files are put together."""
+    df = pd.DataFrame({"x": range(300), "y": [1, 0, 2] * 100}).astype({"y": object})
+    data = ds(df, label="y" if role == "label" else None, task="classification")
+    assert vm.MixedTypes().run(data).status == "pass"
+    df.loc[:9, "y"] = df["y"][:10].map(str)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # what a report says about such a label has its own test
+        data = ds(df, label="y" if role == "label" else None, task="classification")
+        res = vm.MixedTypes().run(data)
+        assert res.summary == "1 column stores some numbers as text."
+        assert res.blocks[0]["rows"] == [["y", 1.0, "1, 0, 2 (as text)"]]
+        assert list(res.rows[res.rows].index) == [*range(10)]
+        scope = dict(df=df.copy(), pd=pd)
+        exec(res.fix, scope)
+        assert scope["df"]["y"].tolist() == [1, 0, 2] * 100

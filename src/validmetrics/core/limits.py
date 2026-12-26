@@ -1,0 +1,270 @@
+"""Limits on numbers: what is allowed, whether a result keeps to it, and how to move a limit."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from numbers import Real
+from typing import Any, Callable, List, Optional, Sequence, Union
+
+from ..snippets import source
+from ..wording import fmt_value, unnoticed
+from .status import FAIL, INFO, PASS, SKIP, WARN
+
+WEAK = 2  # a pass says little when so many times the change that a limit allows can be chance
+
+
+class Op:
+    """A limit on a metric.
+
+    ``bounds(metrics, name)`` returns the accepted range as (low, high), where
+    None leaves a side open, or None when the limit can't be worked out.
+    ``code`` is what you write to get this limit. ``weak(metrics, name)`` tells
+    whether there are too few rows for a value that keeps to it to mean much.
+    """
+
+    def __init__(
+        self,
+        bounds: Callable,
+        strict: bool = False,
+        note: Union[str, Callable] = "",
+        code: str = "",
+        weak: Callable = lambda metrics, name: False,
+    ):
+        self.bounds, self.strict, self.note, self.code = bounds, strict, note, code
+        self.weak = weak
+
+    def __repr__(self) -> str:
+        return f"vm.{self.code}" if self.code else object.__repr__(self)
+
+    def test(self, v, metrics, name) -> Optional[bool]:
+        found = self.bounds(metrics, name)
+        if found is None:
+            return None
+        lo, hi = found
+        if self.strict:
+            return (lo is None or v > lo) and (hi is None or v < hi)
+        return (lo is None or v >= lo) and (hi is None or v <= hi)
+
+    def breach(self, fmt, metrics, name) -> str:
+        """The range that breaks the limit, in words: 'above 5%'."""
+        lo, hi = self.bounds(metrics, name)
+        if lo is not None and lo == hi:
+            text = f"if it is not {fmt_value(lo, fmt)}"
+        else:
+            low, high = ("at or below", "at or above") if self.strict else ("below", "above")
+            sides = [f"{low} {fmt_value(lo, fmt)}"] if lo is not None else []
+            sides += [f"{high} {fmt_value(hi, fmt)}"] if hi is not None else []
+            text = " or ".join(sides)
+        note = self.note(metrics, name) if callable(self.note) else self.note
+        return text + (f" ({note})" if note else "")
+
+
+def lt(x) -> Op:
+    return Op(lambda m, k: (None, x), strict=True, code=f"lt({source(x)})")
+
+
+def lte(x) -> Op:
+    return Op(lambda m, k: (None, x), code=f"lte({source(x)})")
+
+
+def gt(x) -> Op:
+    return Op(lambda m, k: (x, None), strict=True, code=f"gt({source(x)})")
+
+
+def gte(x) -> Op:
+    return Op(lambda m, k: (x, None), code=f"gte({source(x)})")
+
+
+def eq(x) -> Op:
+    return Op(lambda m, k: (x, x), code=f"eq({source(x)})")
+
+
+def between(lo, hi) -> Op:
+    return Op(lambda m, k: (lo, hi), code=f"between({source(lo)}, {source(hi)})")
+
+
+def _reference(m, k):
+    ref = m.get(f"reference_{k}")
+    return None if isinstance(ref, float) and not math.isfinite(ref) else ref
+
+
+def no_worse_than_reference(
+    tolerance: float = 0.1, higher_is_better: bool = True, errors: float = 2.33
+) -> Op:
+    """Allow the metric to be worse than on the reference by ``tolerance`` (relative).
+
+    When a check reports how uncertain a score is (``noise.<metric>``), a drop also
+    has to exceed ``errors`` standard errors. Scores on small samples move a lot; the
+    default lets chance through about once in a hundred times. When twice the ``tolerance``
+    could still be chance, a pass says little, and the result tells the reader.
+    """
+
+    def rooms(m, k):
+        ref = _reference(m, k)
+        noise = math.hypot(m.get(f"noise.{k}") or 0.0, m.get(f"reference_noise.{k}") or 0.0)
+        return ref, None if ref is None else abs(ref) * tolerance, errors * noise
+
+    def bounds(m, k):
+        ref, room, noise = rooms(m, k)
+        if ref is None:
+            return None
+        room = max(room, noise)
+        return (ref - room, None) if higher_is_better else (None, ref + room)
+
+    def note(m, k):
+        _, room, noise = rooms(m, k)
+        if room >= noise:
+            return f"{tolerance:.0%} worse than the reference"
+        return "worse than chance explains with this many rows"
+
+    def weak(m, k):
+        ref, room, noise = rooms(m, k)
+        return bool(ref) and noise >= WEAK * room
+
+    settings = "" if higher_is_better else ", higher_is_better=False"
+    settings += "" if errors == 2.33 else f", errors={source(errors)}"
+    code = f"no_worse_than_reference({source(tolerance)}{settings})"
+    return Op(bounds, note=note, code=code, weak=weak)
+
+
+def near_reference(tolerance: float = 0.1) -> Op:
+    """Allow the metric to move from the reference by ``tolerance`` (relative) either way."""
+
+    def bounds(m, k):
+        ref = _reference(m, k)
+        return None if ref is None else (ref - abs(ref) * tolerance, ref + abs(ref) * tolerance)
+
+    note = f"{tolerance:.0%} from the reference"
+    return Op(bounds, note=note, code=f"near_reference({source(tolerance)})")
+
+
+def no_more_than_chance(beyond: float = 0.01) -> Op:
+    """Allow a share to be ``beyond`` above what chance explains.
+
+    A check reports the most that chance explains as ``chance.<metric>``. In a table with few
+    different values, for example, many rows are equal anyway.
+    """
+
+    def bounds(m, k):
+        most = min(1.0, (m.get(f"chance.{k}") or 0.0) + beyond)
+        return (None, most) if most else (0.0, 0.0)
+
+    def note(m, k):
+        chance = m.get(f"chance.{k}")
+        return f"chance explains up to {fmt_value(chance, 'pct')}" if chance else ""
+
+    return Op(bounds, note=note, code=f"no_more_than_chance({source(beyond)})")
+
+
+@dataclass
+class Condition:
+    metric: str
+    op: Op
+    severity: str = FAIL
+
+
+@dataclass
+class ConditionResult:
+    status: str
+    metric: str
+    label: str
+    value: Any
+    text: str
+    severity: str = FAIL
+    low: Optional[float] = None
+    high: Optional[float] = None
+    fmt: str = "num"
+    why: str = ""  # it could not be tested
+    weak: bool = False  # it held, but with so few rows that a real change could hide
+
+
+# ---- does a result keep to its limits? ----
+
+
+def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "") -> ConditionResult:
+    """Test one limit. When that is impossible, the result has the status 'skip' and says why.
+
+    no_value: why the metric has no value, if a check knows
+    """
+    value, ends = metrics[c.metric], c.op.bounds(metrics, c.metric)
+    gone = value is None or isinstance(value, float) and math.isnan(value)
+    result = ConditionResult(SKIP, c.metric, label, value, "", c.severity, fmt=fmt)
+    if ends is not None:
+        verb = "Fails" if c.severity == FAIL else "Warns"
+        result.text = f"{verb} {c.op.breach(fmt, metrics, c.metric)}"
+    if gone or ends is None:
+        why = "the reference has no value for it"
+        result.why = (no_value or "it has no value here") if gone else why
+        return result
+    result.low, result.high = ends
+    result.status = PASS if c.op.test(value, metrics, c.metric) else c.severity
+    result.weak = result.status == PASS and c.op.weak(metrics, c.metric)
+    return result
+
+
+def verdict(results: Sequence[ConditionResult]) -> str:
+    """The status of a check with these limits. One that could not be tested needs a look."""
+    seen = {WARN if r.status == SKIP else r.status for r in results}
+    return next((s for s in (FAIL, WARN, PASS) if s in seen), INFO)
+
+
+def why_weak(results: Sequence[ConditionResult], basis: str) -> str:
+    """Why a pass says little, in a sentence. Empty when it can be trusted.
+
+    basis: what the numbers rest on, such as '25 rows of churn'
+    """
+    r = next((r for r in results if r.weak), None)
+    if r is None:
+        return ""
+    side, end = ("above", r.high) if r.low is None else ("below", r.low)
+    return unnoticed(basis, f"{r.label} {side} {fmt_value(end, r.fmt)}")
+
+
+# ---- limits that would let a result pass ----
+
+
+def moved_limits(judged: Sequence[tuple]) -> List[tuple]:
+    """New limits for one metric, as (condition, code). Those that were broken move to where its
+    value passes, and those that held stay.
+
+    judged: (condition, its result) for every limit on the metric
+    """
+    failed = any(r.status == FAIL for _, r in judged)
+    held = [r for _, r in judged if r.status == PASS and r.severity == FAIL]
+    out = []
+    for c, r in judged:
+        if r.status == PASS:
+            out.append((c, c.op.code))
+        elif isinstance(r.value, Real) and not (failed and r.severity == WARN):
+            up = r.high is not None and r.value >= r.high
+            new = with_room(float(r.value), up)
+            if r.severity == FAIL or not any(_as_loose(new, up, f) for f in held):
+                out.append((c, _bound(new, up, r.low, r.high)))
+    return out if all(code for _, code in out) else []
+
+
+def with_room(v: float, up: bool) -> float:
+    """The next round number above or below, so that the limit leaves a little room."""
+    if v == 0 or v.is_integer() and abs(v) < 10:
+        return v
+    if 0.9 < v < 1 and not up:  # a share close to 100%
+        return float(f"{1 - with_room(1 - v, True):.6g}")
+    step = 10.0 ** math.floor(math.log10(abs(v))) / 2
+    steps = math.ceil(v / step - 1e-9) if up else math.floor(v / step + 1e-9)
+    return float(f"{steps * step:.6g}")
+
+
+def _as_loose(new: float, up: bool, fail: ConditionResult) -> bool:
+    """Would a warning at the new limit come no earlier than this failure?"""
+    end = fail.high if up else fail.low
+    return end is not None and (new >= end if up else new <= end)
+
+
+def _bound(new: float, up: bool, low: Optional[float], high: Optional[float]) -> str:
+    """Code for a limit with one end moved."""
+    other = low if up else high
+    if other is None or low == high == 0:
+        return f"{'lte' if up else 'gte'}({source(new)})"
+    ends = (float(f"{other:.4g}"), new) if up else (new, float(f"{other:.4g}"))
+    return f"between({source(ends[0])}, {source(ends[1])})"

@@ -1,0 +1,393 @@
+/* the sheet and its widgets */
+.sheet {
+  container: sheet / inline-size;
+}
+.section + .section {
+  margin-top: 30px;
+}
+.section > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  min-height: 34px;
+  margin-bottom: 8px;
+}
+.section h2 {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-right: auto;
+}
+.section h2 small {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.section .legend {
+  margin: 0;
+}
+.start,
+.unfold,
+.step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px 0 13px;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+.start {
+  font-weight: 600;
+}
+.unfold {
+  font-size: 14px;
+  height: 30px;
+}
+.start:hover,
+.unfold:hover,
+.step:hover:enabled {
+  border-color: var(--ink);
+}
+.stack {
+  display: flow-root;
+}
+/* Folded, widgets lie edge to edge. The open one stands apart. */
+.widget {
+  position: relative;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  margin: calc(var(--open, 0) * 13px - 1px) 0 calc(var(--open, 0) * 12px);
+}
+.widget:first-child {
+  border-top-left-radius: 5px;
+  border-top-right-radius: 5px;
+}
+.widget:last-child {
+  border-bottom-left-radius: 5px;
+  border-bottom-right-radius: 5px;
+}
+.widget.open {
+  --open: 1;
+  border-color: var(--edge);
+  border-radius: 5px;
+}
+.widget.moving {
+  overflow: hidden;
+  overflow: clip;
+}
+.widget:not(.open) {
+  cursor: pointer;
+}
+.widget:not(.open):hover {
+  background: color-mix(in srgb, var(--cur) 4%, var(--sheet));
+}
+.widget h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 48px 0 16px;
+}
+.head > .chevron {
+  position: absolute;
+  right: 17px;
+  top: 16px;
+  color: var(--ink2);
+  transition: transform 0.3s var(--ease);
+}
+.widget:hover > .head > .chevron {
+  color: var(--ink);
+}
+.open > .head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 54px;
+  padding-block: 8px;
+  background: var(--sheet);
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* What scrolls below the head fades out under it. */
+.open > .head::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+  background: linear-gradient(var(--sheet), transparent);
+}
+.open > .head > .chevron {
+  top: 19px;
+  transform: rotate(-90deg);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.toggle .tally {
+  margin: 0 -1.5px;
+}
+.toggle small {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.finding {
+  padding: 0 20px 12px 44px;
+  color: var(--ink2);
+  max-width: 84ch;
+  overflow-wrap: anywhere;
+}
+.pictured:not(.open) {
+  display: grid;
+  grid-template: "head glance" auto "finding glance" 1fr / minmax(0, 1fr) 232px;
+  column-gap: 26px;
+  padding-right: 50px;
+}
+.pictured:not(.open) > :is(.head, .finding) {
+  padding-right: 0;
+}
+.open > .finding {
+  color: var(--ink);
+  padding-bottom: 0;
+}
+/* The deciding value on its track, what it measures, and the condition. Or a small chart. */
+.glance {
+  grid-area: glance;
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: minmax(50px, max-content) 1fr;
+  align-content: center;
+  align-items: baseline;
+  gap: 1px 9px;
+  font-size: 14px;
+}
+.open > .glance {
+  display: none;
+}
+.glance > svg,
+.glance > small {
+  display: block;
+  grid-column: 1 / -1;
+}
+.glance > svg {
+  max-width: 100%;
+  height: auto;
+}
+.glance > .gtrack {
+  margin: 0;
+  align-self: center;
+}
+.glance > small {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.glance > .measured {
+  color: var(--ink2);
+}
+.glance > strong + .measured {
+  grid-column: 2;
+}
+.glance > svg + strong {
+  margin-top: 3px;
+}
+.body {
+  display: none;
+  padding: 0 24px 24px 44px;
+}
+.open > .body {
+  display: block;
+}
+/* All plots, each as a small copy that leads to it */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 30cqi, 260px), 1fr));
+  gap: 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 16px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.card:hover {
+  border-color: var(--ink2);
+}
+.copy-of {
+  height: 104px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.copy-of > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.copy-of > .hbars {
+  grid-template-columns: minmax(0, max-content) minmax(40%, 1fr);
+  gap: 5px 9px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.copy-of .lab {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.copy-of .val {
+  display: none;
+}
+.card strong {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.card span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 5px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.card .mark {
+  width: 13px;
+  height: 13px;
+}
+.stack > .cards {
+  padding: 12px 0;
+}
+.chart {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-linecap: butt;
+}
+.chart [d*="v0"] {
+  stroke-linecap: round;
+}
+/* The plot that you went to lights up for a moment. */
+.found {
+  animation: found 1.8s ease-out;
+}
+@keyframes found {
+  from {
+    background: var(--cur-soft);
+    box-shadow: 0 0 0 10px var(--cur-soft);
+  }
+}
+/* A widget that needs nothing takes one line, and so do all of those together. */
+.lot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  margin-top: -1px;
+  padding: 11px 48px 11px 16px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+}
+.lot:first-child {
+  border-radius: 5px 5px 0 0;
+}
+.lot:last-child {
+  border-radius: 0 0 5px 5px;
+}
+.lot:only-child {
+  border-radius: 5px;
+}
+.lot:hover {
+  background: color-mix(in srgb, var(--cur) 4%, var(--sheet));
+}
+.lot strong {
+  flex: none;
+  font-weight: 600;
+}
+.lot .clip {
+  color: var(--ink2);
+}
+.lot .chevron {
+  position: absolute;
+  right: 17px;
+  color: var(--ink2);
+}
+.quiet:not(.open) {
+  display: grid;
+  grid-template: "head finding glance" auto / minmax(150px, 250px) minmax(0, 1fr) auto;
+  column-gap: 14px;
+  align-items: start;
+  padding-right: 50px;
+}
+.quiet:not(.open) > .finding {
+  grid-area: finding;
+}
+.quiet:not(.open) > .glance {
+  width: 232px;
+  padding: 7px 0;
+}
+.quiet:not(.open) .head {
+  padding: 7px 0 7px 16px;
+}
+.quiet:not(.open) .head > .chevron {
+  top: 11px;
+}
+.quiet:not(.open) h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
+.quiet:not(.open) .finding {
+  padding: 7px 0;
+}
+.quiet > .glance > .limit {
+  grid-column: 2;
+  color: var(--ink2);
+}
+/* In a narrow sheet the finding stands below the name, as in the other widgets. */
+@container sheet (max-width: 780px) {
+  .quiet:not(.open) {
+    grid-template: "head glance" auto "finding glance" 1fr / minmax(0, 1fr) auto;
+  }
+  .quiet:not(.open) > .finding {
+    padding: 0 0 8px 44px;
+    margin-top: -5px;
+  }
+}
+.pager {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.open > .head > .pager {
+  display: flex;
+}
+.step {
+  padding: 0 7px;
+  height: 30px;
+}
+.step:disabled {
+  color: var(--edge);
+  cursor: default;
+}

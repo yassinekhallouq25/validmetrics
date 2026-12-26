@@ -1,0 +1,261 @@
+"""How good are predicted classes, overall and for each class?"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from sklearn import metrics as M
+
+from ...calc.scores import classification_scores, f1_noise, others
+from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
+from ...display import blocks as B
+from ...display.examples import Rows, marked, spread_out
+from ...wording import fmt_value, not_counted, plural, rows_of, says
+from .base import ModelCheck
+from .probabilities import NEEDS, by_true_class, separation_of
+from .scoring import QualityCheck, if_there, true_and_predicted, unanswered, with_reference
+
+
+def _both(ctx) -> dict:
+    """The rows with a label and a prediction, of each side that has some."""
+    found = {"current": ctx.predictions.scored(), "reference": if_there(ctx.predictions.scored)}
+    return {side: s for side, s in found.items() if s is not None}
+
+
+class ClassificationQuality(QualityCheck):
+    name = "Prediction quality"
+    aka = "train test single dataset performance, ROC report, PR curve, accuracy, metrics"
+    requires = NEEDS
+    headline = ("f1", "accuracy", "precision", "recall", "roc_auc")
+    goal = ("f1", gte)
+    finds_rows = True
+    labels = {
+        "f1": ("F1 (macro)", "score"),
+        "accuracy": ("Accuracy", "pct"),
+        "precision": ("Precision (macro)", "pct"),
+        "recall": ("Recall (macro)", "pct"),
+        "roc_auc": ("ROC AUC", "score"),
+        "balanced_accuracy": ("Balanced accuracy", "pct"),
+        "mcc": ("Matthews correlation", "score"),
+        "average_precision": ("Average precision", "score"),
+        "log_loss": ("Log loss", "num"),
+        "tpr": ("True positive rate", "pct"),
+        "fpr": ("False positive rate", "pct"),
+        "tnr": ("True negative rate", "pct"),
+        "fnr": ("False negative rate", "pct"),
+    }
+
+    def label_of(self, metric):
+        base, dot, name = metric.partition(".")
+        if dot and base in ("f1", "precision", "recall"):  # one class, so not a macro average
+            label, fmt = self.labels[base]
+            return f"{label.replace(' (macro)', '')} of {name}", fmt
+        return super().label_of(metric)
+
+    def default_conditions(self, found):
+        return [
+            Condition("f1", no_worse_than_reference(0.05), WARN),
+            Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
+        ]
+
+    def measure(self, ctx):
+        both, classes = _both(ctx), ctx.classes
+        chances = {side: if_there(ctx.predictions.chances, side) for side in both}
+        scores = {
+            side: classification_scores(s, classes, chances[side], ctx.seed, self.scorers)
+            for side, s in both.items()
+        }
+        s, old = both["current"], scores.get("reference")
+        if old:  # in a small batch, a rare class that is never found hides how much F1 can vary
+            before = both["reference"]
+            noise = f1_noise(before.y, before.pred, ctx.seed, len(s.y))
+            scores["current"]["noise.f1"] = max(noise, scores["current"]["noise.f1"])
+        curves, separation = {}, {}
+        if chances["current"] is not None:
+            # Of two classes, the positive one tells all.
+            drawn = [1] if len(classes) == 2 else range(len(classes[:12]))
+            curves = {classes[k]: self._curves(k, classes[k], chances) for k in drawn}
+            if len(classes) != 2:
+                y, proba = chances["current"].y.astype(str), chances["current"].proba
+                separation = {c: separation_of(proba[:, k], y == c) for k, c in enumerate(curves)}
+        sure = ctx.predictions.with_proba()[ctx.predictions.kept()]
+        given = ctx.predictions.raw()[1] is not None
+        rated = 0 if chances["current"] is None else len(chances["current"].y)
+        new = others(ctx.target.learned, s.y) if ctx.target.learned else []
+        rows = {c: int((s.y.astype(str) == c).sum()) for c in [*classes, *others(classes, s.y)]}
+        why = "the rows with a probability are all of one class"
+        if not rated:
+            why = "no row has a probability" if given else "there are no probabilities"
+        return Measured(
+            with_reference(scores["current"], old),
+            self._mistakes(ctx, s),
+            no_value=dict.fromkeys(("roc_auc", "average_precision", "log_loss"), why),
+            basis=rows_of(rows),
+            rows_of=rows,
+            classes=[*classes, *others(classes, s.y, s.pred)],
+            compared=old is not None,
+            unanswered=unanswered(ctx),
+            rated=rated > sure.sum(),  # some of those have a probability all the same
+            unsure=int((~sure).sum()) if given else 0,
+            scored=len(s.y),
+            new={c: int((s.y == c).sum()) for c in new},
+            curves=curves,
+            separation={c: shares for c, shares in separation.items() if shares},
+        )
+
+    @staticmethod
+    def _curves(k: int, name: str, both: dict) -> dict:
+        """The ROC and precision-recall curves of one class, for both sides."""
+        out, grid = {"roc": {}, "pr": {}}, np.linspace(0, 1, 101)
+        for side, chances in both.items():
+            if chances is None:
+                continue
+            yes, p = chances.y.astype(str) == name, chances.proba[:, k]
+            if not 0 < yes.sum() < len(yes):
+                continue
+            fpr, tpr, _ = M.roc_curve(yes, p)
+            tpr = np.interp(grid, fpr, tpr)
+            tpr[0] = 0
+            precision, recall, _ = M.precision_recall_curve(yes, p)
+            # Precision between two points is not a straight line, so take the step at each recall.
+            at = [precision[np.flatnonzero(recall >= g)[-1]] for g in grid[1:]]
+            out["roc"][side] = np.column_stack([grid, tpr])
+            out["pr"][side] = np.column_stack([grid[1:], at])
+        return out
+
+    @staticmethod
+    def _mistakes(ctx, s) -> Rows:
+        """The rows with a wrong prediction. With probabilities, the surest come first."""
+        size, places = len(ctx.current), np.flatnonzero(ctx.predictions.kept())
+        rows = Rows(
+            marked(places[s.y.astype(str) != s.pred.astype(str)], size),
+            beside=true_and_predicted(ctx),
+            hidden=[ctx.label],
+        )
+        if s.proba is not None:
+            sure = s.proba.max(axis=1)
+            every = spread_out(sure, places, size)
+            rows.beside["Probability"] = lambda at: [fmt_value(p, "pct") for p in every[at]]
+            rows.order = places[np.argsort(-sure, kind="stable")]
+        return rows
+
+    def show(self, found):
+        metrics = found.metrics
+        summary = f"F1 is {fmt_value(metrics['f1'], 'score')}"
+        if found.compared:
+            old = fmt_value(metrics["reference_f1"], "score")
+            summary += f", against {old} on the reference"
+        said = [f"{summary}."]
+        said.append(not_counted(found.unanswered, "prediction", " for F1" if found.rated else ""))
+        if found.unsure == found.scored:
+            said.append("No row has a probability, so there is no ROC AUC.")
+        else:
+            lost = " for ROC AUC" + (" or your own metrics" if self.scorers else "")
+            said.append(not_counted(found.unsure, "probability", lost))
+        if found.new:
+            many, names = says(sum(found.new.values()), "row", "have"), ", ".join(found.new)
+            said.append(f"{many} a label that the model never learned ({names}).")
+        return Shown(
+            said,
+            [
+                *(self._tiles(found), self._by_class(found), self._sizes(found)),
+                *self._all_curves(found),
+            ],
+            rows="Wrong predictions" + (", the surest first" if found.curves else ""),
+        )
+
+    @staticmethod
+    def _by_class(found) -> dict:
+        metrics, shown = found.metrics, [c for c in found.classes if f"f1.{c}" in found.metrics]
+        if len(shown) > 2:  # the weakest of many come first
+            shown = sorted(shown, key=lambda c: metrics[f"f1.{c}"])[:20]
+        charts = []
+        for name, title in (("f1", "F1"), ("precision", "Precision"), ("recall", "Recall")):
+            keys = {c: f"{name}.{c}" for c in shown}
+            items = [
+                B.item(c, metrics[k], ref=metrics.get(f"reference_{k}")) for c, k in keys.items()
+            ]
+            charts.append(B.bars(title, items, "score"))
+        return B.beside("Scores by class", charts, legend=found.compared)
+
+    @staticmethod
+    def _sizes(found) -> dict:
+        """How many rows the scores of each class rest on, the fewest first."""
+        rows = sorted(found.rows_of.items(), key=lambda r: r[1])[:20]
+        return B.bars("Rows by class", [B.item(c, n) for c, n in rows], "int")
+
+    def _all_curves(self, found) -> list:
+        """For two classes the curves of the positive one, otherwise a tab for each class."""
+        views = []
+        for name, curves in found.curves.items():
+            blocks = self._drawn(curves)
+            if name in found.separation:
+                blocks.append(by_true_class(found.separation[name], name, "Other classes"))
+            if blocks:
+                views.append({"name": name, "blocks": blocks})
+        if len(found.curves) == 1:
+            return [b for v in views for b in v["blocks"]]
+        return [B.tabs("One class against the rest", views)] if views else []
+
+    @staticmethod
+    def _drawn(curves: dict) -> list:
+        roc, pr = (
+            [{"role": side, "points": points} for side, points in curves[k].items()]
+            for k in ("roc", "pr")
+        )
+        if not roc:
+            return []
+        axes, pct = ("False positive rate", "True positive rate"), dict(x_fmt="pct", y_fmt="pct")
+        both = [
+            B.line("ROC curve", roc, *axes, diagonal=True, **pct),
+            B.line("Precision-recall curve", pr, "Recall", "Precision", y_range=[0, 1], **pct),
+        ]
+        return [B.beside("", both)]
+
+
+class ConfusionMatrix(ModelCheck):
+    name = "Confusion matrix"
+    aka = "confusion matrix report"
+    question = "Which classes get mistaken for which?"
+    requires = NEEDS
+    labels = {"worst_recall": ("Lowest recall of any class", "pct")}
+
+    def measure(self, ctx):
+        both = _both(ctx)
+        every = [v for s in both.values() for v in (s.y, s.pred)]
+        names = [*ctx.classes, *others(ctx.classes, *every)]
+        tables = {
+            side: pd.DataFrame(M.confusion_matrix(s.y, s.pred, labels=names), names, names)
+            for side, s in both.items()
+        }
+        table = tables["current"].to_numpy()
+        total = table.sum(axis=1)
+        recall = np.diag(self._shares(table))[total > 0]
+        return Measured({"worst_recall": float(recall.min())}, tables=tables)
+
+    @staticmethod
+    def _shares(table: np.ndarray) -> np.ndarray:
+        """Each row of the table as shares of its true class."""
+        total = table.sum(axis=1, keepdims=True)
+        return np.divide(table, total, out=np.zeros(table.shape), where=total > 0)
+
+    def show(self, found):
+        table = found.tables["current"].to_numpy()
+        names = list(found.tables["current"].index)
+        mistakes = np.where(np.eye(len(names), dtype=bool), -1, table)
+        i, j = np.unravel_index(mistakes.argmax(), mistakes.shape)
+        summary = "No mistakes."
+        if mistakes.max() > 0:
+            many = plural(int(table[i, j]), "row")
+            summary = f"The most common mistake is {names[i]} predicted as {names[j]} ({many})."
+        keep = np.sort(np.argsort(-table.sum(axis=1))[:15])  # the most common classes
+        shown, part = [names[k] for k in keep], np.ix_(keep, keep)
+        charts = []
+        for side, counts in found.tables.items():
+            counts, axes = counts.to_numpy(), ("True class", "Predicted class")
+            values, title = self._shares(counts)[part], found.names.of(side)
+            charts.append(
+                B.matrix(title, shown, shown, values, "seq", "pct", *axes, labels=counts[part])
+            )
+        note = "Each row adds up to 100%."
+        return Shown(summary, [B.beside("Confusion matrix", charts, note=note)])

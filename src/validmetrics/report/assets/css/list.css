@@ -1,0 +1,252 @@
+/* the list and the sheet */
+.panes {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.side {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100vh - 28px);
+  display: flex;
+  flex-direction: column;
+}
+main > .find {
+  margin-bottom: 10px;
+}
+.find {
+  width: 100%;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 7px 11px;
+  margin-bottom: 6px;
+}
+.find::placeholder {
+  color: var(--ink2);
+}
+
+/* The filters explain the colors of the streaks, so they stand right below them. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  font-size: 14px;
+}
+.filters button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 0 7px;
+  color: var(--slab-ink2);
+  border-bottom: 3px solid transparent;
+}
+.filters button:hover {
+  color: var(--slab-ink);
+}
+.filters button[aria-pressed="true"] {
+  color: var(--slab-ink);
+  border-color: var(--slab-ink);
+}
+.filters b {
+  font-weight: 600;
+  color: var(--slab-ink);
+}
+.stone .mark {
+  width: 14px;
+  height: 14px;
+  --on: var(--slab);
+}
+.stone .mark.fail {
+  color: var(--s-fail);
+}
+.stone .mark.warn {
+  color: var(--s-warn);
+}
+.stone .mark.pass {
+  color: var(--s-pass);
+}
+.stone .mark.info {
+  color: var(--slab-ink2);
+}
+.filters button:focus-visible {
+  outline-color: var(--slab-ink);
+}
+.list {
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px 6px;
+  position: relative;
+}
+.list h2 {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin: 13px 4px 3px;
+}
+.foldline {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.foldline .chevron {
+  width: 16px;
+  height: 16px;
+}
+.foldline:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 4px;
+  position: relative;
+  z-index: 1;
+}
+.item:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.item[aria-current="true"] {
+  font-weight: 600;
+}
+.item[aria-current="true"]:hover {
+  background: none;
+}
+.thumb {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  border-radius: 4px;
+  background: var(--sheet);
+  box-shadow:
+    inset 3px 0 0 var(--cur),
+    0 0 0 1px var(--line);
+  transition:
+    transform 0.32s var(--ease),
+    height 0.32s var(--ease);
+}
+.gap {
+  height: 8px;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tally {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--on);
+  background: var(--fail);
+}
+.tally.none {
+  color: var(--ink2);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.tabs button {
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 14.5px;
+  color: var(--ink2);
+}
+.tabs small,
+.tabs b {
+  font-size: 13px;
+  font-weight: 400;
+}
+.tabs button:hover {
+  color: var(--ink);
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--cur-soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+.block .tabs {
+  margin: 8px 0 0 -4px;
+}
+.tabs + div > .block {
+  margin-top: 14px;
+}
+.empty {
+  color: var(--ink2);
+  padding: 14px 6px;
+}
+.mark {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.mark .hollow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.mark .sign {
+  fill: none;
+  stroke: var(--on);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark .hollow + .sign {
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+.chevron.left {
+  transform: rotate(180deg);
+}
+.chevron.down {
+  transform: rotate(90deg);
+}
+.chevron.up {
+  transform: rotate(-90deg);
+}
+
+.mark.fail,
+.mark.error {
+  color: var(--fail);
+}
+.mark.warn {
+  color: var(--warn);
+}
+.mark.pass {
+  color: var(--pass);
+}
+.mark.info,
+.mark.skip {
+  color: var(--info);
+}

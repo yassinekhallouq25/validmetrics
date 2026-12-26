@@ -1,0 +1,220 @@
+"""How good predictions are, and how much each score would vary by chance."""
+
+from __future__ import annotations
+
+from typing import NamedTuple, Optional
+
+import numpy as np
+from sklearn import metrics as M
+
+from .values import in_order
+
+
+class Scored(NamedTuple):
+    """The rows that have both a true value and a prediction."""
+
+    y: np.ndarray
+    pred: np.ndarray
+    proba: Optional[np.ndarray]  # one column per class, with gaps in the rows that have none
+
+
+class Chances(NamedTuple):
+    """The rows that have both a true class and probabilities."""
+
+    y: np.ndarray
+    proba: np.ndarray  # one column per class
+
+
+# ---- the two that stand for a model ----
+
+
+def f1(y, p) -> float:
+    return float(M.f1_score(y, p, average="macro", zero_division=0))
+
+
+def rmse(y, p) -> float:
+    return float(np.sqrt(np.mean((y - p) ** 2)))
+
+
+# ---- F1, quick enough to repeat hundreds of times ----
+
+
+def codes(*arrays) -> list:
+    """The arrays as integer codes over their shared values, and the number of values."""
+    joined = np.concatenate([np.asarray(a).astype(str) for a in arrays])
+    names, flat = np.unique(joined, return_inverse=True)
+    return [*np.split(flat.ravel(), np.cumsum([len(a) for a in arrays])[:-1]), len(names)]
+
+
+def fast_f1(y: np.ndarray, p: np.ndarray, k: int) -> float:
+    """Macro F1 for integer codes below k, over the classes that occur. Same as scikit-learn."""
+    table = np.bincount(y * k + p, minlength=k * k).reshape(k, k)
+    return float(_f1_of(table[None])[0])
+
+
+def _f1_of(tables: np.ndarray) -> np.ndarray:
+    """Macro F1 of a stack of confusion matrices."""
+    size = tables.sum(axis=1) + tables.sum(axis=2)
+    right = 2.0 * np.einsum("nii->ni", tables)
+    each = np.divide(right, size, out=np.zeros(size.shape), where=size > 0)
+    return each.sum(axis=1) / np.maximum(1, (size > 0).sum(axis=1))
+
+
+def f1_noise(y, p, seed: int = 0, rows: int = 0, rounds: int = 200) -> float:
+    """Standard error of macro F1: how much it would vary between samples of this size, or of so
+    many ``rows``."""
+    a, b, k = codes(y, p)
+    table, rows = np.bincount(a * k + b, minlength=k * k) / len(a), rows or len(a)
+    if k > 60:  # with so many classes the table gets too large to resample
+        right = np.trace(table.reshape(k, k))
+        return float(np.sqrt(max(1e-9, right * (1 - right)) / rows))
+    rng = np.random.default_rng(seed)
+    draws = rng.multinomial(rows, table / table.sum(), size=rounds)
+    return float(_f1_of(draws.reshape(rounds, k, k)).std())
+
+
+# ---- all scores of one set of predictions ----
+
+
+def others(classes: list, *values) -> list:
+    """The classes in these values that are not among the known ones, such as a new one in the
+    label that the model never learned."""
+    return in_order({c for v in values for c in set(v.astype(str))} - {*classes})
+
+
+def classification_scores(
+    s: Scored,
+    classes: list,
+    chances: Optional[Chances] = None,
+    seed: int = 0,
+    scorers: Optional[dict] = None,
+) -> dict:
+    """Overall scores, then those of each class.
+
+    Averages cover every class that occurs in the labels or the predictions, as in scikit-learn. A
+    class that the model can't predict counts as 0.
+
+    classes: those the model can predict, with the positive one last if there are two
+    chances: the rows with probabilities, for the scores that need them
+    scorers: extra metrics by name, as functions of (true, predicted, probabilities). They get the
+        rows that have all three
+    """
+    y, p = s.y.astype(str), s.pred.astype(str)
+    seen = [c for c in (*classes, *others(classes, y, p)) if (y == c).any() or (p == c).any()]
+    precision, recall, f1_each, _ = M.precision_recall_fscore_support(
+        y, p, labels=seen, average=None, zero_division=0
+    )
+    held = np.array([(y == c).any() for c in seen])
+    out = {
+        "accuracy": M.accuracy_score(y, p),
+        "balanced_accuracy": recall[held].mean(),
+        "f1": f1_each.mean(),
+        "precision": precision.mean(),
+        "recall": recall.mean(),
+        "mcc": M.matthews_corrcoef(y, p) if len(seen) > 1 else 0.0,
+        "roc_auc": None,
+        "average_precision": None,
+        "log_loss": None,
+    }
+    if chances is not None:
+        out.update(_probability_scores(chances.y.astype(str), chances.proba, classes))
+    if len(classes) == 2:
+        out.update(_rates(y == classes[1], p == classes[1]))
+    for i, c in enumerate(seen):
+        each = {"precision": precision[i], "recall": recall[i], "f1": f1_each[i]}
+        out.update({f"{score}.{c}": v for score, v in each.items()})
+    out["noise.f1"] = f1_noise(y, p, seed)
+    whole = _without_gaps(s)
+    out.update({name: fn(*whole) for name, fn in (scorers or {}).items()})
+    return _floats(out)
+
+
+def _without_gaps(s: Scored) -> Scored:
+    """The rows that also have probabilities, if there are any."""
+    if s.proba is None:
+        return s
+    sure = np.isfinite(s.proba).all(axis=1)
+    return Scored(*(v[sure] for v in s)) if sure.any() else s._replace(proba=None)
+
+
+def _of_each_class(y: np.ndarray, classes: list) -> np.ndarray:
+    """One column per class, True for the rows that have it."""
+    return y[:, None] == np.array(classes, dtype=str)[None, :]
+
+
+def brier(y: np.ndarray, proba: np.ndarray, classes: list) -> float:
+    """The squared distance between probabilities and what happened, averaged over the rows. Of two
+    classes, that of the positive one, and of more, the sum over all of them, as in scikit-learn.
+
+    A class that the model can't predict had the probability 0.
+    """
+    hits = _of_each_class(y, classes)
+    if len(classes) == 2:
+        return float(np.mean((proba[:, 1] - hits[:, 1]) ** 2))
+    unknown = ~hits.any(axis=1)
+    return float(np.mean(((proba - hits) ** 2).sum(axis=1) + unknown))
+
+
+def _probability_scores(y: np.ndarray, proba: np.ndarray, classes: list) -> dict:
+    """One class against the rest: the positive class of two, or the average over all.
+
+    A class that the model can't predict had the probability 0. Its rows are part of the rest.
+    """
+    hits = _of_each_class(y, classes)
+    if len(np.unique(y)) < 2 or not hits.any():
+        return {}
+    mixed = [k for k in range(len(classes)) if 0 < hits[:, k].sum() < len(y)]
+    auc = {classes[k]: M.roc_auc_score(hits[:, k], proba[:, k]) for k in mixed}
+    ap = {classes[k]: M.average_precision_score(hits[:, k], proba[:, k]) for k in mixed}
+    share = proba / np.clip(proba.sum(axis=1, keepdims=True), 1e-12, None)
+    log_loss = -np.log(np.clip((share * hits).sum(axis=1), 1e-15, 1)).mean()
+    if len(classes) == 2:  # the positive one may not occur
+        pos = classes[1]
+        return {"roc_auc": auc.get(pos), "average_precision": ap.get(pos), "log_loss": log_loss}
+    return {
+        "roc_auc": np.mean(list(auc.values())),
+        "average_precision": np.mean(list(ap.values())),
+        "log_loss": log_loss,
+        **{f"roc_auc.{c}": v for c, v in auc.items()},
+    }
+
+
+def _rates(yes: np.ndarray, said: np.ndarray) -> dict:
+    def rate(what, of):
+        return (what & of).sum() / of.sum() if of.sum() else None
+
+    return {
+        "tpr": rate(said, yes),
+        "fnr": rate(~said, yes),
+        "fpr": rate(said, ~yes),
+        "tnr": rate(~said, ~yes),
+    }
+
+
+def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
+    """scorers: extra metrics by name, as functions of (true, predicted)."""
+    err = s.pred - s.y
+    size = np.abs(err)
+    some = s.y != 0
+    out = {
+        "rmse": np.sqrt(np.mean(err**2)),
+        "mae": size.mean(),
+        "median_error": np.median(size),
+        "max_error": size.max(),
+        # Rows whose true value is zero have no percentage error. They are left out instead of
+        # exploding.
+        "mape": (size[some] / np.abs(s.y[some])).mean() if some.any() else None,
+        "r2": M.r2_score(s.y, s.pred) if len(s.y) > 1 else None,
+        "bias": err.mean(),
+    }
+    if len(err) > 1:
+        root = np.sqrt(len(err))
+        out["noise.mae"] = size.std(ddof=1) / root
+        spread = (err**2).std(ddof=1) / root
+        out["noise.rmse"] = spread / (2 * out["rmse"]) if out["rmse"] else 0.0
+    out.update({name: fn(s.y, s.pred) for name, fn in (scorers or {}).items()})
+    return _floats(out)
+
+
+def _floats(scores: dict) -> dict:
+    return {k: None if v is None else float(v) for k, v in scores.items()}

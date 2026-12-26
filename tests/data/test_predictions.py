@@ -1,0 +1,215 @@
+"""What the model said about each row."""
+
+import re
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import ds, frame, frame01, with_scores
+
+
+def test_stored_predictions_match_the_model(model):
+    df = frame01(seed=1)
+    X = df[["a", "b", "c"]]
+    stored = df.assign(pred=model.predict(X), p=model.predict_proba(X)[:, 1])
+    a = vm.ClassificationQuality().run(vm.Dataset(df, "y"), model=model)
+    b = vm.ClassificationQuality().run(vm.Dataset(stored, "y", prediction="pred", proba="p"))
+    c = vm.ClassificationQuality().run(vm.Dataset(stored.drop(columns="pred"), "y", proba="p"))
+    assert a.metrics == pytest.approx(b.metrics) and a.metrics == pytest.approx(c.metrics)
+
+
+def test_rows_without_label_or_prediction_are_left_out():
+    df = pd.DataFrame(
+        {
+            "a": range(6),
+            "y": ["None", "k", None, "k", "None", "k"],
+            "p": ["None", "k", "k", None, "None", "k"],
+        }
+    )
+    res = vm.ClassificationQuality().run(vm.Dataset(df, "y", prediction="p"))
+    assert res.metrics["accuracy"] == 1.0  # "None" is a class here, a real null is not
+
+
+def test_batches_without_labels():
+    df = frame(600)
+    df["p"] = 1 / (1 + np.exp(-df["a"] - df["b"]))
+    new = df.drop(columns="y")
+    kw = dict(features=["a", "b"], proba="p")
+    for now, old in (
+        (vm.Dataset(new, **kw), ds(df, **kw)),
+        (vm.Dataset(new, **kw), vm.Dataset(new, **kw)),  # nothing names the two classes
+        (ds(df.assign(y=None), **kw), ds(df, **kw)),
+    ):
+        rep = vm.full_suite().run(now, old)
+        assert rep.counts["error"] == 0, rep
+        assert rep["PredictionDrift"].status == "pass"
+    only_no = ds(df[df["y"] == "no"], **kw)
+    assert vm.ClassificationQuality().run(only_no, positive="yes").metrics["accuracy"] > 0.8
+    assert "positive=" in vm.ClassificationQuality().run(only_no).summary
+
+
+def test_what_a_model_returns_is_checked_too():
+    cur = ds(frame01(300))
+
+    def said_by(predict, proba):
+        methods = dict(predict=lambda _, X: predict, predict_proba=lambda _, X: proba)
+        model = type("Model", (), dict(classes_=np.array([0, 1]), **methods))()
+        return vm.ClassificationQuality().run(cur, model=model)
+
+    zeros, half = np.zeros(300, dtype=int), np.full((300, 2), 0.5)
+    assert said_by(zeros, half).status == "info"
+    assert said_by(zeros, half[:, 1]).metrics["roc_auc"] == 0.5  # only the positive class
+    for predict, proba, message in (
+        (zeros[:9], half, "predict returned 9 values for 300 rows"),
+        (zeros, half[:, :1].repeat(3, axis=1), r"the shape \(300, 3\)"),
+        (zeros, half * 3, "What predict_proba returned: values go from 1.5"),
+        (zeros, half / 2, "300 of 300 rows don't add up to 1"),
+    ):
+        res = said_by(predict, proba)
+        assert res.status == "error" and re.search(message, res.summary), res.summary
+
+
+# ---- probabilities ----
+
+
+def test_positive_class_and_proba_mapping():
+    df = pd.DataFrame({"a": range(40), "y": ["bad", "good"] * 20})
+    df["p_bad"] = np.where(df["y"] == "bad", 0.9, 0.2)
+    df["p_good"] = 1 - df["p_bad"]
+    by_name = vm.Dataset(df, "y", features=["a"], proba={"good": "p_good", "bad": "p_bad"})
+    in_order = vm.Dataset(df, "y", features=["a"], proba=["p_bad", "p_good"])
+    single = vm.Dataset(df, "y", features=["a"], proba="p_bad")
+    for data in (by_name, in_order, single):
+        assert vm.ClassificationQuality().run(data, positive="bad").metrics["roc_auc"] == 1.0
+
+
+def test_order_of_probabilities_without_names():
+    """A model that doesn't tell its classes has them in order, or gives the positive one alone."""
+    df = frame(600)
+
+    class Bare:
+        predict = staticmethod(lambda X: np.where(X["a"] + X["b"] > 0, "yes", "no"))
+
+        def __init__(self, columns):
+            self.columns = columns
+
+        def predict_proba(self, X):
+            p = 1 / (1 + np.exp(-(X["a"] + X["b"]).to_numpy()))
+            return np.column_stack([1 - p, p])[:, self.columns]
+
+    for columns, positive in (([0, 1], None), ([0, 1], "no"), ([1], None), ([0], "no")):
+        res = vm.ClassificationQuality().run(ds(df), model=Bare(columns), positive=positive)
+        assert res.metrics["roc_auc"] > 0.9, (columns, positive)
+
+
+def test_values_that_are_no_probabilities():
+    df = frame(600)
+    p = 1 / (1 + np.exp(-df["a"] - df["b"]))
+    third = pd.DataFrame({"u": p / 2, "v": p / 2, "w": 1 - p})
+    three = df.assign(y=np.resize(["u", "v", "w"], 600), **third)
+    split = dict(proba=["u", "v", "w"], features=["a"])
+    for data, message in (
+        (ds(df.assign(p=p * 100), proba="p"), "'p': values go from .* If they are percentages"),
+        (ds(df.assign(p=np.log(p / (1 - p))), proba="p"), "log-odds"),
+        (ds(df.assign(p="high"), proba="p"), "'p' should hold numbers from 0 to 1"),
+        (ds(three.assign(w=0.0), **split), "of 600 rows don't add up to 1"),
+    ):
+        for run in (vm.ClassificationQuality().run, vm.full_suite().run):  # before any check
+            with pytest.raises(ValueError, match=message):
+                run(data)
+    rounded = ds(three.round(2), **split)
+    assert vm.ClassificationQuality().run(rounded).metrics["log_loss"] > 0
+    column = ds(df.assign(p=p).rename(columns={"p": 7}), proba=7)  # a name need not be a string
+    assert vm.ClassificationQuality().run(column).metrics["roc_auc"] > 0.8
+
+
+def test_probabilities_of_another_class():
+    """The positive class is a guess when you don't name it, and a list has an order."""
+    df = frame(900)
+    p = 1 / (1 + np.exp(-3 * (df["a"] + df["b"])))  # of yes
+    df = df.assign(p=p, q=1 - p, said=np.where(p > 0.5, "yes", "no"))
+    kw = dict(features=["a", "b"], prediction="said")
+    assert vm.ClassificationQuality().run(ds(df, proba="p", **kw)).metrics["roc_auc"] > 0.9
+    right = vm.ClassificationQuality().run(ds(df, proba="q", **kw), positive="no")
+    assert right.metrics["roc_auc"] > 0.9
+    for proba, settings, message in (
+        (
+            "q",
+            {},
+            "'q' should be the probability of yes, but .* said is yes .* say positive=\"no\"",
+        ),
+        ("p", dict(positive="no"), "'p' should be the probability of no.* say positive=\"yes\""),
+        (["p", "q"], {}, "'p' should be the probability of no"),
+        ({"yes": "q", "no": "p"}, {}, "Is it the wrong column"),
+    ):
+        with pytest.warns(UserWarning, match=message):
+            rep = vm.monitoring_suite().run(ds(df, proba=proba, **kw), **settings)
+        assert re.search(message, rep.meta["doubts"][0]) and rep.counts["error"] == 0
+        assert rep["ClassificationQuality"].metrics["f1"] > 0.8  # that needs no probability
+
+    three = df.assign(y=np.digitize(df["a"], [-0.5, 0.5]))  # low, medium, high in a wrong order
+    three["y"] = three["y"].map({0: "low", 1: "medium", 2: "high"})
+    shares = {c: 0.1 + 0.7 * (three["y"] == c) for c in ("low", "medium", "high")}
+    three = three.assign(said=three["y"], **shares)
+    with pytest.warns(UserWarning, match="A list goes by the order high, low, medium"):
+        vm.ClassificationQuality().run(ds(three, proba=["low", "medium", "high"], **kw))
+
+
+def test_labels_alone_leave_a_doubt_about_the_class():
+    """The model could also be bad, or the world could have changed."""
+    df = frame(900)
+    p = 1 / (1 + np.exp(-3 * (df["a"] + df["b"])))
+    yes, no = (ds(df.assign(p=x), features=["a", "b"], proba="p") for x in (p, 1 - p))
+    with pytest.warns(UserWarning, match="'p' should be the probability of yes"):
+        rep = vm.performance_suite().run(no)
+    assert rep.meta["doubts"] == rep._payload()["doubts"] and len(rep.meta["doubts"]) == 1
+    assert not vm.performance_suite().run(yes).meta["doubts"]
+    assert not vm.performance_suite().run(no, yes).meta["doubts"]  # it was right on the reference
+
+
+# ---- your own threshold ----
+
+
+class Scores:
+    """A model whose probability is the column x."""
+
+    classes_ = np.array([0, 1])
+    predict = staticmethod(lambda X: (X["x"] >= 0.5).astype(int))
+    predict_proba = staticmethod(lambda X: np.column_stack([1 - X["x"], X["x"]]))
+
+
+def test_threshold_decides_the_classes_everywhere():
+    df = with_scores()
+    stored, plain = ds(df, features=["x", "g"], proba="p"), ds(df, features=["x", "g"])
+    want = (df["p"] >= 0.2) == df["y"]
+    for data, model in ((stored, None), (plain, Scores())):
+        res = vm.ClassificationQuality().run(data, model=model, threshold=0.2)
+        assert res.metrics["accuracy"] == pytest.approx(want.mean())
+        by_group = vm.GroupBy(vm.ClassificationQuality(), "g")
+        in_u = by_group.run(data, model=model, threshold=0.2).metrics["accuracy.u"]
+        assert in_u == pytest.approx(want[df["g"] == "u"].mean())
+    f1 = vm.ClassificationQuality().run(plain, model=Scores(), threshold=0.2).metrics["f1"]
+    both = vm.ModelComparison({"a": Scores(), "b": Scores()}, rounds=10)
+    assert both.run(plain, threshold=0.2).metrics["score.a"] == pytest.approx(f1)
+    # At 0 every row is called 1, so no feature can matter.
+    used = vm.FeatureImportance().run(plain, model=Scores(), threshold=0)
+    assert used.metrics["unused_features"] == 2
+    slider = vm.ThresholdExplorer().run(stored, threshold=0.2)
+    assert slider.blocks[0]["start"] == 0.2 and "At yours, 0.2," in slider.summary
+    rep = vm.performance_suite().run(stored, threshold=0.2)
+    facts = dict(rep._payload()["facts"])
+    assert facts["Positive class"] == "1" and facts["Threshold"] == "0.2"
+
+
+def test_threshold_that_makes_no_sense():
+    df = with_scores(300)
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        vm.ClassificationQuality().run(ds(df, proba="p"), threshold=30)
+    no_scores = vm.ClassificationQuality().run(
+        ds(df.assign(p=df["y"]), prediction="p"), threshold=0.3
+    )
+    assert no_scores.status == "error" and "needs probabilities" in no_scores.summary
+    numbers = vm.RegressionQuality().run(ds(df, label="x", prediction="p"), threshold=0.3)
+    assert numbers.status == "error" and "two classes" in numbers.summary

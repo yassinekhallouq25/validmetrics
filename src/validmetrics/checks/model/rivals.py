@@ -1,0 +1,259 @@
+"""Does the model beat others: simple ones, and those that you have?"""
+
+from __future__ import annotations
+
+import time
+from typing import Callable, Optional
+
+import numpy as np
+import pandas as pd
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+from ...calc.encode import encode
+from ...calc.scores import (
+    Chances,
+    Scored,
+    classification_scores,
+    codes,
+    f1,
+    fast_f1,
+    regression_scores,
+    rmse,
+)
+from ...core import FAIL, WARN, Condition, Measured, Shown, gte
+from ...display import blocks as B
+from ...errors import Unavailable
+from ...wording import fmt_value
+from .base import ModelCheck
+
+
+def _most_common(y: np.ndarray):
+    names, n = np.unique(y, return_counts=True)
+    return names[n.argmax()]
+
+
+class BaselineComparison(ModelCheck):
+    name = "Against simple models"
+    aka = "simple model comparison, dummy"
+    weight = 7
+    question = "Does the model beat something trivial?"
+    advice = (
+        "If a constant guess or a tiny tree does as well, the features carry little signal or the "
+        "pipeline has a bug."
+    )
+    requires = ("reference_label", "label", "predictions")
+    labels = {
+        "gain": ("Improvement over the best simple model", "pct"),
+        "model_score": ("Score of your model", "num"),
+        "best_simple_score": ("Score of the best simple model", "num"),
+        "certainty": ("Certainty that your model is better", "pct"),
+        "constant": ("Always giving the same answer", "num"),
+    }
+
+    def default_conditions(self, found):
+        return [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.2), FAIL)]
+
+    def measure(self, ctx):
+        s, classify = ctx.predictions.scored(), ctx.task == "classification"
+        learned, tree = self._tiny_tree(ctx, classify)
+        if classify:
+            y, score, best_of = s.y, f1, max
+            fixed, constant = _most_common(learned), "Most frequent class"
+        else:
+            y, score, best_of = s.y, rmse, min
+            fixed, constant = learned.mean(), "Average value"
+        guess = np.full(len(y), fixed)
+        mine = score(y, s.pred)
+        simple = {constant: score(y, guess), "Tree with 3 levels": score(y, tree)}
+        best = best_of(simple.values())
+        rival = guess if simple[constant] == best else tree
+        if best == 0:
+            gain = 0.0 if mine == 0 else 1.0 if classify else -1.0
+        else:
+            gain = (mine - best) / best if classify else (best - mine) / best
+        metrics = {
+            "gain": gain,
+            "certainty": self._certainty(y, s.pred, rival, classify, ctx.seed),
+            "model_score": mine,
+            "best_simple_score": best,
+            **self._constant_scores(ctx, s, guess, learned),
+        }
+        return Measured(metrics, simple=simple, classify=classify)
+
+    @staticmethod
+    def _tiny_tree(ctx, classify: bool) -> tuple:
+        """(the reference labels it learned from, its answers for the current rows)."""
+        cols = ctx.frames.columns()
+        if not cols:
+            raise Unavailable("Needs at least one feature")
+        ds = ctx.reference
+        # The same length and seed on both, so the same rows.
+        labels, here = ctx.sample(ctx.labelled("reference"), 20000), ctx.has_label("reference")
+        known = ctx.sample(ctx.frames.of("reference")[cols][here], 20000)
+        fresh = ctx.frames.of()[cols][ctx.predictions.kept()]
+        X = encode(pd.concat([known, fresh], ignore_index=True), ctx.frames.kinds)
+        learned = ctx.target.comparable(labels[ds.label])
+        make = DecisionTreeClassifier if classify else DecisionTreeRegressor
+        tree = make(max_depth=3, random_state=ctx.seed).fit(X.iloc[: len(labels)], learned)
+        return learned, tree.predict(X.iloc[len(labels) :])
+
+    @staticmethod
+    def _certainty(y, mine, rival, classify, seed: int, rounds: int = 200) -> float:
+        """How often the model wins on resampled rows.
+
+        Both are scored on the same rows, so that luck they share cancels out.
+        """
+        rng, size = np.random.default_rng(seed), min(len(y), 20000)
+        wins = 0
+        if classify:
+            truth, a, b, k = codes(y, mine, rival)
+            for _ in range(rounds):
+                i = rng.integers(0, len(y), size)
+                wins += fast_f1(truth[i], a[i], k) > fast_f1(truth[i], b[i], k)
+        else:
+            a, b = (mine - y) ** 2, (rival - y) ** 2
+            for _ in range(rounds):
+                i = rng.integers(0, len(y), size)
+                wins += a[i].mean() < b[i].mean()
+        return float(wins / rounds)
+
+    @staticmethod
+    def _constant_scores(ctx, s: Scored, guess, learned) -> dict:
+        """What always giving the same answer would score."""
+        if ctx.task == "classification":  # with the class shares as probabilities
+            share = np.array([(learned == c).mean() for c in ctx.classes])
+            chances = Chances(s.y, np.tile(share, (len(guess), 1)))
+            fixed = Scored(s.y, guess, None)
+            scores = classification_scores(fixed, ctx.classes, chances, ctx.seed)
+            scores = {k: v for k, v in scores.items() if "." not in k}  # not those of each class
+        else:
+            scores = regression_scores(Scored(s.y, guess, None))
+        return {f"constant.{k}": v for k, v in scores.items()}
+
+    def show(self, found):
+        metrics = found.metrics
+        word, way, fmt = "RMSE", "lower is better", "num"
+        if found.classify:
+            word, way, fmt = "F1 (macro)", "higher is better", "score"
+        verb = "does not beat"
+        if metrics["certainty"] >= 0.9:
+            verb = "beats"
+        elif metrics["gain"] > 0 or metrics["certainty"] >= 0.2:
+            verb = "is not clearly better than"
+        mine, best = metrics["model_score"], metrics["best_simple_score"]
+        against = f"{word} {fmt_value(mine, fmt)} against {fmt_value(best, fmt)}"
+        items = [B.item("Your model", mine)]
+        items += [B.item(k, v, muted=True) for k, v in found.simple.items()]
+        return Shown(
+            f"Your model {verb} the best simple one ({against}).",
+            [B.bars("Your model against simple ones", items, fmt, note=f"{word}, {way}.")],
+        )
+
+
+class ModelComparison(ModelCheck):
+    """Compare several models on the same data.
+
+    ``models`` maps a name to an object with ``predict``.
+    """
+
+    name = "Model comparison"
+    aka = "multi model performance report"
+    question = "Which model is best, and is the difference real?"
+    requires = ("label",)
+    labels = {
+        "best_score": ("Best score", "num"),
+        "lead": ("Lead over the runner-up", "num"),
+        "lead_is_real": ("Confidence that the lead is real", "pct"),
+    }
+
+    def __init__(self, models: dict, scorer: Optional[Callable] = None, rounds: int = 300):
+        """scorer: function of (true, predicted), higher is better.
+
+        The default is macro F1 for classes and minus RMSE for numbers.
+        """
+        super().__init__()
+        if len(models) < 2:
+            raise ValueError("Pass at least two models")
+        self.models, self.scorer, self.rounds = models, scorer, rounds
+
+    def measure(self, ctx):
+        if ctx.model is None:  # a model tells the task and the classes, so take the first
+            ctx = ctx.with_model(next(iter(self.models.values())))
+        ds, classify = ctx.current, ctx.task == "classification"
+        df = ctx.sample(ctx.labelled(), 20000)
+        y = ctx.target.comparable(df[ds.label])
+        answers, speed = {}, {}
+        for name, m in self.models.items():
+            start = time.perf_counter()
+            answers[name] = ctx.with_model(m).predictions.answers(df[ds.inputs])
+            speed[name] = (time.perf_counter() - start) / len(df) * 1e6
+
+        score, score_rows = self._scorers(y, answers, classify)
+        scores = {k: float(score(y, p)) for k, p in answers.items()}
+        rank = sorted(scores, key=lambda k: -scores[k])
+        draws = self._resample(rank, len(y), score_rows, ctx.seed)
+        a, b = rank[:2]
+        # RMSE is scored as minus RMSE, so that higher is always better.
+        flip = -1 if self.scorer is None and not classify else 1
+        metrics = {
+            "best_score": scores[a] * flip,
+            "lead": scores[a] - scores[b],
+            "lead_is_real": float((draws[a] > draws[b]).mean()),
+            **{f"score.{k}": v * flip for k, v in scores.items()},
+        }
+        table = pd.DataFrame(
+            [
+                [scores[k] * flip, *sorted(np.quantile(draws[k], [0.025, 0.975]) * flip), speed[k]]
+                for k in rank
+            ],
+            index=pd.Index(rank, tupleize_cols=False),
+            columns=["score", "low", "high", "microseconds_per_row"],
+        )
+        return Measured(metrics, models=table, classify=classify)
+
+    def _scorers(self, y, answers: dict, classify: bool) -> tuple:
+        """(score of all rows, score of one model on some rows)."""
+        if classify and self.scorer is None:
+            # Repeated hundreds of times, so F1 is computed on integer codes.
+            known, *coded, k = codes(y, *answers.values())
+            coded = dict(zip(answers, coded))
+            return f1, lambda name, i: fast_f1(known[i], coded[name][i], k)
+        score = self.scorer or (lambda t, p: -rmse(t, p))
+        return score, lambda name, i: score(y[i], answers[name][i])
+
+    def _resample(self, names: list, size: int, score_rows: Callable, seed: int) -> dict:
+        """Scores on random rows. The same rows for every model, so shared luck cancels out."""
+        rng = np.random.default_rng(seed)
+        draws: dict = {k: [] for k in names}
+        for _ in range(self.rounds):
+            i = rng.integers(0, size, size)
+            for k in names:
+                draws[k].append(score_rows(k, i))
+        return {k: np.array(v, dtype=float) for k, v in draws.items()}
+
+    def show(self, found):
+        table, sure = found.models, found.metrics["lead_is_real"]
+        if self.scorer is not None:
+            word, fmt, way = "Score", "num", "higher is better"
+        elif found.classify:
+            word, fmt, way = "F1 (macro)", "score", "higher is better"
+        else:
+            word, fmt, way = "RMSE", "num", "lower is better"
+        a, b = table.index[:2]
+        summary = f"{a} is ahead of {b}, but the lead could be chance."
+        if sure >= 0.95:
+            summary = f"{a} beats {b} with {fmt_value(sure, 'pct')} confidence."
+        items = [
+            B.item(str(k), score, low=low, high=high, muted=i > 0)
+            for i, (k, score, low, high, _) in enumerate(table.itertuples())
+        ]
+        note = f"{word}, {way}. Thin lines show the range that the true score probably lies in."
+        cols = [("Model", "str"), ("Microseconds per row", "num")]
+        speed = [[str(k), v] for k, v in table["microseconds_per_row"].items()]
+        return Shown(
+            summary,
+            [
+                B.bars("Models compared", items, fmt, note=note),
+                B.table("Prediction time", cols, speed),
+            ],
+        )

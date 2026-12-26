@@ -1,0 +1,139 @@
+"""Many runs: how they are kept, and what the trends say."""
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+import validmetrics as vm
+from samples import REPO, ds, frame01, told
+from validmetrics.report.export import SCHEMA
+
+
+def test_history(tmp_path):
+    hist = vm.History(tmp_path / "runs")
+    ref = vm.Dataset(frame01(seed=9), "y", name="Old")
+    for day, shift in ((3, 1.0), (1, 0.0), (2, 0.5)):
+        rep = vm.drift_suite().run(vm.Dataset(frame01(seed=day, shift=shift), "y"), ref)
+        for _ in range(2 if day == 3 else 1):  # two runs at the same moment are both kept
+            hist.add(rep, at=datetime(2026, 1, day, tzinfo=timezone.utc))
+    assert len(hist) == 4
+    runs = hist.to_frame()
+    first, second, *third = runs[runs["metric"] == "domain_auc"]["value"]
+    assert first < second < third[0] == third[1]
+    assert hist._payload(None)["names"] == ["Current", "Old"]  # the same reference in every run
+    pages = {c["id"]: c for c in hist._payload(None)["checks"]}
+    assert pages["FeatureDrift"]["figures"][0][1] == "of features drifted"
+    assert len(pages["FeatureDrift"]["blocks"][0]["statuses"]) == 4
+    drawn = {b["title"] for b in pages["FeatureDrift"]["blocks"]}
+    assert "Drifted features" in drawn and "Coverage" not in drawn  # nothing was left out
+    assert (tmp_path / "t.html").samefile(hist.save_html(tmp_path / "t.html"))
+
+
+def gate(name, value):
+    """A check that warns from 1 on and fails from 2 on."""
+
+    def find(ctx):
+        return {"v": value}
+
+    find.__name__ = name
+    made = vm.check(name.capitalize())(find)()
+    return made.expect("v", vm.lt(1), severity="warn").expect("v", vm.lt(2))
+
+
+def test_trends_say_what_changed(tmp_path):
+    runs = [
+        dict(quality=0, drift=1, size=2, gaps=1),
+        dict(quality=2, drift=0, size=1, gaps=1, fresh=2),
+        dict(quality=2, drift=0, size=1, gaps=1, fresh=2),
+    ]
+    hist, said = vm.History(tmp_path), []
+    for day, values in enumerate(runs, 1):
+        report = vm.Suite("Weekly", [gate(k, v) for k, v in values.items()]).run(frame01())
+        hist.add(report, at=datetime(2026, 1, day, tzinfo=timezone.utc))
+        page = hist._payload(None)
+        said.append([told(page["story"]), {c["id"] for c in page["checks"] if c["tag"]}])
+    assert said[0] == ["", set()]
+    assert said[1][0] == (
+        "Since 01 Jan, Quality now fails. Drift is fine again and Size no longer fails, but needs "
+        "a look."
+    )
+    assert said[1][1] == {"quality"}
+    assert said[2] == ["Nothing changed since 02 Jan.", set()]
+
+
+def test_a_broken_run_does_not_hide_the_others(tmp_path):
+    hist = vm.History(tmp_path)
+    for day in (1, 2):
+        rep = vm.Suite("Weekly", [gate("size", day)]).run(frame01())
+        good = hist.add(rep, at=datetime(2026, 1, day, tzinfo=timezone.utc))
+    run = json.loads(good.read_text(encoding="utf-8"))
+    check = run["checks"][0]
+    broken = {
+        "cut off": '{"name": "Weekly", "at": ',
+        "something else": "[1, 2]",
+        "no date": {**run, "at": "yesterday"},
+        "no name": {k: v for k, v in run.items() if k != "name"},
+        "no numbers": {**run, "checks": [{k: v for k, v in check.items() if k != "metrics"}]},
+        "odd status": {**run, "checks": [{**check, "status": "fine"}]},
+        "odd limits": {**run, "checks": [{**check, "conditions": [{"metric": "v"}]}]},
+        "of a later version": {**run, "schema_version": SCHEMA + 1, "version": "9.9"},
+    }
+    for name, text in broken.items():
+        text = text if isinstance(text, str) else json.dumps(text)
+        (tmp_path / f"{name}.json").write_text(text, encoding="utf-8")
+    with pytest.warns(UserWarning, match="Left out .*, which can't be read") as told:
+        assert len(hist.runs()) == 2
+    assert all(any(name in str(w.message) for w in told) for name in broken)
+    assert any("written by validmetrics 9.9, which is newer" in str(w.message) for w in told)
+    with pytest.warns(UserWarning):
+        assert "Weekly over time" in hist.to_html() and len(hist.to_frame()) == 2
+
+
+def test_the_same_check_twice_has_two_trends(tmp_path):
+    cur, ref = (ds(frame01(300, seed=s)) for s in (1, 2))
+    a, b = (vm.StatisticsChange().only(c) for c in ("a", "b"))
+    hist = vm.History(tmp_path)
+    for day, checks in ((1, [a, b, gate("size", 0)]), (2, [a, b, gate("size", 2)])):
+        hist.add(vm.Suite("Two", checks).run(cur, ref), at=datetime(2026, 1, day))
+    pages = hist._payload(None)["checks"]
+    assert [c["id"] for c in pages] == ["StatisticsChange", "StatisticsChange (2)", "size"]
+    assert [c["name"] for c in pages][:2] == ["Change in averages", "Change in averages (2)"]
+    names = vm.History(tmp_path / "named")  # those of your own hold in any order
+    for day, checks in ((1, [a.named("A"), b.named("B")]), (2, [b, a])):
+        names.add(vm.Suite("Two", checks).run(cur, ref), at=datetime(2026, 1, day))
+    runs = names.to_frame()
+    for name, column in (("A", "a"), ("B", "b")):
+        metrics = runs[runs["check"] == name]["metric"]
+        assert {m.split(".")[1] for m in metrics if "." in m} == {column}
+
+
+@pytest.mark.parametrize("version", ["0.9.0", "0.10.1"])
+def test_runs_of_older_versions_stay_readable(tmp_path, version):
+    """The folder ``runs`` has a real one of each version that stored something else than this."""
+    name = f"{version}.json"
+    (tmp_path / name).write_text((REPO / "tests" / "runs" / name).read_text(encoding="utf-8"))
+    hist = vm.History(tmp_path)
+    cur, ref = (ds(frame01(400, seed=s).assign(p=1), prediction="p") for s in (1, 2))
+    report = vm.Suite("Weekly", [vm.FeatureDrift(), vm.ClassificationQuality()]).run(cur, ref)
+    hist.add(report)
+    old, new = hist.runs()
+    assert old.get("version") == (None if version == "0.9.0" else version)
+    assert (new["schema_version"], new["version"]) == (SCHEMA, vm.__version__)
+    page = hist._payload(None)
+    assert "Feature drift is fine again" in told(page["story"])
+    assert all(len(c["blocks"][0]["statuses"]) == 2 for c in page["checks"])
+    assert len({c["id"] for c in page["checks"]}) == len(page["checks"])
+    assert set(hist.to_frame()["at"]) and "Weekly over time" in hist.to_html()
+
+
+def test_exports_have_a_version_and_all_that_a_page_needs(tmp_path):
+    """Files for other programs hold the same as those in a history."""
+    rep = vm.drift_suite().run(ds(frame01(300, seed=1)), ds(frame01(300, seed=2)))
+    path = tmp_path / "report.json"
+    rep.to_json(path)
+    run = json.loads(path.read_text(encoding="utf-8"))
+    assert list(run)[:3] == ["schema_version", "version", "name"]
+    for check, result in zip(run["checks"], rep.results):
+        assert (check["key"], check["weight"]) == (result.key, result.weight)
+        assert set(check["labels"]) == set(check["metrics"])

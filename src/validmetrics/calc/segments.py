@@ -1,0 +1,209 @@
+"""Search for groups of rows where something is unusually high, such as errors or missing labels."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations
+
+import numpy as np
+import pandas as pd
+from scipy import stats as sps
+from sklearn.tree import DecisionTreeRegressor
+
+from ..wording import fmt_value
+from .kinds import NUM
+from .values import categories, numbers
+
+
+@dataclass
+class Segment:
+    value: float  # average in the segment, on rows that played no part in finding it
+    error: float  # standard error of that average
+    rule: str
+    columns: list
+    rows: int
+    share: float
+    sure: bool  # the difference from all other rows is larger than chance explains
+    inside: np.ndarray  # mask over all rows, also those it was found on
+    cuts: dict  # {number column: where the segment starts and ends in it}
+
+
+@dataclass
+class _Candidate:
+    low: float  # a cautious estimate of the average, on the rows it was found on
+    rule: str
+    columns: list
+    inside: np.ndarray  # mask over all rows
+    cuts: dict
+
+
+def find_segments(
+    frame: pd.DataFrame,
+    kinds: dict,
+    value: np.ndarray,
+    seed: int,
+    min_share: float = 0.05,
+    max_features: int = 6,
+    keep: int = 5,
+):
+    """Segments with a high average ``value``, confirmed ones first, and the overall average.
+
+    Segments are found and chosen on one half of the rows, then measured on the
+    other half. Measuring on the same rows, or picking the worst of many on the
+    second half, makes random slices look bad.
+    """
+    half = len(value) // 2
+    table = _Table(frame.reset_index(drop=True), kinds, value[:half])
+    leaf = max(20, int(min_share * half))
+    ranker = DecisionTreeRegressor(max_depth=5, min_samples_leaf=leaf, random_state=seed)
+    weights = ranker.fit(table.coded[:half], value[:half]).feature_importances_
+    top = [int(i) for i in np.argsort(-weights, kind="stable")[:max_features]]
+    found = []
+    for group in [(i,) for i in top] + list(combinations(top, 2)):
+        tree = DecisionTreeRegressor(
+            max_depth=len(group) + 1, min_samples_leaf=leaf, random_state=seed
+        )
+        tree.fit(table.coded[:half][:, group], value[:half])
+        found += _worst_leaf(tree, table, group, value[:half])
+    found.sort(key=lambda c: -c.low)
+    chosen = _without_repeats(found, keep)
+    return _measure(chosen, value[half:], half), float(value[half:].mean())
+
+
+class _Table:
+    """The columns as numbers a tree can split, and what is needed to read its limits back."""
+
+    def __init__(self, frame: pd.DataFrame, kinds: dict, value: np.ndarray):
+        self.names = list(frame.columns)
+        self.levels: dict = {}  # category column: its categories, in the order of their codes
+        self.gaps: dict = {}  # number column with missing values: the limit that separates them
+        columns = [
+            self._number(c, frame[c]) if kinds[c] == NUM else self._category(c, frame[c], value)
+            for c in frame.columns
+        ]
+        self.coded = np.column_stack(columns)
+
+    def _number(self, c, s: pd.Series) -> np.ndarray:
+        """Missing values get a place below all others, so 'is missing' can be a segment too."""
+        v = numbers(s)
+        known = v[np.isfinite(v)]
+        if not len(known):
+            return np.zeros(len(v))
+        floor = known.min() - (np.ptp(known) or 1.0)
+        if len(known) < len(v):
+            self.gaps[c] = (floor + known.min()) / 2
+        return np.where(np.isnan(v), floor, v)
+
+    def cuts(self, column: int, a: float, b: float) -> list:
+        """The limits that are numbers of the column itself, and not the place of its gaps."""
+        c = self.names[column]
+        if c in self.levels:
+            return []
+        gaps = self.gaps.get(c)
+        return [x for x in (a, b) if np.isfinite(x) and (gaps is None or x > gaps + 1e-9)]
+
+    def _category(self, c, s: pd.Series, value: np.ndarray) -> np.ndarray:
+        """Order categories by their average, pulled towards the overall one when they are rare."""
+        t = categories(s)
+        groups = pd.Series(value).groupby(t.iloc[: len(value)].to_numpy())
+        means = ((groups.sum() + 10 * value.mean()) / (groups.size() + 10)).sort_values()
+        self.levels[c] = list(means.index)
+        code = {name: i for i, name in enumerate(self.levels[c])}
+        return t.map(code).fillna(-1).to_numpy(dtype=float)
+
+
+def _worst_leaf(tree, table: _Table, group: tuple, value: np.ndarray) -> list:
+    """The leaf with the clearest problem, or nothing when it is no worse than average."""
+    leaves = tree.apply(table.coded[:, group])
+    seen = leaves[: len(value)]
+
+    def low(leaf):
+        # Prefer a clear problem in many rows over an extreme one in few: small groups rarely
+        # hold up on new rows.
+        v = value[seen == leaf]
+        return v.mean() - 3 * v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else -np.inf
+
+    worst = max(np.unique(seen), key=low)
+    limits = _limits(tree.tree_, worst)
+    columns = [table.names[group[i]] for i in limits]
+    rule = " and ".join(
+        _in_words(table.names[group[i]], a, b, table) for i, (a, b) in limits.items()
+    )
+    if not rule or not tree.tree_.value.ravel()[worst] > value.mean():
+        return []
+    cuts = {table.names[group[i]]: table.cuts(group[i], *ends) for i, ends in limits.items()}
+    return [_Candidate(low(worst), rule, columns, leaves == worst, cuts)]
+
+
+def _limits(tree, leaf: int) -> dict:
+    """The path to a leaf as {feature number: (above, up to)}, in the order of the features."""
+    parent = {}
+    for n in range(tree.node_count):
+        if tree.children_left[n] != -1:
+            parent[tree.children_left[n]] = n, "left"
+            parent[tree.children_right[n]] = n, "right"
+    out: dict = {}
+    while leaf in parent:
+        leaf, side = parent[leaf]
+        feature, cut = int(tree.feature[leaf]), float(tree.threshold[leaf])
+        a, b = out.get(feature, (-np.inf, np.inf))
+        out[feature] = (a, min(b, cut)) if side == "left" else (max(a, cut), b)
+    return dict(sorted(out.items()))
+
+
+def _in_words(c, a: float, b: float, table: _Table) -> str:
+    """One limit as text, such as 'age is from 20 to 30' or 'income is missing'."""
+    if c in table.levels:
+        inside = [v for i, v in enumerate(table.levels[c]) if a < i <= b]
+        more = f" or {len(inside) - 3} others" if len(inside) > 3 else ""
+        return f"{c} is {', '.join(inside[:3])}{more}"
+    gap, end = table.gaps.get(c), ""
+    if gap is not None:
+        if b <= gap + abs(gap) * 1e-9:
+            return f"{c} is missing"
+        if np.isinf(b) and a <= gap:
+            return f"{c} is present"
+        if np.isinf(a):
+            end = " or missing"
+        elif a <= gap:
+            a = -np.inf
+    if np.isinf(a):
+        return f"{c} is at most {fmt_value(b)}{end}"
+    if np.isinf(b):
+        return f"{c} is above {fmt_value(a)}{end}"
+    return f"{c} is from {fmt_value(a)} to {fmt_value(b)}{end}"
+
+
+def _without_repeats(found: list, keep: int) -> list:
+    """The first ``keep`` candidates that do not cover much the same rows as an earlier one."""
+    chosen: list = []
+    for c in found:
+        overlap = [(c.inside & o.inside).sum() / (c.inside | o.inside).sum() for o in chosen]
+        if not any(share > 0.4 for share in overlap):
+            chosen.append(c)
+        if len(chosen) == keep:
+            break
+    return chosen
+
+
+def _measure(chosen: list, value: np.ndarray, half: int) -> list:
+    """Average of each candidate on the rows that played no part in finding it."""
+    out = []
+    # One-sided test for each segment, with the threshold split between them.
+    need = float(sps.norm.isf(0.05 / max(1, len(chosen))))
+    for c in chosen:
+        mask = c.inside[half:]
+        inside, outside = value[mask], value[~mask]
+        if len(inside) < 15 or len(outside) < 15:
+            continue
+        average = float(inside.mean())
+        error = float(inside.std(ddof=1) / np.sqrt(len(inside)))
+        gap = float(inside.mean() - outside.mean())
+        noise = np.sqrt(error**2 + outside.var(ddof=1) / len(outside))
+        sure = bool(gap > need * noise and gap > 0)
+        share = len(inside) / len(value)
+        out.append(
+            Segment(average, error, c.rule, c.columns, len(inside), share, sure, c.inside, c.cuts)
+        )
+    out.sort(key=lambda q: (not q.sure, -q.value))
+    return out

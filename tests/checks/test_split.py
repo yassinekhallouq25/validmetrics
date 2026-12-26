@@ -1,0 +1,77 @@
+"""Checks on a train/test split."""
+
+import numpy as np
+import pandas as pd
+
+import validmetrics as vm
+from samples import ds, frame, survey
+
+
+def test_new_labels_ids_and_size():
+    cur, ref = frame(seed=1).assign(id=range(1200)), frame(seed=2).assign(id=range(5000, 6200))
+    assert vm.IndexOverlap().run(ds(cur, index="id"), ds(ref, index="id")).status == "pass"
+    assert vm.NewLabels().run(ds(cur), ds(ref)).status == "pass"
+    cur.loc[:99, "id"] = range(5000, 5100)
+    cur.loc[:99, "y"] = "maybe"
+    assert vm.IndexOverlap().run(ds(cur, index="id"), ds(ref, index="id")).status == "fail"
+    assert vm.NewLabels().run(ds(cur), ds(ref)).metrics["new_labels"] == 1
+    assert vm.SampleSize().run(ds(cur.head(40)), ds(ref)).status == "warn"
+
+
+def test_rows_on_both_sides_by_chance():
+    cur, ref = survey(300, seed=1), survey(600, seed=2)
+    res = vm.RowOverlap().run(ds(cur), ds(ref))
+    assert res.metrics["overlap_share"] > 0.5 and res.status == "pass"
+    assert res.summary.endswith("With so few different values, that can happen by chance.")
+    # But not all of them, as when one side was cut from the other.
+    for part in (ref, ref.sample(200, random_state=0)):
+        assert vm.RowOverlap().run(ds(part), ds(ref)).status == "warn"
+    # With numbers that hardly ever repeat, a single shared row is worth a look.
+    cur, ref = frame(300, seed=1), frame(600, seed=2)
+    assert vm.RowOverlap().run(ds(cur), ds(ref)).status == "pass"
+    leaked = pd.concat([cur, ref.head(1)], ignore_index=True)
+    res = vm.RowOverlap().run(ds(leaked), ds(ref))
+    assert res.status == "warn" and res.metrics["chance.overlap_share"] == 0
+    leaked = pd.concat([cur, ref.head(40)], ignore_index=True)
+    assert vm.RowOverlap().run(ds(leaked), ds(ref)).status == "fail"
+
+
+def test_overlap_survives_a_dtype_change():
+    ref = pd.DataFrame({"a": range(100), "c": ["k"] * 100})
+    cur = pd.DataFrame({"a": np.arange(95.0, 195), "c": pd.Categorical(["k"] * 100)})
+    assert vm.RowOverlap().run(vm.Dataset(cur), vm.Dataset(ref)).metrics["overlap_rows"] == 5
+
+
+def test_time_order_across_time_zones():
+    """Ten o'clock in New York is later than two o'clock in London."""
+    df = pd.DataFrame({"x": range(3)})
+    before = df.assign(at=pd.Timestamp("2026-01-05 10:00", tz="America/New_York"))
+    for clock, share in (("14:00", 1), ("16:00", 0)):
+        now = df.assign(at=pd.Timestamp(f"2026-01-05 {clock}", tz="Europe/London"))
+        for form in (str, lambda at: at):
+            sides = [d.assign(at=d["at"].map(form)) for d in (now, before)]
+            sides = [vm.Dataset(d, datetime="at") for d in sides]
+            res = vm.DateOverlap().run(*sides)
+            assert res.metrics["earlier_share"] == share and res.rows.all() == bool(share)
+    ends = [row[1] for row in res.blocks[0]["rows"]]
+    assert ends == ["2026-01-05 15:00", "2026-01-05 16:00"]  # both on the clock of the new data
+
+
+def test_rows_without_an_id_or_a_date():
+    cur, ref = frame(300, seed=1), frame(300, seed=2)
+    for d, start in ((cur, 1000), (ref, 0)):
+        d["id"], d["at"] = np.arange(300.0) + start, pd.date_range("2026-01-01", periods=300)
+    cur["at"] += pd.Timedelta(days=400)
+    roles = dict(index="id", datetime="at")
+    for check, column, one in (
+        (vm.IndexOverlap(), "id", "an ID"),
+        (vm.DateOverlap(), "at", "a date"),
+    ):
+        some = cur.assign(**{column: cur[column].where(cur.index > 11)})
+        res = check.run(ds(some, **roles), ds(ref, **roles))
+        assert res.status == "pass"
+        assert res.summary.endswith(f"12 rows have no {one.split()[1]} and don't count.")
+        empty = cur.assign(**{column: None})
+        for now, old, where in ((empty, ref, ""), (cur, empty, " of the reference")):
+            res = check.run(ds(now, **roles), ds(old, **roles))
+            assert res.status == "skip" and res.summary == f"No row{where} has {one}"
