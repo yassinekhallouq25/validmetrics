@@ -7,6 +7,12 @@ Validate ML data and models before release, then track drift and quality after i
 - **Drift**: what moved since training, in single features and all together
 - **Model**: scores, weak segments, calibration, errors, and how it compares with simple models
 
+[![A report: 4 of 48 checks failed, with the most serious problems on top](docs/images/report.png)](https://yassinekhallouq25.github.io/validmetrics/examples/report.html)
+
+**[Try this report live](https://yassinekhallouq25.github.io/validmetrics/examples/report.html)**, or [the one that follows a model over eight weeks](https://yassinekhallouq25.github.io/validmetrics/examples/trends.html). Each check opens where it is, with its limits, its charts and what to do:
+
+![The feature drift check, opened: which features moved, how far, and what to do about it](docs/images/check.png)
+
 It covers what people use Deepchecks and Evidently for on tabular data. The code is written from scratch and shares none with either project.
 
 ## Install
@@ -53,7 +59,7 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 |---|---|
 | [User guide](docs/GUIDE.md) | how to use it, step by step, and what to do when something doesn't work |
 | [All checks](docs/CHECKS.md) | what each one finds, its limits, and how it compares with Deepchecks and Evidently |
-| [Examples](examples) | a script, a [notebook](examples/validation_demo.ipynb), and two finished reports. Download the reports and open them in a browser, because GitHub only shows their code |
+| [Examples](examples) | a [script](examples/quickstart.py), a [notebook](examples/validation_demo.ipynb) with its results, and the two reports above |
 | [Changes](CHANGELOG.md) | what is new in each version |
 | [Working on the code](CONTRIBUTING.md) | how it is organised, how to add a check, and how to run the tests |
 

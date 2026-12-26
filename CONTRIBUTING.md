@@ -46,3 +46,7 @@ ruff format     # one style for all code
 ```
 
 The folders in `tests/` are those of the package, and each file of checks has its own file there. `samples.py` has the made-up data that several tests use, and `runs/` one real export of each version that stored something else than this one.
+
+## Examples and pictures
+
+`python examples/quickstart.py` writes `report.html` and `trends.html` where you run it. When the look of the reports changes, put new ones in `examples/`, run the notebook again, and take new pictures for `docs/images/`. The live reports are the files in `examples/`, served by GitHub Pages. The empty file `.nojekyll` tells it to leave them as they are.
