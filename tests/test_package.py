@@ -67,13 +67,14 @@ def test_documentation_names_every_file():
 
 
 def python_in(path):
-    return re.findall(r"```python\n(.*?)```", read(path), re.DOTALL)
+    return [textwrap.dedent(b) for b in re.findall(r"```python\n(.*?)```", read(path), re.DOTALL)]
 
 
 def test_links_between_the_documents_lead_somewhere():
     pages = ("README.md", "CONTRIBUTING.md", "CHANGELOG.md", "docs/GUIDE.md", "docs/CHECKS.md")
     for page in pages:
-        for link in re.findall(r"\]\((?!http)([^)\s]+)\)", read(page)):
+        found = re.findall(r"\]\((?!http)([^)\s]+)\)", read(page))
+        for link in found + re.findall(r'(?:src|href)="(?!http)([^"]+)"', read(page)):
             file, _, title = link.partition("#")
             target = (REPO / page).parent / file if file else REPO / page
             assert target.exists(), f"{page}: {link}"
@@ -83,7 +84,7 @@ def test_links_between_the_documents_lead_somewhere():
                 assert title in slugs, f"{page}: {link}"
 
 
-def test_the_examples_in_the_guide_run(tmp_path, monkeypatch):
+def test_the_examples_in_the_documents_run(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     first, *others = python_in("docs/GUIDE.md")
     names = {}
@@ -110,7 +111,7 @@ def test_the_examples_in_the_guide_run(tmp_path, monkeypatch):
         )
         tables["old_df" if name == "train" else "batch_df"] = stored
     names.update(tables, model=model, new_model=model)
-    for block in others:
+    for block in others + python_in("README.md"):
         try:
             exec(block, names)
         except vm.report.ValidationFailed:  # what the example is about

@@ -49,4 +49,4 @@ The folders in `tests/` are those of the package, and each file of checks has it
 
 ## Examples and pictures
 
-`python examples/quickstart.py` writes `report.html` and `trends.html` where you run it. When the look of the reports changes, put new ones in `examples/`, run the notebook again, and take new pictures for `docs/images/`. The live reports are the files in `examples/`, served by GitHub Pages. The empty file `.nojekyll` tells it to leave them as they are.
+`python examples/quickstart.py` writes `report.html` and `trends.html` where you run it. When the look of the reports changes, put new ones in `examples/`, run the notebook again, and record new pictures for `docs/images/`, in the dark theme. The live reports are the files in `examples/`, served by GitHub Pages. The empty file `.nojekyll` tells it to leave them as they are.

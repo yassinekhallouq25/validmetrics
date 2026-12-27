@@ -1,53 +1,93 @@
-# validmetrics
+<h1 align="center">validmetrics</h1>
 
-Validate ML data and models before release, then track drift and quality after it. 56 checks for tables, with interactive reports that work in a notebook or as a single HTML file.
+<p align="center">
+  <b>Find what is wrong with your data and your model before your users do.</b><br>
+  56 checks for tables, in one report that you can click through.
+</p>
 
-- **Data quality**: gaps, repeated rows, mixed spellings, impossible values, leaks
-- **Split**: rows and dates that are in both train and test
-- **Drift**: what moved since training, in single features and all together
-- **Model**: scores, weak segments, calibration, errors, and how it compares with simple models
+<p align="center">
+  <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-3b55e6">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1f9d6b"></a>
+  <img alt="Works with pandas and scikit-learn" src="https://img.shields.io/badge/works%20with-pandas%20%7C%20scikit--learn-d99a1c">
+</p>
 
-[![A report: 4 of 48 checks failed, with the most serious problems on top](docs/images/report.png)](https://yassinekhallouq25.github.io/validmetrics/examples/report.html)
+<p align="center">
+  <a href="https://yassinekhallouq25.github.io/validmetrics/examples/report.html"><b>Live demo</b></a> |
+  <a href="docs/GUIDE.md">User guide</a> |
+  <a href="docs/CHECKS.md">All checks</a> |
+  <a href="examples/validation_demo.ipynb">Notebook</a>
+</p>
 
-**[Try this report live](https://yassinekhallouq25.github.io/validmetrics/examples/report.html)**, or [the one that follows a model over eight weeks](https://yassinekhallouq25.github.io/validmetrics/examples/trends.html). Each check opens where it is, with its limits, its charts and what to do:
+<p align="center">
+  <a href="https://yassinekhallouq25.github.io/validmetrics/examples/report.html"><img alt="A report on a churn model: the overview, a drifted feature, a group of customers that the model gets wrong, and all plots" src="docs/images/report.gif" width="100%"></a>
+</p>
 
-![The feature drift check, opened: which features moved, how far, and what to do about it](docs/images/check.png)
+## What it checks
 
-It covers what people use Deepchecks and Evidently for on tabular data. The code is written from scratch and shares none with either project.
+| | The question | What it finds |
+|---|---|---|
+| **Data quality** | Is the data itself sound? | gaps, also hidden ones such as "N/A", repeated rows, one category spelled several ways, impossible values, columns that give the answer away |
+| **Split** | Is the test fair? | rows, IDs and dates that are in both train and test |
+| **Drift** | Has the data moved? | features, labels and predictions that no longer look like the training data |
+| **Model** | How good is it, and where does it fail? | scores that dropped, groups it gets wrong, probabilities you can't trust, simple models that do just as well |
 
-## Install
+## Get started
 
 ```bash
-pip install -e .                 # from this folder
-python examples/quickstart.py    # a churn model, then eight weeks of monitoring
+pip install git+https://github.com/yassinekhallouq25/validmetrics.git
 ```
 
-Needs Python 3.9 or newer, numpy, pandas, scipy and scikit-learn. Reports load nothing from the network.
+It needs Python 3.9 or newer, and brings numpy, pandas, scipy and scikit-learn.
 
-## Use it
+**Check a table.** No model and no label needed:
 
 ```python
 import validmetrics as vm
 
+vm.integrity_suite().run(df)
+```
+
+**Check a model** on test data, against the data it was trained on:
+
+```python
 train = vm.Dataset(train_df, label="churned", index="customer_id", name="Train")
 test = vm.Dataset(test_df, label="churned", index="customer_id", name="Test")
 
 report = vm.full_suite().run(test, train, model=model)
-report                              # interactive widget in a notebook
-report.save_html("report.html")     # the same thing as one file
-report.raise_if_failed()            # stops a CI job
+report                              # shows up in a notebook
+report.save_html("report.html")     # or as one file, to open or send
 ```
 
-The first table is the one to judge, the second is the one to compare with. No model at hand? Point to stored predictions instead. Only one table? `vm.integrity_suite().run(df)` checks the data on its own.
+The [user guide](docs/GUIDE.md) goes on from here, starting with an example that you can copy and run.
 
-Your own limits take one line each:
+## How it works
+
+1. **A check** answers one question, such as "Which features no longer look like Train?". A **suite** is a list of checks. Take a ready-made one, or [write your own](docs/GUIDE.md#write-your-own-check).
+2. **Every check has limits** at which it warns or fails. They come with sensible defaults, and changing one takes one line:
+
+   ```python
+   suite = vm.full_suite()
+   suite["ClassificationQuality"].expect("f1", vm.gte(0.8))
+   ```
+
+3. **The report** puts the most serious problem on top. Open a check to see its limits, its charts, some of the rows behind the problem, and what to do about it.
+4. **Your code gets the same verdict.** `report.raise_if_failed()` stops a pipeline when a check fails.
+
+## Watch a model over time
+
+Keep the result of every run, and see when something started to go wrong:
 
 ```python
-suite = vm.full_suite()
-suite["ClassificationQuality"].expect("f1", vm.gte(0.8))
+history = vm.History("runs")
+history.add(report)
+history.save_html("trends.html")
 ```
 
-And it runs without any Python code:
+<p align="center">
+  <a href="https://yassinekhallouq25.github.io/validmetrics/examples/trends.html"><img alt="Eight weeks of the same model: which checks fail now, since when, and how the scores moved" src="docs/images/monitoring.gif" width="100%"></a>
+</p>
+
+## Without Python code
 
 ```bash
 validmetrics run --current new.csv --reference train.csv --label churned --html report.html
@@ -59,10 +99,11 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 |---|---|
 | [User guide](docs/GUIDE.md) | how to use it, step by step, and what to do when something doesn't work |
 | [All checks](docs/CHECKS.md) | what each one finds, its limits, and how it compares with Deepchecks and Evidently |
-| [Examples](examples) | a [script](examples/quickstart.py), a [notebook](examples/validation_demo.ipynb) with its results, and the two reports above |
+| [Examples](examples) | a [script](examples/quickstart.py), and a [notebook](examples/validation_demo.ipynb) with its results |
 | [Changes](CHANGELOG.md) | what is new in each version |
-| [Working on the code](CONTRIBUTING.md) | how it is organised, how to add a check, and how to run the tests |
 
-## License
+## Contribute
 
-[MIT](LICENSE)
+Found a bug, or missing a check? [Open an issue](https://github.com/yassinekhallouq25/validmetrics/issues). [Working on the code](CONTRIBUTING.md) explains how it is organised, how to add a check, and how to run the tests.
+
+It covers what people use Deepchecks and Evidently for on tabular data, and many ideas for checks come from them. The code is its own. [MIT license](LICENSE).
