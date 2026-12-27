@@ -1,5 +1,45 @@
 # Changes
 
+## 0.14.2
+
+This version has no new checks. It is the result of a search for mistakes in the whole package.
+
+**The same answer, however a column is stored**
+
+- A regression model of CatBoost counted as a classifier, unless you said `task="regression"`. Its F1 of 0 passed. Now it is judged by its errors.
+- One blank cell turns 0 and 1 into 0.0 and 1.0, and `pd.get_dummies` gives 0 and 1 or False and True, depending on the version of pandas. All of that counted as drift, as new categories, or as an F1 of 0.
+- `RowOverlap` missed training rows in the test data when one side had dates as text, or numbers in another type.
+- Numbers that came from a database as `Decimal`, or as Python objects, counted as categories. So `Outliers`, `OutOfRange` and `HiddenMissing` saw nothing in them. Your model, your own rules and your own costs still get the table exactly as you passed it.
+- A rule for zip codes failed on nearly every row as soon as one of them was missing.
+- Long IDs whose last digits differ no longer count as the same one.
+
+**In production**
+
+- `Reference(data, model, every="7D", suite=my_suite)` learns how much a normal week differs with your own checks. Before, what the ready-made ones had learned was used for yours, and a jump of 12 degrees could pass. If you have a suite of your own, make your reference again. A warning tells you when that is needed.
+- A reference with times in milliseconds could be saved, but not loaded again.
+- When a job runs twice for the same date, only the second run counts, on the page and in `to_frame()` too. With other `tags`, both stay.
+- A batch of 7 April in Paris was called 6 April.
+- `every="7"` was read as 7 nanoseconds. Now it is an error.
+
+**What used to stop a check, a report or a release**
+
+- Values in a narrow range, such as the latitudes of a city: `WeakSegments`, `SegmentHeatmap` and `GroupFairness` could not run, and the axis of a chart had the same number several times.
+- A placeholder such as 1.8e308, a category called "(other)", a column "note: length" beside a text "note", half an emoji, or a check of your own that returned NaN or forgot `super().__init__()`.
+- `BaselineComparison` never let a perfect model pass when a small tree is perfect too. That is a warning now.
+- The recall of a class was 0 when the batch had no row of it, such as a day without fraud. Now it is unknown, and a limit on it counts as not tested.
+- A report for which no check fits was a blank page. Now it says why.
+
+**Easier to use**
+
+- `rules.in_range` takes dates too.
+- Names of columns and checks can come in any kind of list, such as `cat_features=df.select_dtypes("category").columns`, `.only(["age", "plan"])` or `suite.without(["LabelDrift"])`.
+- More errors say what to do. When a model fails, the error tells what it was given.
+- `suite + check` no longer changes the limits of the first suite with those of the new one.
+- `DuplicateColumns` takes 1 second for 300 columns, not 28. `MultivariateDrift` stays fast on a busy machine.
+- On the command line: `--version`, a hint for files with a semicolon between the columns, and folders are made when they are missing.
+
+**The report leads from one problem to the next.** It lists the problems first, puts those with the same cause together, and says what to do before the details. A button leads to the next problem, the list follows where you are, and on a phone there is a way back to it. The package has a logo now.
+
 ## 0.14.1
 
 **Fewer alerts on real data.** On 30 weeks of real flights, 0.14.0 had a drift alert in 29 of them, because the weather is another one every week. Now there are two alerts, and both are about something: a hot July that the model had never seen, and scores that fall from September on. [examples/flights.py](examples/flights.py) shows it.
