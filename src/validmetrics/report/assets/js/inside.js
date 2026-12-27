@@ -43,9 +43,10 @@ const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 function insideCheck(c) {
   return [
     c.question && h("p", { class: "question" }, c.question),
+    whatToDo(c),
     conditionsOf(c),
     overTime ? [c.blocks.slice(0, 1).map(block), trends(c.blocks.slice(1))] : c.blocks.map(block),
-    whatToDo(c),
+    fineAsItIs(c),
     relatedTo(c),
     c.detail && h("details", {}, h("summary", {}, "Show the error"), h("pre", {}, c.detail)),
     c.metrics.length > 0 &&
@@ -74,20 +75,20 @@ function insideCheck(c) {
 
 const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
 function whatToDo(c) {
-  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix || c.accept)) return null;
+  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix)) return null;
   return h(
     "div",
     { class: "advice" },
     h("h4", {}, "What to do"),
     c.advice && h("p", {}, c.advice),
     c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
-    c.gauges.length > 0 &&
-      c.accept &&
-      codeBox(
-        `Fine as it is? Then move the limit and run ${multi ? "the suite" : "it"} again:`,
-        c.accept,
-      ),
   );
+}
+// For who has seen it all and doesn't mind.
+function fineAsItIs(c) {
+  if (!["fail", "warn"].includes(c.status) || !c.accept || !c.gauges.length) return null;
+  const again = `Then move the limit and run ${multi ? "the suite" : "it"} again:`;
+  return h("div", { class: "block" }, h("h4", {}, "Fine as it is?"), codeBox(again, c.accept));
 }
 
 // The other problems of the features that this check has a problem with.
