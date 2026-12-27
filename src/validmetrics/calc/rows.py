@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+from typing import Sequence
+
 import numpy as np
 import pandas as pd
-from pandas.api import types as pt
 
-from .values import categories
+from .dates import seconds
+from .values import categories, is_number
 
 
-def row_keys(df: pd.DataFrame) -> pd.Series:
-    """One hash per row, the same for int, float and category versions of a column."""
+def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
+    """One hash per row, the same for int, float and category versions of a column.
+
+    dates: the columns to read as dates, so that it doesn't matter how each one is written
+    """
     plain = {}
     for i, c in enumerate(df.columns):
         s = df[c]
-        if pt.is_numeric_dtype(s) and not pt.is_bool_dtype(s):
+        if c in dates:
+            when = seconds(s)
+            plain[i], plain[f"{i} unread"] = (
+                when,
+                categories(s, missing="\0").where(when.isna(), ""),
+            )
+        elif is_number(s):
             values = pd.to_numeric(s).to_numpy(dtype=float, na_value=np.nan)
             plain[i] = pd.Series(values, index=s.index)
         else:

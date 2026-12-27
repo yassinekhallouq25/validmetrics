@@ -2,9 +2,10 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
-from samples import ds, frame, survey
+from samples import days, ds, frame, survey
 
 
 def test_new_labels_ids_and_size():
@@ -40,6 +41,20 @@ def test_overlap_survives_a_dtype_change():
     ref = pd.DataFrame({"a": range(100), "c": ["k"] * 100})
     cur = pd.DataFrame({"a": np.arange(95.0, 195), "c": pd.Categorical(["k"] * 100)})
     assert vm.RowOverlap().run(vm.Dataset(cur), vm.Dataset(ref)).metrics["overlap_rows"] == 5
+
+
+@pytest.mark.parametrize("form", ["%Y-%m-%d", "%d/%m/%Y", "%Y-%m-%dT%H:%M:%S"])
+def test_overlap_reads_dates_that_are_text_on_one_side(form):
+    old = frame(seed=2)[["a", "g", "y"]].assign(day=days(1200, seed=2))
+    new = frame(300, seed=1)[["a", "g", "y"]].assign(day=days(300, seed=1))
+    new.iloc[:50] = old.iloc[:50]
+    old.loc[[0, 1], "day"], new.loc[[0, 1], "day"] = None, None
+    text = new.assign(day=new["day"].dt.strftime(form))
+    text.loc[0, "day"] = "unknown"  # which is no gap, so this row is another one
+    res = vm.RowOverlap().run(ds(text), ds(old))
+    assert res.status == "fail" and list(np.flatnonzero(res.rows)) == [*range(1, 50)]
+    back = vm.RowOverlap().run(ds(old[:300]), ds(text))
+    assert back.metrics["overlap_rows"] == 49
 
 
 def test_time_order_across_time_zones():

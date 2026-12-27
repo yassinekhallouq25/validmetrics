@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from ..calc.dates import on_one_clock
+from ..calc.kinds import DATE
 from ..calc.rows import mixed_up, most_by_chance, row_keys
 from ..calc.values import as_str, with_places
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, no_more_than_chance
@@ -78,7 +79,7 @@ class RowOverlap(SplitCheck):
         cols = ctx.shared_features
         if not all(ds.has_values(cols) for ds in (ctx.current, ctx.reference)):
             raise Unavailable("Needs a feature with values on both sides")
-        now, before = (row_keys(side.df[cols]).to_numpy() for side in (ctx.current, ctx.reference))
+        now, before = (self._keys(ctx, side.df[cols]) for side in (ctx.current, ctx.reference))
         first = {}  # position in the reference of each row there
         for i, key in enumerate(before):
             first.setdefault(key, i)
@@ -98,13 +99,16 @@ class RowOverlap(SplitCheck):
         the reference than a row of the reference has a twin there."""
         size = len(ctx.current)
         now, old = (
-            row_keys(mixed_up(side.df[cols], ctx.seed + k))
+            RowOverlap._keys(ctx, mixed_up(side.df[cols], ctx.seed + k))
             for k, side in enumerate((ctx.current, ctx.reference))
         )
         twins = pd.Series(before).duplicated(keep=False).to_numpy()
-        return min(
-            most_by_chance(now.isin(old).to_numpy(), size), most_by_chance(twins, size, times=1)
-        )
+        return min(most_by_chance(np.isin(now, old), size), most_by_chance(twins, size, times=1))
+
+    @staticmethod
+    def _keys(ctx, table: pd.DataFrame) -> np.ndarray:
+        # One file can hold a date as text, and the other as a date.
+        return row_keys(table, dates=ctx.features_of(DATE)).to_numpy()
 
     def show(self, found):
         metrics = found.metrics
