@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
-from .values import EXACT, stored_as_numbers
+from .values import EXACT, is_number, stored_as_numbers
 
 _NUMBERS = ("integer", "floating", "mixed-integer-float", "decimal")
 _DATES = ("date", "datetime", "datetime64")
@@ -30,6 +30,9 @@ def with_columns(df: pd.DataFrame, new: dict) -> pd.DataFrame:
     for c, s in new.items():
         out[c] = s
     return out
+
+
+# ---- one column ----
 
 
 def plain(s: pd.Series) -> Optional[pd.Series]:
@@ -83,3 +86,33 @@ def _as_dates(s: pd.Series) -> Optional[pd.Series]:
             return None
     kept = when.dtype.kind == "M" and when.notna().sum() == s.notna().sum()
     return when if kept else None
+
+
+# ---- two columns ----
+
+
+def alike(s: pd.Series, other: pd.Series) -> Optional[pd.Series]:
+    """The column stored like the one that it is compared with, or None when it is already.
+
+    True becomes 1 when the other one has numbers. A number is no more exact than the other ones,
+    because in 32 bits 0.1 is not quite 0.1.
+    """
+    if not is_number(other) or not other.notna().any():
+        return None
+    if _is_yes_or_no(s):
+        return pd.Series(s.astype("boolean").to_numpy(dtype=float, na_value=np.nan), index=s.index)
+    if is_number(s) and _size(s) > _size(other):
+        with np.errstate(over="ignore"):
+            v = s.to_numpy(dtype=float, na_value=np.nan).astype(f"f{_size(other)}")
+        return pd.Series(v, index=s.index)
+    return None
+
+
+def _is_yes_or_no(s: pd.Series) -> bool:
+    return pt.is_bool_dtype(s) or s.dtype == object and pt.infer_dtype(s, skipna=True) == "boolean"
+
+
+def _size(s: pd.Series) -> int:
+    """How many bytes each number has to be exact. Whole numbers count as exact."""
+    stored = getattr(s.dtype, "numpy_dtype", s.dtype)
+    return stored.itemsize if isinstance(stored, np.dtype) and stored.kind == "f" else 8

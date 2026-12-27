@@ -242,7 +242,7 @@ class PowerChange(DriftCheck):
 
     def _weak(self, before: pd.Series, now: pd.Series, task: str) -> str:
         """Why a pass says little: when twice the change that counts can be chance."""
-        before, now, basis = before.map(str), now.map(str), plural(len(now), "row")
+        before, now, basis = categories(before), categories(now), plural(len(now), "row")
         least = least_change(before, now, task)
         if least < WEAK * self.MUCH:
             return ""

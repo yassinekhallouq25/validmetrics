@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from validmetrics.calc.storage import plain, with_columns
+from validmetrics.calc.storage import alike, plain, with_columns
 
 
 def objects(*values):
@@ -77,3 +77,21 @@ def test_what_arrow_holds_can_be_checked():
     data = vm.Dataset(df.assign(y=["yes", "no", "no"] * 100), "y", datetime="ns")
     report = vm.full_suite().run(data, data)
     assert report.counts["error"] == 0, report
+
+
+def test_a_column_is_stored_like_the_one_it_is_compared_with():
+    ones, flags = pd.Series([1, 0, 1]), pd.Series([True, False, True], index=[2, 2, 5])
+    assert alike(flags, ones).tolist() == [1, 0, 1] and alike(flags, ones).index.equals(flags.index)
+    assert alike(ones, flags) is None and alike(flags, flags) is None
+    for dtype in ("boolean", object, "category"):
+        assert alike(flags.astype(dtype), ones).tolist() == [1, 0, 1], dtype
+    gap = alike(objects(True, None, False), ones)
+    assert gap.isna().tolist() == [False, True, False] and gap.tolist()[::2] == [1, 0]
+    empty = pd.Series([np.nan] * 3)  # it says nothing about how the other one is stored
+    assert alike(flags, empty) is None and alike(objects("a", "b", "c"), ones) is None
+
+    exact = pd.Series([0.1, 0.2, np.nan])
+    coarse = exact.astype("float32")
+    assert not (exact[:2] == coarse[:2]).any() and alike(coarse, exact) is None
+    assert (alike(exact, coarse)[:2] == coarse[:2]).all()
+    assert alike(exact, ones) is None and alike(ones, coarse).tolist() == [1, 0, 1]

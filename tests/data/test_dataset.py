@@ -96,3 +96,37 @@ def test_one_gap_in_a_column_of_zeros_and_ones_changes_nothing(side):
     sides[side].loc[3, "k"] = None
     after = vm.full_suite().run(*map(ds, sides.values()))
     assert [r.status for r in after.results] == [r.status for r in before.results], after
+
+
+def test_true_and_one_are_the_same_on_two_sides():
+    """An older pandas writes 0 and 1 for the columns that a newer one fills with True and False."""
+    df, before = (
+        frame01(800, seed=seed).assign(k=lambda d: (d["b"] > 0).astype(int), p=lambda d: d["y"])
+        for seed in (1, 2)
+    )
+    df.loc[:99, ["a", "b", "c", "k"]] = before.loc[:99, ["a", "b", "c", "k"]]
+    suite = vm.full_suite() + vm.GroupBy(vm.ClassificationQuality(), "k")
+
+    def found(**types):
+        rep = suite.run(ds(df.astype(types), prediction="p"), ds(before, prediction="p"))
+        assert "rarest class" in rep["ClassBalance"].summary  # it names the class as you write it
+        return {r.key: (r.status, r.summary) for r in rep.results if r.id != "ClassBalance"}
+
+    plain = found()
+    assert plain["RowOverlap"] == (
+        "fail",
+        "100 rows appear on both sides, comparing features only.",
+    )
+    assert plain["NewCategories"][0] == plain["NewLabels"][0] == "pass"
+    assert found(k=bool) == found(k="boolean") == plain
+    assert found(y=bool) == found(y=bool, p=bool) == plain
+    assert found(a="float32") == plain
+
+
+def test_a_data_check_does_not_look_at_how_the_reference_is_stored():
+    df = pd.DataFrame({"when": 1.7e9 + np.arange(300.0), "ok": [True, False, True] * 100})
+    alone = vm.integrity_suite().run(df)
+    coarse = df.astype({"when": "float32", "ok": int})  # it can't tell seconds apart
+    beside = vm.full_suite().run(df, coarse)
+    for r in alone.results:
+        assert beside[r.key].summary == r.summary
