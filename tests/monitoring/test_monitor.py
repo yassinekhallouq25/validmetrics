@@ -64,7 +64,9 @@ def test_drift_waits_for_a_second_time(monitor):
     third = monitor.check(weekly(7, shift=1))
     assert "Still: Feature drift (3 times in a row" in third.message()
     fourth = monitor.check(weekly(8))
-    assert fourth.alerts == [] and "Feature drift" in fourth.cleared and fourth.is_news
+    assert fourth.alerts == [] and not fourth.is_news
+    fifth = monitor.check(weekly(9))
+    assert "Feature drift" in fifth.cleared and "Fine again: " in fifth.message()
 
 
 def test_a_job_that_runs_twice_counts_once(monitor):

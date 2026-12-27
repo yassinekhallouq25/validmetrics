@@ -75,6 +75,7 @@ With this many checks, one of them fails by chance now and then. So not every fa
 - **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance.
 - **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
 - **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
+- **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once.
 
 `result.is_news` is True when an alert is new, or when one is over. `result.cleared` names those.
 

@@ -43,12 +43,23 @@ def test_an_alert_is_new_once():
     assert "3 times in a row, since 01 Jan 2026" in str(active(three)[0])
 
 
-def test_what_is_fine_again():
-    assert cleared(runs(drift=[F, F, P])) == ["drift"]
-    assert cleared(runs(drift=[F, F, W])) == ["drift"]
-    assert cleared(runs(drift=[F, F, S])) == []  # nobody knows
-    assert cleared(runs(drift=[P, F, P])) == []  # there was no alert
+def test_an_alert_is_over_when_the_check_is_fine_twice():
+    assert cleared(runs(drift=[F, F, P])) == []
+    assert cleared(runs(drift=[F, F, P, P])) == ["drift"]
+    assert cleared(runs(drift=[F, F, P, W])) == ["drift"]
+    assert cleared(runs(drift=[F, F, P, P, P])) == []  # said once
+    assert cleared(runs(drift=[F, F, P, S])) == []  # nobody knows
+    assert cleared(runs(drift=[F, F, P, S, P])) == ["drift"]
+    assert cleared(runs(drift=[P, F, P, P])) == []  # there was no alert
+    assert cleared(runs(sure_size=[F, P])) == ["sure_size"]  # it came at once, and goes at once
     assert cleared([]) == []
+
+
+def test_a_value_close_to_its_limit_is_no_news_every_week():
+    history = runs(quality=[F, F, P, F, P, F])
+    assert names(history[:3]) == []  # it is fine now, so nobody has to look
+    (alert,) = active(history)
+    assert not alert.is_new and alert.runs == 4 and alert.since.day == 1
 
 
 def test_a_crash_is_an_alert_unless_the_batch_explains_it():
