@@ -129,7 +129,7 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
     suite["BatchSize"].expect("rows", vm.gte(1000))
     monitor = vm.Monitor(weekly(0), history=tmp_path, suite=suite, after=1)
     assert names(monitor.check(weekly(1))) == ["BatchSize"]
-    assert suite["BatchSize"].usual == [] and suite["FeatureDrift"].importance == {}
+    assert suite["BatchSize"].earlier == [] and suite["FeatureDrift"].importance == {}
     assert (tmp_path / "t.html").samefile(monitor.save_html(tmp_path / "t.html"))
 
 

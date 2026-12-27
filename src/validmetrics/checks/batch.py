@@ -44,13 +44,13 @@ class BatchSize(BatchCheck):
         "usual_rows": ("Rows of the usual batch", "int"),
     }
 
-    def __init__(self, usual: Sequence[int] = ()):
-        """usual: the number of rows of earlier batches. ``Monitor`` fills them in."""
+    def __init__(self, earlier: Sequence[int] = ()):
+        """earlier: the number of rows of earlier batches. ``Monitor`` fills them in."""
         super().__init__()
-        self.usual = [int(n) for n in usual]
+        self.earlier = [int(n) for n in earlier]
 
     def measure(self, ctx):
-        rows, known = len(ctx.current), [n for n in self.usual if n > 0]
+        rows, known = len(ctx.current), [n for n in self.earlier if n > 0]
         middle = float(np.median(known)) if len(known) >= ENOUGH else None
         metrics = {
             "rows": rows,

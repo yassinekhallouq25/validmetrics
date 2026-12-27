@@ -125,8 +125,8 @@ class Monitor:
         """The suite, with what its checks need to know about earlier batches."""
         suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
         for c in suite.checks:
-            if isinstance(c, BatchSize) and not c.usual:
-                c.usual = _sizes(runs)
+            if isinstance(c, BatchSize) and not c.earlier:
+                c.earlier = _sizes(runs)
             elif isinstance(c, BatchDates):
                 c.previous = c.previous or _last_date(runs)
                 c.every, c.at = c.every or self.every, at
