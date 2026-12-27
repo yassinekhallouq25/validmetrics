@@ -39,9 +39,11 @@ The limits compare the model with its training data and with a simple model. How
 ## Save the reference
 
 ```python
-reference = vm.Reference(train, model)
+reference = vm.Reference(train, model, every="7D")
 reference.save("reference.json.gz")
 ```
+
+**Say how often a batch will come.** One week never looks like four months. The weather is another one, and so are the sales, although nothing is wrong. With `every`, each week of the training data is checked against all others. That shows how much normal weeks differ, and only more than that counts as a problem. It needs dates and at least four such weeks, better ten or more, and it can take a minute.
 
 The file holds 10,000 random rows of your training data (`rows=` changes that), what the model said about them, and how much it relies on each feature. Keep it with the model. Then nobody can compare a batch with the wrong data.
 
@@ -119,7 +121,7 @@ from validmetrics.integrations.mlflow import MlflowRuns, load_reference, log_ref
 with mlflow.start_run() as run:
     made = mlflow.sklearn.log_model(model, name="model", registered_model_name="churn",
                                     serialization_format="cloudpickle")
-    log_reference(vm.Reference(train, model))     # only if people who see the run may see rows
+    log_reference(vm.Reference(train, model, every="7D"))     # only if people who see the run may see rows
 
 report = vm.release_suite().run(test, train, model=model)
 release(report, "churn", made.registered_model_version)     # True when it is the champion now
@@ -146,7 +148,7 @@ To only log a report, use `log_report(report)`. It logs the numbers that have a 
 No Python code, and any scheduler can run it. The exit code is 1 when there is an alert.
 
 ```bash
-validmetrics reference --data train.csv --label churned --datetime signup --out reference.json.gz
+validmetrics reference --data train.csv --label churned --datetime signup --every 7D --out reference.json.gz
 validmetrics monitor --reference reference.json.gz --current week.csv --history runs --every 7D --html report.html
 validmetrics overdue --history runs --every 7D
 ```

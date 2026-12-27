@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, NamedTuple, Optional, Union
 
 import pandas as pd
@@ -95,6 +95,16 @@ class Drift:
     def within_chance(self) -> bool:
         """Whether the change is large, and still no more than chance explains."""
         return not self.is_test and not self.drifted and self.score > self.threshold
+
+    def beyond(self, usual: float) -> Drift:
+        """The same measurement, where a strength of up to ``usual`` is normal."""
+        if usual <= 1 or self.is_test:
+            return self
+        strength = self.strength / usual
+        limit = self.threshold * usual
+        return replace(
+            self, strength=strength, threshold=limit, drifted=self.drifted and strength > 1
+        )
 
     @property
     def said(self) -> str:

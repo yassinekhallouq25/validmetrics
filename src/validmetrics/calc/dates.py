@@ -54,6 +54,17 @@ def utc(when) -> pd.Timestamp:
     return when.tz_localize("UTC") if when.tzinfo is None else when
 
 
+def length_of_time(text) -> pd.Timedelta:
+    """Such as "7D" or "12h"."""
+    try:
+        length = pd.Timedelta(text)
+    except ValueError:
+        length = None
+    if length is None or not length > pd.Timedelta(0):
+        raise ValueError(f'every must be a length of time, such as "7D" or "12h", not {text!r}')
+    return length
+
+
 def on_one_clock(columns: dict) -> dict:
     """The dates of several columns, all in the time zone of the first."""
     out = {name: timestamps(s) for name, s in columns.items()}

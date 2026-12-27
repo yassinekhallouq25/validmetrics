@@ -6,6 +6,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, pair01
+from validmetrics.core.limits import Condition, judge, or_usual
 
 
 def test_conditions_replace_defaults_and_judge():
@@ -47,3 +48,21 @@ def test_only_you_know_how_good_is_good_enough():
         assert "were not judged" in rep._payload()["story"][0]
         exec(first.accept, {"check": check, "vm": vm})
         assert check.run(data).status == "pass"
+
+
+@pytest.mark.parametrize(
+    "op, usual, fine, bad, text",
+    [
+        (vm.lt(0.3), (0.0, 0.45), [0.4, 0.45], [0.46], "Fails at or above 45% (the reference"),
+        (vm.lt(0.3), (0.0, 0.2), [0.29], [0.3], "Fails at or above 30%"),  # never stricter
+        (vm.gte(0.6), (0.5, 0.8), [0.5], [0.49], "Fails below 50% (the reference"),
+        (vm.eq(0), (0.0, 3.0), [0, 3], [4], "Fails above 300% (the reference"),
+        (vm.eq(0), (0.0, 0.0), [0], [1], "Fails if it is not 0%"),
+    ],
+)
+def test_a_limit_gives_way_to_what_is_usual(op, usual, fine, bad, text):
+    limit = Condition("v", or_usual(op, *usual))
+    for values, status in ((fine, "pass"), (bad, "fail")):
+        for v in values:
+            assert judge(limit, {"v": v}, "V", "pct").status == status, v
+    assert judge(limit, {"v": bad[0]}, "V", "pct").text.startswith(text)

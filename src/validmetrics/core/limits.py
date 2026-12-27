@@ -157,6 +157,38 @@ def no_more_than_chance(beyond: float = 0.01) -> Op:
     return Op(bounds, note=note, code=f"no_more_than_chance({source(beyond)})")
 
 
+def or_usual(op: Op, low: float, high: float) -> Op:
+    """The same limit, moved to where normal data goes anyway. It is never stricter than ``op``.
+
+    low, high: how far the metric went in parts of the reference in which nothing was wrong
+    """
+
+    def moved(m, k):
+        """(whether the limit gave way, its two ends)"""
+        found = op.bounds(m, k)
+        if found is None:
+            return False, None
+        lo, hi = found
+        ends = lo if lo is None else min(lo, low), hi if hi is None else max(hi, high)
+        if lo == hi == 0 <= low:  # nothing lies below zero
+            return high > 0, (None, high) if high > 0 else found
+        return ends != (lo, hi), ends
+
+    def note(m, k):
+        gave_way = moved(m, k)[0]
+        own = op.note(m, k) if callable(op.note) else op.note
+        return "the reference goes that far by itself" if gave_way else own
+
+    out = Op(lambda m, k: moved(m, k)[1], op.strict, note, op.code, op.weak)
+
+    def test(v, m, k):  # a value that normal data had is fine, also under a strict limit
+        known = moved(m, k)[0] and low <= v <= high
+        return True if known else Op.test(out, v, m, k)
+
+    out.test = test
+    return out
+
+
 @dataclass
 class Condition:
     metric: str

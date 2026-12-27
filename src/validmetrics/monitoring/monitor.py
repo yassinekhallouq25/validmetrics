@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import copy
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
 import pandas as pd
 
-from ..calc.dates import timestamps, utc
+from ..calc.dates import length_of_time, timestamps, utc
 from ..checks import BatchDates, BatchSize, FeatureDrift
 from ..core import FAIL
 from ..data import Dataset
@@ -19,9 +20,14 @@ from ..suites import Suite, monitoring_suite
 from ..wording import plural, some
 from .alerts import Alert, active, cleared
 from .reference import Reference
+from .usual import spans_enough
 
 REMEMBERED = 20  # earlier batches, to know the usual size
 LATE = 1.5  # periods without a new batch
+ADVICE = (
+    "This reference doesn't know how much a normal batch differs, so there can be more alerts than "
+    'needed. Make it again with Reference(data, model, every="{}")'
+)
 
 
 class Monitor:
@@ -57,14 +63,17 @@ class Monitor:
         """
         if isinstance(reference, (pd.DataFrame, Dataset)):
             settings = dict(positive=positive, threshold=threshold)
-            reference = Reference(reference, model, rows=None, **settings)
+            reference = Reference(reference, model, every=every, rows=None, **settings)
         elif not isinstance(reference, Reference):
             reference = Reference.load(reference)
         if after < 1:
             raise ValueError("after must be 1 or more")
         self.reference, self.model, self.after = reference, model, after
         self.history = history if isinstance(history, History) else History(history)
-        self.every = None if every is None else _period(every)
+        self.every = None if every is None else length_of_time(every)
+        if self.every is not None and not reference.usual:
+            if spans_enough(reference.dataset, self.every):
+                warnings.warn(ADVICE.format(every), stacklevel=2)
         self.suite = monitoring_suite() if suite is None else suite
         self.positive = reference.positive if positive is None else positive
         self.threshold = reference.threshold if threshold is None else threshold
@@ -125,6 +134,7 @@ class Monitor:
         """The suite, with what its checks need to know about earlier batches."""
         suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
         for c in suite.checks:
+            c.usual = self.reference.usual.get(c.id, {})
             if isinstance(c, BatchSize) and not c.earlier:
                 c.earlier = _sizes(runs)
             elif isinstance(c, BatchDates):
@@ -186,7 +196,7 @@ def latest_runs(history: History, name: Optional[str] = None) -> List[dict]:
 
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    runs, every = latest_runs(history, name), _period(every)
+    runs, every = latest_runs(history, name), length_of_time(every)
     if not runs:
         return "No batch has come yet."
     last, now = utc(runs[-1]["at"]), utc(now or datetime.now(timezone.utc))
@@ -195,16 +205,6 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
     due = (last + every).strftime(form)
     return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
-
-
-def _period(every) -> pd.Timedelta:
-    try:
-        period = pd.Timedelta(every)
-    except ValueError:
-        period = None
-    if period is None or not period > pd.Timedelta(0):
-        raise ValueError(f'every must be a length of time, such as "7D" or "12h", not {every!r}')
-    return period
 
 
 def _newest(ds: Dataset) -> Optional[pd.Timestamp]:

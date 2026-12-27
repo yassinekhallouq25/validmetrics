@@ -22,6 +22,7 @@ from .limits import (
     judge,
     lte,
     moved_limits,
+    or_usual,
     verdict,
     why_weak,
     with_room,
@@ -57,6 +58,7 @@ class Check:
         self._ignored: tuple = ()
         self._required = False
         self._key = ""
+        self.usual: dict = {}  # {metric: (low, high)}, how far normal data goes. See ``Reference``
 
     @property
     def id(self) -> str:
@@ -279,7 +281,7 @@ class Check:
         custom, metrics = {c.metric for c in self._custom}, found.metrics
         base = self.default_conditions(found) if self._use_defaults else []
         out = []
-        for c in [*(c for c in base if c.metric not in custom), *self._custom]:
+        for c in [*(self._loosened(c) for c in base if c.metric not in custom), *self._custom]:
             if c.metric not in metrics:
                 known = ", ".join(sorted(metrics)) or "none"
                 raise KeyError(f"No metric named '{c.metric}'. Available: {known}")
@@ -287,6 +289,12 @@ class Check:
             if r.status != SKIP or self._is_yours(c):
                 out.append((c, r))
         return out
+
+    def _loosened(self, c: Condition) -> Condition:
+        """A default limit that gives way to what is usual."""
+        if c.metric not in self.usual:
+            return c
+        return Condition(c.metric, or_usual(c.op, *self.usual[c.metric]), c.severity)
 
     def _is_yours(self, condition: Condition) -> bool:
         return any(condition is own for own in self._custom)

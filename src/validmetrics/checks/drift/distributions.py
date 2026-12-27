@@ -42,6 +42,7 @@ class FeatureDrift(DriftCheck):
         "drifted_share": ("Share of drifted features", "pct"),
         "drifted_features": ("Drifted features", "int"),
         "drifted_importance": ("Drifted part of what the model relies on", "pct"),
+        "strength": ("Drift strength", "num"),
     }
 
     def __init__(self, method="auto", threshold=None, columns=None, importance=None):
@@ -76,6 +77,7 @@ class FeatureDrift(DriftCheck):
             except Unavailable as why:
                 left_out[str(frames.base(c))] = str(why)
                 continue
+            d = d.beyond(self.usual.get(f"strength.{c}", (0, 1))[1])
             shares = histogram(cur[c], ref[c], kind)
             columns.append(_Column(str(c), str(frames.base(c)), frames.aspect(c), d, shares))
         tested = {c.feature for c in columns}
@@ -88,6 +90,7 @@ class FeatureDrift(DriftCheck):
             "drifted_features": len(drifted),
             "tested_features": len(tested),
         }
+        metrics.update({f"strength.{c.column}": min(c.drift.strength, 99.0) for c in columns})
         known = sum(v for c, v in self.importance.items() if c in tested)
         if known:
             metrics["drifted_importance"] = sum(self.importance.get(c, 0) for c in drifted) / known

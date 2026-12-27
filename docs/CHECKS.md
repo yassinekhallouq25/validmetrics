@@ -73,7 +73,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | Check | Question | Default limits |
 |---|---|---|
 | `SchemaMatch` | Does the current data have the columns and types the reference had? | Missing columns: fails if it is not 0; Columns with a changed type: warns if it is not 0; Unexpected columns: warns if it is not 0 |
-| `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30%. In a `Monitor`, it is the share of what the model relies on |
+| `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30%. In a `Monitor`, it is the share of what the model relies on, and a feature only drifted when it moved more than in a [normal week](PRODUCTION.md#save-the-reference) |
 | `MultivariateDrift` | Can a model tell the two datasets apart, even when single features look fine? | Separation score (AUC): warns at or above 0.600, fails at or above 0.750 |
 | `NewMissingValues` | Do any columns have more missing values than before? | Biggest rise in missing values: warns above 1%, fails above 10% |
 | `CorrelationChange` | Do features still move together the way they did? | Changed correlations: warns if it is not 0 |

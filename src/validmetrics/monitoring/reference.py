@@ -21,6 +21,7 @@ from ..core import SKIP
 from ..data import Context, Dataset
 from ..snippets import source
 from ..version import __version__
+from .usual import usual_moves
 
 SCHEMA = 1
 ROWS = 10_000
@@ -35,6 +36,7 @@ class Reference:
     dataset:    the sample
     ignored:    columns of your table that are no feature and have no role
     importance: {feature: its part of what the model relies on}, together 1. Empty without a model
+    usual:      {check: {metric: (low, high)}}, how far normal batches go. Empty without ``every``
     """
 
     def __init__(
@@ -42,6 +44,7 @@ class Reference:
         data,
         model: Any = None,
         *,
+        every: Optional[str] = None,
         rows: Optional[int] = ROWS,
         positive=None,
         threshold: Optional[float] = None,
@@ -50,6 +53,8 @@ class Reference:
         """data:      a ``Dataset``, or a table
         model:     the model, to keep what it says about these rows. Then a batch with stored
                    predictions needs no model any more
+        every:     how often a batch comes, such as "7D". Then each week of these data is checked
+                   against all others, to learn how much a normal week differs. Needs dates
         rows:      how many random rows to keep, None for all. They are real rows of your data
         positive, threshold: as in ``Suite.run``. Every batch is judged with them
         """
@@ -70,6 +75,7 @@ class Reference:
                 self.positive = context.classes[1]  # the class that ``proba`` is about
             if data.prediction is None and data.proba is None:
                 self.dataset = _with_answers(context)
+        self.usual = {} if every is None else usual_moves(self, every)
 
     def __repr__(self) -> str:
         return f"Reference({len(self.dataset):,} of {self.rows:,} rows, {self.dataset!r})"
@@ -111,6 +117,7 @@ class Reference:
             "positive": _plain(self.positive),
             "threshold": self.threshold,
             "importance": list(self.importance.items()),
+            "usual": self.usual,
             "roles": {**{r: getattr(ds, r) for r in ROLES}, "proba": proba},
             "features": ds.features,
             "ignored": self.ignored,
@@ -140,6 +147,8 @@ class Reference:
         out.dataset = Dataset(df, features=content["features"], **kinds, **roles)
         out.importance = dict(map(tuple, content["importance"]))
         out.ignored = content["ignored"]
+        kept = content.get("usual", {})  # not there before 0.14.1
+        out.usual = {k: {m: tuple(ends) for m, ends in v.items()} for k, v in kept.items()}
         out.rows, out.positive = content["rows"], content["positive"]
         out.threshold = content["threshold"]
         return out

@@ -60,6 +60,10 @@ def _options_of_monitoring(commands):
     made = commands.add_parser("reference", help="save what batches will be compared with")
     made.add_argument("--data", required=True, help="the training data")
     _roles(made)
+    made.add_argument(
+        "--every",
+        help="how often a batch comes, such as 7D, to learn how much a normal one differs",
+    )
     made.add_argument("--rows", type=int, default=10_000, help="how many random rows to keep")
     made.add_argument("--out", required=True, help="the file to write, such as reference.json.gz")
 
@@ -160,7 +164,7 @@ def _history(a) -> int:
 
 def _reference(a) -> int:
     data = Dataset(_read(a.data), a.label, name=Path(a.data).name, **_given(a))
-    settings = dict(rows=a.rows, positive=a.positive, threshold=a.threshold)
+    settings = dict(every=a.every, rows=a.rows, positive=a.positive, threshold=a.threshold)
     print(f"Saved {Reference(data, **settings).save(a.out)}")
     return 0
 
