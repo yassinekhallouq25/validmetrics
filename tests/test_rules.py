@@ -161,6 +161,14 @@ def test_rules_of_the_same_kind():
         vm.RowRules({"x": [r.unique]})
 
 
+def test_a_rule_that_cannot_run_is_named():
+    df = pd.DataFrame({"x": [1, 0], "y": [1, 2]})
+    rules = {"y": r.in_range(0, 9), "x": r.custom("fine", lambda v: 1 / v > 0)}
+    with pytest.raises(ValueError, match='The rule "x fine" failed with ZeroDivisionError'):
+        r.apply(df, rules)
+    assert '"x fine"' in vm.RowRules(rules).run(df).summary
+
+
 def test_rules_without_values_to_judge():
     df = pd.DataFrame({"x": [None] * 20, "y": [1.0, None] * 10}, dtype=float)
     nothing = vm.RowRules({"x": r.in_range(0, 1)}).run(df)

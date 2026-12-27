@@ -406,7 +406,14 @@ def judge(df: pd.DataFrame, rules: List[Listed]) -> pd.DataFrame:
     lost = [r.column for r in rules if r.column not in df.columns]
     if lost:
         raise ValueError(f"Columns not found: {list(dict.fromkeys(lost))}")
-    return pd.DataFrame({r.name: r.rule(df, r.column) for r in rules}, index=df.index)
+    return pd.DataFrame({r.name: _judged(df, r) for r in rules}, index=df.index)
+
+
+def _judged(df: pd.DataFrame, r: Listed) -> pd.Series:
+    try:
+        return r.rule(df, r.column)
+    except Exception as e:  # one of your own can raise anything, and which one was it?
+        raise ValueError(f'The rule "{r.name}" failed with {type(e).__name__}: {e}') from e
 
 
 def broken(value, rules) -> list:
