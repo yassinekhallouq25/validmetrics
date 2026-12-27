@@ -111,12 +111,15 @@ def in_order(classes) -> list:
 def tally(s: pd.Series, dropna: bool = True) -> pd.Series:
     """Counts per value, most common first.
 
-    Also works for values that pandas can't count, such as lists.
+    Also works for lists, which pandas can't count, and for arrays, which are all different to it.
+    A file of Parquet holds lists as arrays.
     """
-    try:
-        return s.value_counts(dropna=dropna)
-    except TypeError:
-        return (strings(s) if dropna else s.astype(object).map(str)).value_counts()
+    if s.dtype != object or not any(isinstance(v, np.ndarray) for v in s):
+        try:
+            return s.value_counts(dropna=dropna)
+        except TypeError:
+            pass
+    return (strings(s) if dropna else s.astype(object).map(str)).value_counts()
 
 
 def distinct(s: pd.Series) -> int:

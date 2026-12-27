@@ -3,7 +3,15 @@
 import numpy as np
 import pandas as pd
 
-from validmetrics.calc.values import as_str, categories, lost_as_numbers, stored_as_numbers
+import validmetrics as vm
+from validmetrics.calc.values import (
+    as_str,
+    categories,
+    distinct,
+    lost_as_numbers,
+    stored_as_numbers,
+    tally,
+)
 
 
 def test_numbers_and_texts_in_one_column():
@@ -36,3 +44,13 @@ def test_a_whole_number_has_one_name():
         "(missing)",
     ]
     assert as_str([1, 1.0, 0.5, np.nan]).tolist() == ["1", "1", "0.5", "nan"]
+
+
+def test_lists_and_arrays_are_counted_by_what_they_hold():
+    """A file of Parquet holds lists as arrays, and to pandas each array is another value."""
+    for kind in (list, np.array):
+        tags = pd.Series([kind([1, 2]) for _ in range(99)] + [kind([3]), None], dtype=object)
+        assert tally(tags).tolist() == [99, 1] and tally(tags, dropna=False).sum() == 101
+        assert distinct(tags) == 2
+        res = vm.ConstantColumns().run(pd.DataFrame({"tags": tags[:99], "a": range(99)}))
+        assert res.metrics["constant_columns"] == 1, kind
