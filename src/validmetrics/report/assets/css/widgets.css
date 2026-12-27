@@ -41,6 +41,7 @@
 }
 .start {
   font-weight: 600;
+  color: var(--ink);
 }
 .unfold {
   font-size: 14px;
@@ -209,6 +210,18 @@
 }
 .open > .body {
   display: block;
+}
+.next {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  padding: 0 24px 20px;
+  color: var(--ink2);
+}
+.open > .next:not(:empty) {
+  display: flex;
 }
 /* All plots, each as a small copy that leads to it */
 .cards {

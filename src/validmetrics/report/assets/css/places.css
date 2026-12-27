@@ -123,6 +123,9 @@
   .body {
     padding: 0 18px 20px;
   }
+  .next {
+    padding: 0 18px 18px;
+  }
   .row {
     grid-template-columns: 24px minmax(0, 1fr);
   }
@@ -201,6 +204,7 @@
   .filters,
   .open > .head > .pager,
   .start,
+  .next,
   .unfold,
   .copy,
   .theme {

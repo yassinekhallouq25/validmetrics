@@ -101,7 +101,7 @@ function moveThumb(jump) {
 function showPlace() {
   if (!multi) return;
   const check = current && current.check;
-  for (const w of opened()) w.pager.replaceChildren(...pagerOf(w));
+  opened().forEach(showWays);
   streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
   slab.classList.toggle("picked", Boolean(check));
   say(check);

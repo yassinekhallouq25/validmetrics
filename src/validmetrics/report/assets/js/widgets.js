@@ -23,6 +23,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
   // A step folds this widget. Its click must not go on and open it again.
   w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
   w.body = h("div", { class: "body" });
+  w.next = h("div", { class: "next", onclick: (e) => e.stopPropagation() }); // the way on
   const finding = h("p", { class: "finding" }, text);
   w.known = explain([finding], { byKey: false });
   w.el = h(
@@ -39,6 +40,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     finding,
     glance && h("div", { class: "glance" }, glance),
     w.body,
+    w.next,
   );
   widgets.set(key, w);
   setOpen(w, false);
@@ -109,10 +111,12 @@ function setOpen(w, on) {
 function fill(w) {
   w.body.replaceChildren(...[backLink(w), w.inside()].flat(3).filter(Boolean));
   explainAll(w.body, w.known);
+  if (multi) showWays(w);
   w.el.classList.add("open");
 }
 function empty(w) {
   w.body.replaceChildren();
+  w.next.replaceChildren();
   w.el.classList.remove("open");
 }
 
@@ -290,6 +294,20 @@ function neighbors(w) {
   return { before: w.leader || all[at - 1], after: all[at + 1], at: at + 1, of: all.length };
 }
 
+function showWays(w) {
+  w.pager.replaceChildren(...pagerOf(w));
+  w.next.replaceChildren(...nextOf(w));
+}
+// At the end of a problem, a button leads to the next one, so that you don't have to go back up.
+function nextOf(w) {
+  if (!w.check || !isProblem(w.check)) return [];
+  const { after, of } = neighbors(w),
+    onward = (word, onclick) =>
+      h("button", { class: "start", type: "button", onclick }, word, chevron("right"));
+  if (after) return [onward(`Next: ${after.name}`, () => go(after.key, "step"))];
+  if (of < 2) return [];
+  return [h("span", {}, "That was the last one."), onward("Overview", () => go("", "step"))];
+}
 function pagerOf(w) {
   const { before, after, at, of } = neighbors(w);
   if (of < 2) return [];

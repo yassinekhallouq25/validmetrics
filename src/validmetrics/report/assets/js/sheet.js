@@ -120,7 +120,7 @@ function fillSheet() {
   const there = parts.filter(Boolean);
   if (!there.length) there.push(h("p", { class: "empty" }, "Nothing matches."));
   sheet.replaceChildren(...there);
-  opened().forEach((w) => w.el.isConnected && w.pager.replaceChildren(...pagerOf(w)));
+  opened().forEach((w) => w.el.isConnected && showWays(w));
 }
 
 function unfold(q) {
