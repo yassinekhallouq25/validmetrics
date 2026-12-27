@@ -255,6 +255,7 @@ const path = (q, { X, Y }) =>
   });
 
 function lineChart(b, width, H = 270) {
+  b = { ...b, series: b.series.filter((q) => q.points.length) };
   const at = axesOf(b, width, H),
     { X, Y, xl, L, R, T, B, x0, x1 } = at;
   const guideLine = s("line", {

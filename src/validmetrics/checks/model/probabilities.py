@@ -79,6 +79,8 @@ class ThresholdExplorer(ModelCheck):
     def measure(self, ctx):
         truth, proba = _two_classes(ctx)
         y, p = truth.astype(str) == ctx.classes[1], proba[:, 1]
+        if not 0 < y.sum() < len(y):  # any threshold catches all of them, or none
+            raise Unavailable("Needs rows of both classes")
 
         def at(t: float) -> _At:
             hit = p >= t
@@ -99,9 +101,10 @@ class ThresholdExplorer(ModelCheck):
         (neg, pos), yours = found.classes, found.yours
         start = 0.5 if yours is None else yours.threshold
         curve = [list(point) for point in found.curve]
-        blocks = [B.threshold("Precision and recall by threshold", pos, neg, curve, start)]
-        if found.separation:
-            blocks.append(by_true_class(found.separation, pos, neg))
+        blocks = [
+            B.threshold("Precision and recall by threshold", pos, neg, curve, start),
+            by_true_class(found.separation, pos, neg),
+        ]
         summary = f"F1 for {pos} peaks at a threshold of {found.metrics['best_f1_threshold']:.2f}"
         if yours is not None:
             peak, here = (fmt_value(v, "score") for v in (found.metrics["best_f1"], yours.f1))
