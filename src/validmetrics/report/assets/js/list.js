@@ -146,6 +146,7 @@ function showPlace(q = null) {
     if (check && !isProblem(check)) listed.add(SECTIONS.find((q) => q.all.includes(current)));
     fillList();
   }
+  showWayBack();
   moveThumb(false);
   keepInSight(smooth());
 }
@@ -155,6 +156,19 @@ function keepInSight(behavior) {
     frame = list.getBoundingClientRect();
   if (top < frame.top || bottom > frame.bottom)
     list.scrollTo({ top: marked.offsetTop - list.clientHeight / 2, behavior });
+}
+
+// Without room for the list, a button at the lower edge leads back from an open widget.
+const toList = h(
+  "button",
+  { class: "to-list", type: "button", hidden: true, onclick: () => foldAll(current.el) },
+  chevron("up"),
+  h("span"),
+);
+function showWayBack() {
+  toList.hidden = compact || !current;
+  toList.lastChild.textContent =
+    current?.check && isProblem(current.check) ? "All problems" : "Back to the list";
 }
 
 // The address names the widget, so the browser's back button and shared links work.

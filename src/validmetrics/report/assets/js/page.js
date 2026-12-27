@@ -86,6 +86,7 @@ function buildPage() {
     h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton)),
     strip(),
     h("div", { class: "panes" }, side, results),
+    toList,
   );
   // Where there is no room for the list, the search stands above the results.
   const slim = matchMedia("(max-width: 980px)");
