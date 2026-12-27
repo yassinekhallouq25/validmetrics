@@ -35,6 +35,8 @@ def _scores(right: Counter, said: Counter, true: Counter) -> tuple:
         "recall": recall,
         "macro_f1": float(np.mean([scores[2] for scores in each.values()])),
     }
+    # Without a row that has a name, nobody can tell whether it would be found.
+    each = {k: v if true[k] else (v[0], None, None) for k, v in each.items()}
     names = ("precision", "recall", "f1")
     return overall, {f"{n}.{k}": v[i] for i, n in enumerate(names) for k, v in each.items()}
 
@@ -157,7 +159,7 @@ class MultilabelQuality(ModelCheck):
         each = [
             B.item(k[len("f1.") :], v, ref=metrics.get(f"reference_{k}"))
             for k, v in metrics.items()
-            if k.startswith("f1.")
+            if k.startswith("f1.") and v is not None
         ]
         each.sort(key=lambda i: i["value"])
         summary = f"F1 is {fmt_value(metrics['f1'], 'score')}"

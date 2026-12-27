@@ -287,6 +287,9 @@ class Check:
         """(condition, its result) for every limit that can be tested. One of yours that can't be
         is there too, and says why."""
         custom, metrics = {c.metric for c in self._custom}, found.metrics
+        # Such as the F1 of a class that only the reference has.
+        gone = {c for c in custom if c not in metrics and f"reference_{c}" in metrics}
+        metrics = {**metrics, **dict.fromkeys(gone)}
         base = self.default_conditions(found) if self._use_defaults else []
         out = []
         for c in [*(self._loosened(c) for c in base if c.metric not in custom), *self._custom]:

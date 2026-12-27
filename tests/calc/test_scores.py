@@ -52,6 +52,20 @@ def test_scores_count_every_class_that_occurs(model):
     assert "never learned" not in known.summary and known.metrics["reference_recall.2"] == 0
 
 
+@pytest.mark.parametrize("wrong", [0, 5])
+def test_a_class_without_a_row_has_no_recall(wrong):
+    """In a quiet week, nobody commits fraud. That is no reason for an alert about its recall."""
+    ref = frame01(600, seed=2).assign(p=lambda d: d["y"])
+    now = frame01(300, seed=1).assign(y=0, p=lambda d: (d.index < wrong).astype(int))
+    check = vm.ClassificationQuality().without_defaults().expect("recall.1", vm.gte(0.8))
+    res = check.expect("f1.1", vm.gte(0.8)).run(*(ds(d, prediction="p") for d in (now, ref)))
+    assert res.metrics["recall.1"] is None and res.metrics["f1.1"] is None
+    assert res.metrics["precision.1"] == (0 if wrong else None)
+    assert res.metrics["reference_recall.1"] == 1 and res.status == "warn"
+    assert "Recall of 1 could not be tested, because no row is 1." in res.summary
+    assert [i["label"] for i in res.blocks[1]["items"][0]["items"]] == ["0"]
+
+
 def test_a_prediction_without_a_probability_still_counts():
     """F1 needs a label and a prediction, and ROC AUC a label and a probability."""
     rng, df = np.random.default_rng(0), frame01(1200)
