@@ -275,6 +275,7 @@ from validmetrics import rules as r
 
 vm.RowRules({
     "months": r.in_range(0, 600),
+    "signed_up": r.in_range("2015-01-01", "2026-12-31"),
     "plan": r.in_list(["Basic", "Plus", "Pro"]),
     "email": [r.not_null(), r.matches(r".+@.+\..+")],
     "comment": [r.length(1, 2000), r.no_words(["test", "asdf"])],

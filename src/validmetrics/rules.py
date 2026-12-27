@@ -9,12 +9,15 @@ from __future__ import annotations
 import ast
 import json
 import re
+from datetime import date
+from numbers import Number
 from typing import Any, Callable, Iterable, List, NamedTuple
 
 import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
+from .calc.dates import date_of, timestamps
 from .calc.storage import with_columns
 from .calc.text import LINK
 from .calc.values import EXACT, name_of
@@ -100,10 +103,14 @@ def unique() -> Rule:
 
 
 def in_range(low=None, high=None) -> Rule:
-    if high is None:
-        name = f"is at least {low}"
-    else:
-        name = f"is at most {high}" if low is None else f"is from {low} to {high}"
+    """From ``low`` to ``high``, with both of them. They can be numbers, or dates such as
+    "2026-01-31". Without a time, all of the last day counts."""
+    ends = [end for end in (low, high) if end is not None]
+    dates = [not isinstance(end, Number) for end in ends]
+    if any(dates) and not all(dates):
+        raise ValueError(f"in_range needs two numbers or two dates, not {low!r} and {high!r}")
+    if any(dates):
+        return _between_dates(low, high)
 
     def fn(df, c):
         v = pd.to_numeric(df[c], errors="coerce")
@@ -114,7 +121,34 @@ def in_range(low=None, high=None) -> Rule:
             good = good & (v <= high)
         return good.to_numpy()
 
-    return Rule(name, fn)
+    return Rule(_range(low, high), fn)
+
+
+def _range(low, high) -> str:
+    if high is None:
+        return f"is at least {low}"
+    return f"is at most {high}" if low is None else f"is from {low} to {high}"
+
+
+def _between_dates(low, high) -> Rule:
+    first, last = (None if end is None else date_of(end) for end in (low, high))
+    for end, read in ((low, first), (high, last)):
+        if end is not None and read is None:
+            raise ValueError(f"in_range takes numbers or dates, not {end!r}")
+    if type(high) is date or isinstance(high, str) and len(high.strip()) <= 10:
+        last += pd.Timedelta(1, "D") - pd.Timedelta(1, "us")
+
+    def fn(df, c):
+        when = timestamps(df[c])
+        good, zone = when.notna(), when.dt.tz
+        # Without a time zone, an end is in that of the column.
+        if first is not None:
+            good &= when >= (first if first.tzinfo else first.tz_localize(zone))
+        if last is not None:
+            good &= when <= (last if last.tzinfo else last.tz_localize(zone))
+        return good.to_numpy()
+
+    return Rule(_range(low, high), fn)
 
 
 def in_list(values: Iterable) -> Rule:

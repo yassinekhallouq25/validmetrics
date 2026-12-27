@@ -64,6 +64,35 @@ def test_one_gap_leaves_whole_numbers_whole():
     assert r.matches(r"^0\.5$")(half, "v").tolist() == [True, False, pd.NA]
 
 
+@pytest.mark.parametrize("form", [None, "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "Europe/Paris"])
+def test_a_range_of_dates(form):
+    times = ("2025-12-31 23:00", "2026-01-01 00:00", "2026-01-31 15:00", None)
+    when = pd.Series([*map(pd.Timestamp, times)])
+    if form == "Europe/Paris":
+        when = when.dt.tz_localize(form)
+    elif form:
+        when = when.dt.strftime(form)
+    df = pd.DataFrame({"day": when})
+
+    def follow(low, high):
+        rule = r.in_range(low, high)
+        return rule(df, "day").tolist()[:3]
+
+    for low, high in (("2026-01-01", "2026-01-31"), ("01/01/2026", date(2026, 1, 31))):
+        assert follow(low, high) == [False, True, True]  # with all of the last day
+    assert follow("2026-01-01", pd.Timestamp("2026-01-31")) == [False, True, False]
+    assert follow("2026-01-01", "2026-01-31 15:00") == [False, True, True]
+    assert follow(None, "2026-01-01 00:00") == [True, True, False]
+    assert follow(date(2026, 1, 2), None) == [False, False, True]
+    assert r.in_range("2026-01-01", "2026-01-31").name == "is from 2026-01-01 to 2026-01-31"
+
+
+def test_a_range_needs_two_ends_of_one_kind():
+    for low, high in ((0, "2026-01-31"), ("a", None), ("0", "10"), ("2026-01-01", 5)):
+        with pytest.raises(ValueError, match="in_range"):
+            r.in_range(low, high)
+
+
 def test_a_rule_of_your_own_gets_the_values_as_you_have_them():
     df = pd.DataFrame({"price": [Decimal("1.50"), Decimal("1.505")], "day": [date(2026, 1, 1)] * 2})
     rules = {

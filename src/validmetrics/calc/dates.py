@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -46,6 +47,17 @@ def timestamps(s: pd.Series) -> pd.Series:
             when = pd.to_datetime(t, errors="coerce", utc=True)
         when = when.reindex(range(len(s))).set_axis(s.index)
     return when.dt.tz_localize("UTC") if when.dt.tz is None else when
+
+
+def date_of(v: Any) -> Optional[pd.Timestamp]:
+    """One date, or a text with one such as 31/01/2026. None for anything else."""
+    if isinstance(v, str):
+        t = pd.Series([v])
+        v = _year_first(t)[0] if holds_dates(t) else None
+    try:
+        return None if v is None else pd.Timestamp(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def utc(when) -> pd.Timestamp:
