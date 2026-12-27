@@ -74,9 +74,10 @@ def utc(when) -> pd.Timestamp:
 
 
 def length_of_time(text) -> pd.Timedelta:
-    """Such as "7D" or "12h"."""
+    """Such as "7D" or "12h". A number alone is none: to pandas, 7 is that many nanoseconds."""
+    alone = isinstance(text, (int, float)) or re.fullmatch(r"[\s\d.]*", str(text))
     try:
-        length = pd.Timedelta(text)
+        length = None if alone else pd.Timedelta(text)
     except ValueError:
         length = None
     if length is None or not length > pd.Timedelta(0):

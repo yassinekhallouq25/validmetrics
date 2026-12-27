@@ -154,7 +154,9 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
     assert (tmp_path / "t.html").samefile(monitor.save_html(tmp_path / "t.html"))
 
 
-@pytest.mark.parametrize("bad", [dict(every="weekly"), dict(every="-1D"), dict(after=0)])
+@pytest.mark.parametrize(
+    "bad", [*(dict(every=wrong) for wrong in ("weekly", "-1D", "7", " 7.0", 7)), dict(after=0)]
+)
 def test_settings_that_make_no_sense(tmp_path, bad):
     with pytest.raises(ValueError):
         vm.Monitor(weekly(0), history=tmp_path, **bad)
