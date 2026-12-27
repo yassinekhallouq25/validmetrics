@@ -121,4 +121,4 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 
 Found a bug, or missing a check? [Open an issue](https://github.com/yassinekhallouq25/validmetrics/issues). [Working on the code](CONTRIBUTING.md) explains how it is organised, how to add a check, and how to run the tests.
 
-It covers what people use Deepchecks and Evidently for on tabular data, and many ideas for checks come from them. The code is its own. [MIT license](LICENSE).
+[MIT license](LICENSE).
