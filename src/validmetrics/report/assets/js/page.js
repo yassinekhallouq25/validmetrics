@@ -49,6 +49,19 @@ function heading() {
   );
 }
 
+// The logo without its name: a V on the scale that every check has.
+const logo = () =>
+  s(
+    "svg",
+    { class: "logo", viewBox: "0 0 64 64", role: "img", "aria-label": "Made with validmetrics" },
+    s("path", { class: "v", d: "M9 5h12l11 23.5L43 5h12L36.5 43h-9z" }),
+    [
+      ["fail", 2, 10],
+      ["warn", 14, 12],
+      ["pass", 28, 34],
+    ].map(([kind, x, width]) => s("rect", { class: kind, x, y: 49, width, height: 10, rx: 2 })),
+  );
+
 function buildPage() {
   const to = (key) => () => go(key, "list");
   addItem("", to(""), h("span", {}, "Overview"));
@@ -68,7 +81,7 @@ function buildPage() {
   const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
     side = h("div", { class: "side" }, kinds, list, KEYS);
   app.append(
-    h("header", { class: "top" }, heading(), themeButton),
+    h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton)),
     strip(),
     h("div", { class: "panes" }, side, results),
   );
