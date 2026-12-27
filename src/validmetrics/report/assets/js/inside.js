@@ -183,7 +183,7 @@ function allConditions() {
       "p",
       { class: "note" },
       "To set your own limit, name the metric in expect():",
-      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", ma.lt(0.2))'),
+      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", vm.lt(0.2))'),
     ),
   ];
 }
