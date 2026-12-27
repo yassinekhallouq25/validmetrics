@@ -204,21 +204,28 @@ def _plain(v: Any) -> Any:
 
 
 def _packed(name, s: pd.Series) -> dict:
-    kind = str(s.dtype)
+    kind = {"type": str(s.dtype)}
     if isinstance(s.dtype, pd.CategoricalDtype):
-        kind = "category"
+        kind = {"type": "category", "of": str(s.dtype.categories.dtype)}
     values = [None if gap else _plain(v) for v, gap in zip(s.astype(object), s.isna())]
-    return {"name": _plain(name), "type": kind, "values": values}
+    return {"name": _plain(name), **kind, "values": values}
 
 
 def _unpacked(column: dict) -> tuple:
-    values, kind = column["values"], column["type"]
+    s, kind = pd.Series(column["values"], dtype=object), column["type"]
+    if kind == "category":
+        return column["name"], _typed(s, column.get("of", "object")).astype("category")
+    return column["name"], _typed(s, kind)
+
+
+def _typed(s: pd.Series, kind: str) -> pd.Series:
+    """The values in the type that they had, as far as this pandas knows it."""
     if kind.startswith("datetime64"):
-        when, zone = from_iso(pd.Series(values, dtype=object)), kind.partition(", ")[2].rstrip("]")
-        return column["name"], when.dt.tz_convert(zone or None)
-    s = pd.Series(values, dtype=object)
-    if kind != "object":
-        s = s.astype("float64" if kind.startswith("float") else kind)
-    else:
-        s = s.where(s.notna(), np.nan)
-    return column["name"], s
+        return from_iso(s).dt.tz_convert(kind.partition(", ")[2].rstrip("]") or None)
+    s = s.where(s.notna(), np.nan)
+    if kind == "str" and pd.__version__[:2] in ("1.", "2."):
+        return s  # to these, it means to write everything as text, a gap too
+    try:
+        return s if kind == "object" else s.astype(kind)
+    except (ImportError, TypeError):  # such as one of Arrow, where that is not installed
+        return s

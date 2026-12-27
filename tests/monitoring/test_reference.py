@@ -39,6 +39,8 @@ def test_any_kind_of_column_survives(tmp_path):
             "mixed": [1, "1", None],
             "words": ["été", None, "a\nb"],
             "cat": pd.Categorical(["u", None, "v"]),
+            "days": pd.Categorical(pd.to_datetime(["2026-01-01", None, "2026-03-01"])),
+            "coarse": np.array([0.1, np.nan, 2], dtype="float32"),
             "day": pd.to_datetime(["2026-01-01", None, "2026-03-01"]),
             "zone": pd.to_datetime(["2026-01-01", None, "2026-07-01"]).tz_localize("Europe/Paris"),
             7: [1.0, 2.0, 3.0],
@@ -65,6 +67,17 @@ def test_dates_with_parts_of_a_second_survive(tmp_path, step, zone):
     assert back.isna().equals(when.isna()) and (back == when)[when.notna()].all()
     assert str(back.dt.tz) == str(when.dt.tz)
     assert vm.Monitor(path, history=tmp_path / "runs").check(df).report.counts["error"] == 0
+
+
+@pytest.mark.parametrize("kind", ["str", "a type of tomorrow"])
+def test_a_type_that_only_a_newer_pandas_knows(tmp_path, kind):
+    """The words of pandas 3 have a type of their own. To an older one, a gap became 'None'."""
+    path = vm.Reference(pd.DataFrame({"city": ["Rome", None] * 9})).save(tmp_path / "r")
+    content = json.loads(gzip.decompress(path.read_bytes()))
+    content["columns"][0]["type"] = kind
+    path.write_bytes(gzip.compress(json.dumps(content).encode()))
+    back = vm.Reference.load(path).dataset.df["city"]
+    assert back.isna().tolist() == [False, True] * 9 and set(back.dropna()) == {"Rome"}
 
 
 def test_reference_says_what_it_cannot_do(tmp_path, model):
