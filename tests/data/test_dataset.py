@@ -84,3 +84,15 @@ def test_a_model_gets_the_table_as_you_gave_it():
     rep = (vm.performance_suite() + models).run(ds(df), ds(df), Asks())
     assert rep.counts["error"] == 0 and rep["FeatureImportance"].status == "info"
     assert seen == {(df["c"].dtype, np.dtype(object), Decimal)}
+
+
+@pytest.mark.parametrize("side", ["current", "reference"])
+def test_one_gap_in_a_column_of_zeros_and_ones_changes_nothing(side):
+    sides = {
+        k: frame01(800, seed=i).assign(k=lambda d: (d["b"] > 0).astype(int))
+        for i, k in enumerate(("current", "reference"))
+    }
+    before = vm.full_suite().run(*map(ds, sides.values()))
+    sides[side].loc[3, "k"] = None
+    after = vm.full_suite().run(*map(ds, sides.values()))
+    assert [r.status for r in after.results] == [r.status for r in before.results], after
