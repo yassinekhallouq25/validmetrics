@@ -83,8 +83,8 @@ def name_of(v: Any) -> str:
 
 def categories(s: pd.Series, missing: str = MISSING) -> pd.Series:
     """One string per row, with missing values as a category of their own."""
-    if s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) != "string":
-        return s.astype(object).where(s.notna(), missing).map(name_of).astype(object)
+    if s.dtype == object:
+        return s.where(s.notna(), missing).map(name_of).astype(object)
     code, values = pd.factorize(s)  # -1 for a gap
     names = np.array([*map(name_of, values), missing], dtype=object)
     return pd.Series(names[code], index=s.index, dtype=object)

@@ -18,6 +18,14 @@ _ESCAPE = re.compile(r"\\u[0-9a-f]{4}|\\x[0-9a-f]{2}|\\[nrt](?![a-z])", re.I)
 _USUAL_SYMBOLS = {*".,;:!?'\"()-/%&+*=@#$_[]{}<>|~^`\\", *"’‘“”–—…«»€£°"}
 
 
+def mended(text: str) -> str:
+    """The text without half characters. Python can keep one, but no file can, so a sign that says
+    "unknown character" takes its place."""
+    if text.isascii():
+        return text
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def _garbled(word: str) -> bool:
     """True for UTF-8 text that was read with a Western encoding, such as 'cafÃ©' for 'café'."""
     if word.isascii():

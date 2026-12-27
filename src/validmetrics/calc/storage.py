@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
+from .damage import mended
 from .values import EXACT, is_number, stored_as_numbers
 
 _NUMBERS = ("integer", "floating", "mixed-integer-float", "decimal")
@@ -36,14 +37,15 @@ def with_columns(df: pd.DataFrame, new: dict) -> pd.DataFrame:
 
 
 def plain(s: pd.Series) -> Optional[pd.Series]:
-    """Numbers stored as numbers, and dates as dates. None when the column is plain already, or
-    can't be."""
+    """Numbers stored as numbers, dates as dates, and texts without half characters. None when the
+    column is plain already, or can't be."""
     arrow = isinstance(s.dtype, getattr(pd, "ArrowDtype", ())) and s.dtype.kind not in "iufbU"
     if arrow:  # pandas can do little with its dates, decimals and lists
         import pyarrow
 
         s = pyarrow.array(s.array).to_pandas(date_as_object=False).set_axis(s.index)
-    found = _from_objects(s) if s.dtype == object else None
+    of_python = s.dtype == object or getattr(s.dtype, "storage", "") == "python"
+    found = _from_objects(s) if of_python else None
     return s if arrow and found is None else found
 
 
@@ -51,7 +53,9 @@ def _from_objects(s: pd.Series) -> Optional[pd.Series]:
     kind = pt.infer_dtype(s, skipna=True)
     if kind in _NUMBERS or kind.startswith("mixed") and stored_as_numbers(s.dropna()).all():
         return _as_numbers(s)
-    return _as_dates(s) if kind in _DATES else None
+    if kind in _DATES:
+        return _as_dates(s)
+    return _as_texts(s) if kind == "string" else None
 
 
 def _as_numbers(s: pd.Series) -> Optional[pd.Series]:
@@ -86,6 +90,20 @@ def _as_dates(s: pd.Series) -> Optional[pd.Series]:
             return None
     kept = when.dtype.kind == "M" and when.notna().sum() == s.notna().sum()
     return when if kept else None
+
+
+def _as_texts(s: pd.Series) -> Optional[pd.Series]:
+    """None when no text has half a character, which hardly any function of pandas can take."""
+    there = s.notna().to_numpy()
+    values = s.to_numpy(dtype=object)[there]
+    if all(map(str.isascii, values)):
+        return None
+    whole = [mended(v) for v in values]
+    if all(a == b for a, b in zip(whole, values)):
+        return None
+    out = np.full(len(s), None, dtype=object)
+    out[there] = whole
+    return pd.Series(out, index=s.index, dtype=object)
 
 
 # ---- two columns ----
