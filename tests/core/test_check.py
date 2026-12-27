@@ -41,6 +41,18 @@ def test_a_check_can_look_at_fewer_columns_than_the_model_gets():
     assert "not a feature" in vm.FeatureDrift().only("y").run(ds(cur), ds(ref)).summary
 
 
+@pytest.mark.parametrize("names", [["a", "b"], pd.Index(["a", "b"])], ids=["list", "Index"])
+def test_the_columns_can_come_in_one_list(names):
+    cur, ref = pair01()
+    only, left_out = (
+        getattr(vm.FeatureDrift(), how)(names).run(cur, ref) for how in ("only", "ignore")
+    )
+    assert only.metrics["tested_features"] == 2 and "Only looked at: a and b" in only.summary
+    assert vm.FeatureDrift(columns=names).run(cur, ref).summary == only.summary
+    assert "Only looked at: a." in vm.FeatureDrift(columns="a").run(cur, ref).summary
+    assert left_out.metrics["tested_features"] == 1 and "Left out: a and b" in left_out.summary
+
+
 def test_custom_check_and_broken_check():
     @vm.check("Row count", labels={"rows": ("Rows", "int")})
     def row_count(ctx):

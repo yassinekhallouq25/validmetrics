@@ -14,7 +14,7 @@ from ..calc.storage import plain, with_columns
 from . import mixups
 
 
-def _names(columns) -> list:
+def as_names(columns) -> list:
     """The names of columns, from any kind of list. One name alone counts as a list of one."""
     if columns is None:
         return []
@@ -66,8 +66,8 @@ class Dataset:
 
         self.df, self.given = with_columns(df, {c: plain(df[c]) for c in df.columns}), df
         self.label = label
-        self.cat_features = _names(cat_features)
-        self.text_features = _names(text_features)
+        self.cat_features = as_names(cat_features)
+        self.text_features = as_names(text_features)
         self.datetime = datetime
         self.index = index
         self.prediction = prediction
@@ -77,7 +77,7 @@ class Dataset:
 
         roles = [c for _, c in self._roles()]
         self.features = (
-            [c for c in df.columns if c not in roles] if features is None else _names(features)
+            [c for c in df.columns if c not in roles] if features is None else as_names(features)
         )
         self.inputs = self.features  # what the model gets, also when a check looks at fewer
         wanted = [*roles, *self.features, *self.cat_features, *self.text_features]
@@ -89,7 +89,7 @@ class Dataset:
     @property
     def proba_columns(self) -> list:
         """The columns with probabilities, however ``proba`` names them."""
-        return _names(self.proba.values() if isinstance(self.proba, dict) else self.proba)
+        return as_names(self.proba.values() if isinstance(self.proba, dict) else self.proba)
 
     def _roles(self) -> list:
         """(role, column) for each column that is no feature. The answers come first."""

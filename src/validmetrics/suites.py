@@ -8,6 +8,7 @@ from typing import Any, List, Optional, Sequence, Union
 
 from . import checks as C
 from .core import NOT_APPLICABLE, Check
+from .core.check import unpacked
 from .data import Context
 from .report import Report, feature_profiles
 from .snippets import source
@@ -31,12 +32,12 @@ class Suite:
 
     def without(self, *names: Union[str, type]) -> Suite:
         """Copy of the suite without the given checks: classes, their names, or your own names."""
-        drop = {n if isinstance(n, str) else n.__name__ for n in names}
+        drop = {n if isinstance(n, str) else n.__name__ for n in unpacked(names)}
         return Suite(self.name, [copy.copy(c) for c in self.checks if not {c.id, c.name} & drop])
 
     def require(self, *names: Union[str, type]) -> Suite:
         """Say which checks have to give a verdict (see ``Check.require``)."""
-        for name in names:
+        for name in unpacked(names):
             for c in self._called(name):
                 c.require()
         return self

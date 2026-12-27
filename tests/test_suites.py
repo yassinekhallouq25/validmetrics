@@ -96,6 +96,15 @@ def test_a_copy_of_a_suite_has_its_own_limits(another):
     assert share == [0.3, 0.9] and suite.run(cur)["FeatureDrift"].status == "skip"
 
 
+def test_checks_can_be_named_one_by_one_or_in_a_list():
+    names = ["LabelDrift", "Feature drift"]
+    for given in (names, [names], [[vm.LabelDrift, vm.FeatureDrift]]):
+        left = vm.drift_suite().without(*given)
+        assert not {"LabelDrift", "FeatureDrift"} & {c.id for c in left.checks}
+        rep = vm.drift_suite().require(*given[:1]).run(frame01(), frame01(seed=1))
+        assert rep["LabelDrift"].status == "fail" and "You require" in rep["LabelDrift"].summary
+
+
 def test_names_that_look_like_numbered_ones():
     checks = [vm.DuplicateRows().named(name) for name in ("A", "A", "A (2)")]
     rep = vm.Suite("Keys", checks).run(frame01())

@@ -32,6 +32,12 @@ from .results import CheckResult, Measured, Shown
 from .status import ERROR, FAIL, INFO, NOT_APPLICABLE, PASS, SKIP, WARN
 
 
+def unpacked(names: Sequence) -> tuple:
+    """Those of ``f("a", "b")``, also when they came as one list: ``f(["a", "b"])``."""
+    in_a_list = len(names) == 1 and isinstance(names[0], (list, set, pd.Index))
+    return tuple(names[0] if in_a_list else names)
+
+
 class Check:
     """Base class. A subclass sets the texts below and has up to three methods.
 
@@ -112,12 +118,12 @@ class Check:
 
     def only(self, *columns) -> Check:
         """Look at these features and no others. The model still gets all of them."""
-        self._only = columns
+        self._only = unpacked(columns)
         return self
 
     def ignore(self, *columns) -> Check:
         """Leave these features out of this check. The model still gets them."""
-        self._ignored = columns
+        self._ignored = unpacked(columns)
         return self
 
     def require(self) -> Check:
