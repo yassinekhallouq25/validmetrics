@@ -130,3 +130,17 @@ def test_a_data_check_does_not_look_at_how_the_reference_is_stored():
     beside = vm.full_suite().run(df, coarse)
     for r in alone.results:
         assert beside[r.key].summary == r.summary
+
+
+def test_a_kind_can_be_chosen_on_either_side():
+    df = frame01(600).assign(code=lambda d: np.arange(600) % 9, note="a b")
+
+    def kinds(now, old):
+        rep = vm.drift_suite().run(ds(df, **now), ds(df, **old))
+        return {c: rep.features[c]["kind"] for c in ("code", "note")}
+
+    chosen, none = dict(cat_features=["code"], text_features=["note"]), {}
+    assert kinds(none, none) == {"code": "num", "note": "cat"}
+    assert kinds(chosen, none) == kinds(none, chosen) == {"code": "cat", "note": "text"}
+    # When they disagree, the reference decides, as it does for all types.
+    assert kinds(chosen, dict(text_features=["code"]))["code"] == "text"

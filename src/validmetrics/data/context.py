@@ -48,8 +48,11 @@ class Context:
         self.seed, self.positive = seed, positive
         self.examples = examples  # whether the report may show rows of the data
         base = reference or current
-        # The reference decides column types, so both sides are always compared alike.
-        self.kinds = {c: base.kind(c) for c in base.features}
+        # The reference decides column types, so both sides are always compared alike. Only your own
+        # choice for the current data comes before what the reference looks like.
+        self.kinds = {
+            c: base.chosen_kind(c) or current.chosen_kind(c) or base.kind(c) for c in base.features
+        }
         for c in current.features:
             self.kinds.setdefault(c, current.kind(c))
         self.target = Target(self.sides, model, positive)

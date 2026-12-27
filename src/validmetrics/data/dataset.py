@@ -120,10 +120,12 @@ class Dataset:
         out.features = list(features)
         return out
 
-    def kind(self, column) -> str:
-        """How a column is treated: num, cat, text or date. Your own choice comes first."""
+    def chosen_kind(self, column) -> Optional[str]:
+        """What ``cat_features`` and ``text_features`` say about a column."""
         if column in self.cat_features:
             return CAT
-        if column in self.text_features:
-            return TEXT
-        return infer_kind(self.df[column])
+        return TEXT if column in self.text_features else None
+
+    def kind(self, column) -> str:
+        """How a column is treated: num, cat, text or date. Your own choice comes first."""
+        return self.chosen_kind(column) or infer_kind(self.df[column])
