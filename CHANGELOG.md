@@ -1,5 +1,16 @@
 # Changes
 
+## 0.14.1
+
+**Fewer alerts on real data.** On 30 weeks of real flights, 0.14.0 had a drift alert in 29 of them, because the weather is another one every week. Now there are two alerts, and both are about something: a hot July that the model had never seen, and scores that fall from September on. [examples/flights.py](examples/flights.py) shows it.
+
+- `Reference(data, model, every="7D")` checks each week of the training data against the others, and learns how much normal weeks differ. Limits that they would break give way. Drift gets one limit for each feature.
+- An alert is over when its check was fine twice in a row, and no longer after once. A value close to its limit made news every week.
+- `OutOfRange` only skips the wait when values are far off, such as cents for euros. A few degrees more are no broken data.
+- The summary of `MultivariateDrift` names the feature that gives it away most.
+- `IdentifierLeakage` no longer reports the position of rows that are sorted by date. It is the date once more.
+- `BatchSize(earlier=...)` was `BatchSize(usual=...)`.
+
 ## 0.14.0
 
 **For models in production.** [From release to production](docs/PRODUCTION.md) explains all of it.
