@@ -51,7 +51,7 @@ class RowRules(Check):
         ]
 
     def measure(self, ctx):
-        got = judge(ctx.current.df, self.rules)  # one column per rule
+        got = judge(ctx.current.given, self.rules)  # one column per rule
         judged, follow = got.notna(), got.fillna(True).to_numpy(dtype=bool)
         share = {name: float(got[name].mean()) for name in got if judged[name].any()}
         left_out = {name: "no values" for name in got if name not in share}

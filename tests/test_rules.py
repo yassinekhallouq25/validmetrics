@@ -1,5 +1,8 @@
 """Rules for rows."""
 
+from datetime import date
+from decimal import Decimal
+
 import pandas as pd
 import pytest
 
@@ -40,6 +43,36 @@ def test_rules(rule, good, bad):
     df = pd.DataFrame({"v": pd.Series([*good, *bad, None], dtype=object)})
     assert rule(df, "v").tolist()[:-1] == [True] * len(good) + [False] * len(bad)
     assert rule(df, "v").isna().iloc[-1]
+
+
+def test_one_gap_leaves_whole_numbers_whole():
+    """To pandas, 75001 becomes 75001.0 when another cell of the column is empty."""
+    df = pd.DataFrame({"zip": [75001, None, 1234], "words": [["75001"], [], []]})
+    seen = []
+    rules = [
+        r.matches(r"^\d{5}$"),
+        r.length(5, 5),
+        r.ends_with("1"),
+        r.has_words_from("words"),
+        r.custom("short", lambda v: seen.append(v) or len(str(v)) == 5),
+    ]
+    for rule in rules:
+        assert rule(df, "zip").tolist() == [True, pd.NA, False], rule.name
+    assert [type(v) for v in seen] == [int, int]
+    assert rules[0](df[["zip"]].dropna(), "zip").tolist() == [True, False]  # decimals all the same
+    half = pd.DataFrame({"v": [0.5, 1.0, None]})
+    assert r.matches(r"^0\.5$")(half, "v").tolist() == [True, False, pd.NA]
+
+
+def test_a_rule_of_your_own_gets_the_values_as_you_have_them():
+    df = pd.DataFrame({"price": [Decimal("1.50"), Decimal("1.505")], "day": [date(2026, 1, 1)] * 2})
+    rules = {
+        "price": r.custom("cents", lambda v: -v.as_tuple().exponent <= 2),
+        "day": r.custom("this year", lambda v: v >= date(2026, 1, 1)),
+    }
+    res = vm.RowRules(rules).run(df)
+    assert list(res.metrics[f"pass.{c}"] for c in ("price cents", "day this year")) == [0.5, 1]
+    assert res.rows.tolist() == [False, True]
 
 
 def test_rules_across_columns():

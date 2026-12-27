@@ -13,8 +13,11 @@ from typing import Any, Callable, Iterable, List, NamedTuple
 
 import numpy as np
 import pandas as pd
+from pandas.api import types as pt
 
+from .calc.storage import with_columns
 from .calc.text import LINK
+from .calc.values import EXACT, name_of
 from .wording import numbered
 
 
@@ -36,15 +39,26 @@ class Rule:
         here = s.notna()
         out = pd.Series(pd.NA, index=s.index, dtype="boolean")
         if here.any():
-            out[here] = np.asarray(self.fn(df[here], column), dtype=bool)
+            known = df if here.all() else _without_gaps(df, column, here)
+            out[here] = np.asarray(self.fn(known, column), dtype=bool)
         return out
 
 
 # ---- shared by the rules below ----
 
 
+def _without_gaps(df: pd.DataFrame, column, here: pd.Series) -> pd.DataFrame:
+    """The rows with a value. One gap makes pandas store the zip code 75001 as 75001.0, and here it
+    is a whole number again."""
+    known = df[here]
+    v = known[column]
+    if pt.is_float_dtype(v) and ((v % 1 == 0) & (v.abs() <= EXACT)).all():
+        known = with_columns(known, {column: v.astype("int64")})
+    return known
+
+
 def _text(name, test) -> Rule:
-    return Rule(name, lambda df, c: [bool(test(str(v))) for v in df[c]])
+    return Rule(name, lambda df, c: [bool(test(name_of(v))) for v in df[c]])
 
 
 def _pairs(name, other, test) -> Rule:
@@ -221,7 +235,7 @@ def _listed(other, how, want) -> Rule:
 
     def one(text, words):
         words = words if isinstance(words, (list, tuple, set, np.ndarray)) else [words]
-        return join(_whole_word(str(w)).search(str(text)) for w in words) == want
+        return join(_whole_word(name_of(w)).search(name_of(text)) for w in words) == want
 
     start = f"has {how}" if want else "does not have any"
     return _pairs(f"{start} of the words in {other}", other, one)
