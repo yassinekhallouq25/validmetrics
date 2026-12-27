@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import validmetrics as vm
 from samples import frame01, weekly
 from validmetrics.cli import main
 
@@ -129,3 +130,9 @@ def test_cli_says_when_a_file_has_another_separator(ending, sep, said, tmp_path,
     assert said in capsys.readouterr().err
     frame01()[["a"]].to_csv(path, index=False)  # one column alone is fine
     assert main(["run", "--current", str(path), "--suite", "integrity"]) == 0
+
+
+def test_cli_knows_its_version(capsys):
+    with pytest.raises(SystemExit) as end:
+        main(["--version"])
+    assert end.value.code == 0 and capsys.readouterr().out == f"validmetrics {vm.__version__}\n"

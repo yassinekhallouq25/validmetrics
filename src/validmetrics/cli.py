@@ -17,6 +17,7 @@ from .monitoring import Monitor, Reference
 from .monitoring.monitor import overdue
 from .report import History, ValidationFailed
 from .suites import SUITES
+from .version import __version__
 
 SEPARATORS = {",": "a comma", ";": "a semicolon", "\t": "a tab", "|": "a vertical bar"}
 
@@ -47,6 +48,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog="Exit code 1 means that a check failed or that there is an alert. 2 means that the "
         "input can't be read, or that nothing could be judged with it.",
     )
+    parser.add_argument("--version", action="version", version=f"validmetrics {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     _options_of_run(commands.add_parser("run", help="run a suite on data files"))
     trends = commands.add_parser("history", help="draw stored runs as trends")
