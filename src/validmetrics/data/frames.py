@@ -42,11 +42,14 @@ class Frames:
         return self._tables[which]
 
     def _described(self, which: str, column) -> pd.DataFrame:
-        """The numbers that describe a text column."""
-        key = (which, column)
+        """The numbers that describe a text column, such as 'note: length'. When you have columns
+        that start like this, it is 'note: text length'."""
+        yours = (str(c) for ds in self._sides.values() for c in ds.df)
+        prefix = f"{column}: "
+        prefix += "text " if any(c.startswith(prefix) for c in yours) else ""
+        key = (which, column, prefix)
         if key not in self.texts:
-            s = self._sides[which].df[column]
-            self.texts[key] = describe_text(s).add_prefix(f"{column}: ")
+            self.texts[key] = describe_text(self._sides[which].df[column]).add_prefix(prefix)
         return self.texts[key]
 
     @property
@@ -76,7 +79,8 @@ class Frames:
         if column in self._feature_kinds:
             return column
         texts = (c for c, kind in self._feature_kinds.items() if kind == TEXT)
-        return next((c for c in texts if str(column).startswith(f"{c}: ")), column)
+        found = (c for c in texts if str(column).startswith(f"{c}: "))
+        return max(found, key=lambda c: len(str(c)), default=column)  # 'a: b' before 'a'
 
     def aspect(self, column) -> str:
         """'Length: ' for the column 'note: length', and nothing for a plain feature."""
