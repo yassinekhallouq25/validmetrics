@@ -190,7 +190,10 @@ class ModelComparison(ModelCheck):
         answers, speed = {}, {}
         for name, m in self.models.items():
             start = time.perf_counter()
-            answers[name] = ctx.with_model(m).predictions.answers(X)
+            try:
+                answers[name] = ctx.with_model(m).predictions.answers(X)
+            except Exception as e:
+                raise ValueError(f"The model {name!r} can't be compared. {e}") from e
             speed[name] = (time.perf_counter() - start) / len(X) * 1e6
 
         score, score_rows = self._scorers(y, answers, classify)

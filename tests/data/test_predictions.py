@@ -71,6 +71,23 @@ def test_what_a_model_returns_is_checked_too():
         assert res.status == "error" and re.search(message, res.summary), res.summary
 
 
+def test_a_model_that_fails_says_what_it_was_given(model):
+    class Native:
+        """Such as a Booster of XGBoost, which takes a matrix of its own kind."""
+
+        def predict(self, data):
+            raise TypeError(f"Expecting a matrix,\n  got {type(data).__name__}")
+
+    cur = ds(frame01(300))
+    failed = vm.ClassificationQuality().run(cur, model=Native())
+    assert failed.status == "error" and failed.summary == (
+        "ValueError: predict failed on a DataFrame with a, b and c: TypeError: Expecting a matrix, "
+        "got DataFrame"
+    )
+    both = vm.ModelComparison({"old": model, "new": Native()}).run(cur)
+    assert "The model 'new' can't be compared. predict failed" in both.summary
+
+
 # ---- probabilities ----
 
 

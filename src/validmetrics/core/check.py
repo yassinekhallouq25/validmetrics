@@ -222,8 +222,8 @@ class Check:
         except Unavailable as e:
             res.status, res.summary = SKIP, capital(str(e))
         except Exception as e:  # one broken check must not lose the rest of the report
-            message = e.args[0] if isinstance(e, KeyError) and e.args else e
-            res.status, res.summary = ERROR, f"{type(e).__name__}: {message}"
+            message = str(e.args[0] if isinstance(e, KeyError) and e.args else e)
+            res.status, res.summary = ERROR, f"{type(e).__name__}: {' '.join(message.split())}"
             res.detail = traceback.format_exc()
         if self._required:
             self._insist(res)
