@@ -35,15 +35,18 @@ jobs:
 
   tests:
     name: Python ${{ matrix.python }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false # one failure should not hide the others
       matrix:
-        os: [ubuntu, windows]
-        python: ["3.9", "3.14"]
         include:
-          - {os: ubuntu, python: "3.12"}
+          # Newer versions of Ubuntu have no Python 3.9 any more.
+          - {os: ubuntu-24.04, python: "3.9"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.14"}
+          - {os: windows-latest, python: "3.9"}
+          - {os: windows-latest, python: "3.14"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -56,7 +59,7 @@ jobs:
 
   oldest:
     name: Oldest libraries
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the last one with Python 3.9
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
