@@ -12,7 +12,7 @@ from ..calc.values import in_order
 from ..errors import Unavailable
 from . import mixups
 from .dataset import Dataset
-from .target import Target
+from .target import Target, classes_of
 
 
 class Predictions:
@@ -169,7 +169,7 @@ class Predictions:
         if self._model is None or not hasattr(self._model, "predict_proba"):
             return None
         p = np.asarray(self._model.predict_proba(table), dtype=float)
-        known = getattr(self._model, "classes_", None)
+        known = classes_of(self._model)
         own = in_order(classes) if known is None else list(self._target.named(known))
         if p.size == len(table) and len(own) == 2:  # only that of the positive class
             own = classes if known is None else own
