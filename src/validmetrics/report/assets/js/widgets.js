@@ -92,8 +92,7 @@ function limitsSign() {
   );
 }
 function tally(f) {
-  const n = f.found.length;
-  return h("span", { class: "tally" + (n ? "" : " none"), title: "Problems found" }, n);
+  return h("span", { class: `tally ${f.worst}`, title: "Problems found" }, f.found.length);
 }
 
 // ---- opening and folding ----

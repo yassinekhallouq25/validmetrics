@@ -156,6 +156,9 @@ main > .find {
   color: var(--on);
   background: var(--fail);
 }
+.tally.warn {
+  background: var(--warn);
+}
 .tally.none {
   color: var(--ink2);
   background: color-mix(in srgb, var(--ink) 9%, transparent);

@@ -25,11 +25,16 @@ const judged = ranked
 const checkCalled = (id) => checks.find((c) => c.id === id);
 const byArea = (list) => groups.flatMap((g) => list.filter((c) => c.group === g));
 const features = Object.entries(multi ? data.features : {})
-  .map(([name, f]) => ({
-    name,
-    ...f,
-    found: [...new Set(f.notes.filter((n) => n.bad).map((n) => n.name))],
-  }))
+  .map(([name, f]) => {
+    const bad = f.notes.filter((n) => n.bad),
+      failed = bad.some((n) => checkCalled(n.check).status === "fail");
+    return {
+      name,
+      ...f,
+      found: [...new Set(bad.map((n) => n.name))],
+      worst: failed ? "fail" : bad.length ? "warn" : "none",
+    };
+  })
   .sort((a, b) => b.found.length - a.found.length);
 const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 
