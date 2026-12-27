@@ -1,5 +1,7 @@
 """Checks: your settings, and your own ones."""
 
+import pickle
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -52,6 +54,30 @@ def test_custom_check_and_broken_check():
     assert rep["row_count"].status == "pass" and rep["broken"].status == "error"
     with pytest.raises(vm.ValidationFailed, match="boom"):
         rep.raise_if_failed()
+
+
+class Enough(vm.Check):
+    """Never calls the ``__init__`` of the base, which is easy to forget."""
+
+    name = "Enough rows"
+
+    def __init__(self, least):
+        self.least = least
+
+    def measure(self, ctx):
+        return vm.Measured({"rows": len(ctx.current)})
+
+    def default_conditions(self, found):
+        return [vm.Condition("rows", vm.gte(self.least))]
+
+
+def test_your_own_check_without_the_init_of_the_base():
+    checks = [Enough(10).named("One"), Enough(9999).require(), vm.DuplicateRows()]
+    suite = vm.Suite("Mine", checks).without("DuplicateRows")
+    for each in (suite, pickle.loads(pickle.dumps(suite))):
+        assert [r.status for r in each.run(frame01(100)).results] == ["pass", "fail"]
+    with pytest.raises(TypeError):
+        vm.DuplicateRows("nonsense")
 
 
 def test_a_result_prints_in_one_line():

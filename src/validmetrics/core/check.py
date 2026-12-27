@@ -52,7 +52,9 @@ class Check:
     certain = False  # True when a failure is never chance, so that an alert needn't wait
     goal: tuple = ()  # (metric, lte or gte): how good is good enough, which only you can say
 
-    def __init__(self):
+    def __new__(cls, *_, **__):
+        # Not in __init__, because a check of your own can forget to call that one.
+        self = super().__new__(cls)
         self._custom: List[Condition] = []
         self._use_defaults = True
         self._only: tuple = ()
@@ -60,6 +62,10 @@ class Check:
         self._required = False
         self._key = ""
         self.usual: dict = {}  # {metric: (low, high)}, how far normal data goes. See ``Reference``
+        return self
+
+    def __init__(self):
+        """Settings of a check go here, and stay there as attributes."""
 
     @property
     def id(self) -> str:
