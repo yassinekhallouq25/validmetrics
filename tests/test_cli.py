@@ -100,3 +100,14 @@ def test_cli_monitors_batches(tmp_path, capsys):
     assert main([*watch, "--current", week(5), "--about", "churn"]) == 2
     assert main(["monitor", "--reference", week(6), "--history", runs, "--current", week(6)]) == 2
     assert "is no saved reference" in capsys.readouterr().err
+
+
+def test_cli_makes_the_folders_it_writes_to(tmp_path, capsys):
+    data, new = tmp_path / "data.csv", tmp_path / "new"
+    frame01().to_csv(data, index=False)
+    files = {"--html": new / "a" / "r.html", "--json": new / "b" / "r.json"}
+    args = ["run", "--current", str(data), "--label", "y", "--suite", "integrity"]
+    assert main(args + [str(part) for pair in files.items() for part in pair]) == 0
+    out = new / "c" / "reference.json.gz"
+    assert main(["reference", "--data", str(data), "--label", "y", "--out", str(out)]) == 0
+    assert all(path.exists() for path in (*files.values(), out))

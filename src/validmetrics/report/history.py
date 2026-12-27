@@ -12,7 +12,7 @@ from typing import Iterator, List, Optional, Tuple
 import pandas as pd
 
 from .export import as_run
-from .page import iframe, render, save_page
+from .page import iframe, render, save_text
 from .report import Report
 from .trends import over_time
 
@@ -116,7 +116,7 @@ class History:
         return render(self._payload(name))
 
     def save_html(self, path, name: Optional[str] = None) -> str:
-        return save_page(self.to_html(name), path)
+        return save_text(self.to_html(name), path)
 
     def _repr_html_(self) -> str:
         return iframe(render(self._payload(None, compact=True)), 640)

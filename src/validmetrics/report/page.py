@@ -81,9 +81,9 @@ def iframe(page: str, height: int) -> str:
     )
 
 
-def save_page(page: str, path) -> str:
-    """Write a page and return its absolute path."""
+def save_text(text: str, path) -> str:
+    """Write a page or the results, make the folder for it, and return the absolute path."""
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(page, encoding="utf-8")
+    p.write_text(text, encoding="utf-8")
     return str(p.resolve())

@@ -145,6 +145,7 @@ class Reference:
         }
         text = json.dumps(content, ensure_ascii=False, default=_plain)
         path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
         return path
 

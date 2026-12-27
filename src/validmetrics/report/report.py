@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
@@ -13,7 +12,7 @@ from ..core.results import CheckResult
 from ..core.status import ERROR, FAIL, INFO, ONE, ORDER, SKIP, WARN, WORDS
 from .export import as_data
 from .one_run import one_run, predicts
-from .page import iframe, render, save_page
+from .page import iframe, render, save_text
 from .story import why_not_judged
 
 
@@ -125,7 +124,7 @@ class Report:
     def to_json(self, path=None, indent: int = 2) -> str:
         text = json.dumps(self.to_dict(), indent=indent, ensure_ascii=False, allow_nan=False)
         if path is not None:
-            Path(path).write_text(text, encoding="utf-8")
+            save_text(text, path)
         return text
 
     def to_frame(self) -> pd.DataFrame:
@@ -142,7 +141,7 @@ class Report:
 
     def save_html(self, path) -> str:
         """Write a self-contained page and return its absolute path."""
-        return save_page(self.to_html(), path)
+        return save_text(self.to_html(), path)
 
     def show(self, full: bool = False, height: int = 820):
         """Display in a notebook.
