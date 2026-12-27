@@ -3,7 +3,7 @@
 import pytest
 
 import validmetrics as vm
-from samples import pair01
+from samples import ds, frame01, pair01
 
 
 def test_the_cores_are_counted_in_silence(monkeypatch, capsys, recwarn):
@@ -17,3 +17,10 @@ def test_the_cores_are_counted_in_silence(monkeypatch, capsys, recwarn):
     monkeypatch.setattr("subprocess.run", gone)
     assert vm.MultivariateDrift().run(*pair01()).status == "pass"
     assert capsys.readouterr().err == "" and not recwarn.list
+
+
+def test_the_feature_that_gives_it_away_knows():
+    cur, ref = pair01()
+    assert not vm.MultivariateDrift().run(cur, ref).features
+    res = vm.MultivariateDrift().run(ds(frame01(seed=1, shift=2)), ref)
+    assert "a gives it away most" in res.summary and list(res.features) == ["a"]

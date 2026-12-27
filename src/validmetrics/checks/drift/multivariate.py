@@ -105,6 +105,9 @@ class MultivariateDrift(DriftCheck):
             blocks = [B.bars(title, items, "num", note=note, features=True)]
         said = f"A model {word} tell the two datasets apart "
         said += f"(AUC {fmt_value(auc)}, where 0.5 is a coin flip)."
+        notes = {}
         if auc >= 0.6 and found.clues:
-            said += f" {next(iter(found.clues))} gives it away most."
-        return Shown(said, blocks)
+            first = next(iter(found.clues))
+            said += f" {first} gives it away most."
+            notes = {first: [("Tells the two datasets apart best of all features", True)]}
+        return Shown(said, blocks, notes)
