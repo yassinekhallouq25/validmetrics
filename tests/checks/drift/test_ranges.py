@@ -1,5 +1,8 @@
 """Values outside the known range."""
 
+import numpy as np
+import pandas as pd
+
 import validmetrics as vm
 from samples import ds, frame
 
@@ -21,3 +24,12 @@ def test_out_of_range():
     cur.loc[:199, "a"] *= 1000  # another unit
     res = vm.OutOfRange().run(ds(cur), ds(ref))
     assert res.status == "fail" and list(res.features) == ["a"]
+
+
+def test_only_values_that_are_far_off_are_certainly_broken():
+    """A hot summer leaves the range of a winter, and cents for euros leave it far behind."""
+    rng = np.random.default_rng(0)
+    winter = pd.DataFrame({"t": rng.uniform(0, 10, 2000)})
+    for values, certain in ((winter["t"] + 3, False), (winter["t"] * 100, True)):
+        res = vm.OutOfRange().run(pd.DataFrame({"t": values}), winter)
+        assert (res.status, res.certain) == ("fail", certain)

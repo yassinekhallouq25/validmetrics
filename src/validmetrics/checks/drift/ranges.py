@@ -18,7 +18,6 @@ from .base import DriftCheck
 
 class OutOfRange(DriftCheck):
     name = "Out-of-range values"
-    certain = True
     question = "Do numbers fall outside the range the reference had?"
     advice = (
         "The model has never seen such values, so its answers there are guesses. Check units and "
@@ -39,6 +38,11 @@ class OutOfRange(DriftCheck):
             Condition("max_outside_share", lte(0.01), WARN),
             Condition("max_outside_share", lte(0.1), FAIL),
         ]
+
+    def is_certain(self, found):
+        """Many values that are far off, such as cents for euros. A few degrees more in summer
+        leave the range too, and that is no broken data."""
+        return any(r.share * r.far / r.values > 0.1 for r in found.outside)
 
     def measure(self, ctx):
         cols = ctx.features_of(NUM)

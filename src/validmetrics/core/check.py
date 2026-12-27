@@ -76,6 +76,10 @@ class Check:
         """What to say about the numbers, and what to draw."""
         return Shown()
 
+    def is_certain(self, found: Measured) -> bool:
+        """Whether this failure can't be chance, for a check that has to look closer."""
+        return self.certain
+
     # ---- your settings ----
 
     def expect(self, metric: str, op: Op, severity: str = FAIL) -> Check:
@@ -203,6 +207,7 @@ class Check:
         found = self.measure(ctx)
         found.names = ctx.names
         res.metrics, res.data = found.metrics, found.data
+        res.certain = self.is_certain(found)
         res.labels = {m: self.label_of(m) for m in found.metrics}
 
         judged = self._judge(found)
