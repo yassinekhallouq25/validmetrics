@@ -7,6 +7,7 @@ from typing import NamedTuple
 from pandas.api import types as pt
 
 from ...calc.kinds import DATE, KIND_WORDS, NUM
+from ...calc.values import is_number, is_yes_or_no
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
 from ...errors import Unavailable
@@ -50,6 +51,8 @@ class SchemaMatch(DriftCheck):
         new = [c for c in now.features if c not in old.features]
         retyped = []
         for c in ctx.shared_features:
+            if not all(ds.df[c].notna().any() for ds in (old, now)):
+                continue  # an empty column has no type, and other checks tell that it is empty
             before, after = self._type(old, c), self._type(now, c)
             if before != after and {before, after} != {"category", "text"}:
                 retyped.append(_Retyped(str(c), before, after))
@@ -74,9 +77,10 @@ class SchemaMatch(DriftCheck):
 
     @staticmethod
     def _type(ds, column) -> str:
+        s = ds.df[column]
         # Few distinct values can turn a number into a category; that alone is not a type change.
-        if pt.is_numeric_dtype(ds.df[column]):
+        if is_number(s) or is_yes_or_no(s):
             return KIND_WORDS[NUM]
         kind = ds.kind(column)
-        as_text = kind == DATE and not pt.is_datetime64_any_dtype(ds.df[column])
+        as_text = kind == DATE and not pt.is_datetime64_any_dtype(s)
         return "date as text" if as_text else KIND_WORDS[kind]

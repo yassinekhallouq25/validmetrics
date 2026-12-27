@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections import defaultdict
+from typing import Iterator, NamedTuple
 
 import numpy as np
 import pandas as pd
 
 from ...calc.relations import associations
-from ...calc.values import distinct
+from ...calc.rows import row_keys
+from ...calc.values import EXACT, distinct, is_number
 from ...core import WARN, Condition, Coverage, Measured, Shown, eq
 from ...display import blocks as B
 from ...display.examples import pairs_to_draw
@@ -22,29 +24,61 @@ from .base import DataCheck
 class _Coded(NamedTuple):
     """The values of a column, written so that they can be compared with those of another."""
 
+    values: np.ndarray  # a number for each, the same for 1, 1.0 and "1"
     codes: np.ndarray  # numbered in the order of appearance
-    values: np.ndarray
     distinct: int
 
     @classmethod
     def of(cls, s: pd.Series) -> _Coded:
-        t = s.astype(object).where(s.notna(), None).map(cls._plain)
-        codes = pd.factorize(t)[0]
-        return cls(codes, t.fillna("\0").to_numpy(), len(np.unique(codes)))
+        if not is_number(s) and s.dtype.kind != "M":
+            s = cls._as_numbers(s)
+        values = row_keys(s.to_frame()).to_numpy()
+        codes, known = pd.factorize(values)
+        return cls(values, codes, len(known))
 
     @staticmethod
-    def _plain(v):
-        """1 and 1.0 count as the same value."""
-        if v is None:
-            return v
-        return str(float(v)) if isinstance(v, (int, float)) else str(v)
+    def _as_numbers(s: pd.Series) -> pd.Series:
+        """Numbers, for a column that has them as text. pandas 1 would round some of them."""
+        try:
+            v = s.astype(object).where(s.notna(), np.nan).to_numpy().astype(float)
+        except (TypeError, ValueError):
+            return s
+        same_gaps = np.array_equal(np.isnan(v), s.isna())
+        exact = np.abs(np.nan_to_num(v)).max() < EXACT
+        return pd.Series(v, index=s.index) if same_gaps and exact else s
+
+    @property
+    def content(self) -> np.ndarray:
+        """What a copy has in common with it: the same groups, whatever they are called. They prove
+        nothing where nearly every value is different."""
+        return self.codes if self.distinct <= 0.5 * len(self.codes) else self.values
+
+    @property
+    def can_be_close(self) -> bool:
+        """Whether nearly equal is worth telling. Two rare classes are both 0 in most rows."""
+        return self.distinct > 20
 
     def same_as(self, other: _Coded) -> float:
-        """The share of rows with the same value, or 1 when the same groups go by other names. That
-        proves nothing for columns where nearly every value is different."""
-        if self.distinct <= 0.5 * len(self.codes) and (self.codes == other.codes).all():
+        """The share of rows with the same value, where a copy has 1."""
+        if np.array_equal(self.content, other.content):
             return 1.0
         return float((self.values == other.values).mean())
+
+
+def _worth_comparing(coded: dict, seed: int) -> Iterator[tuple]:
+    """(column, the ones before it that it may repeat), without a look at every two of them.
+
+    A copy has the same content. One with a few changes has the same values in most of the 2,000
+    rows that are looked at here.
+    """
+    names, before = list(coded), defaultdict(list)
+    rows = np.random.default_rng(seed).permutation(len(coded[names[0]].values))[:2000]
+    few = np.stack([c.values[rows] for c in coded.values()])
+    for i, c in enumerate(coded.values()):
+        found = before[hash(c.content.tobytes())]
+        near = (few[:i] == few[i]).mean(axis=1) > 0.97 if c.can_be_close else np.array([])
+        yield names[i], [names[j] for j in sorted({*found, *np.flatnonzero(near)})]
+        found.append(i)
 
 
 class _Repeat(NamedTuple):
@@ -75,13 +109,13 @@ class DuplicateColumns(DataCheck):
                 coded[c] = one
         if len(coded) < 2:
             raise Unavailable("Needs at least two features that vary")
-        repeats, useless, names = [], [], list(coded)
-        for i, a in enumerate(names):
-            for b in names[:i]:
+        repeats, useless = [], []
+        for a, others in _worth_comparing(coded, ctx.seed):
+            for b in others:
                 same = coded[a].same_as(coded[b])
                 if same >= 0.99 and len(some) < len(df):  # look at the other rows too
                     same = _Coded.of(df[a]).same_as(_Coded.of(df[b]))
-                if same == 1 or same >= 0.99 and coded[a].distinct > 20:
+                if same == 1 or same >= 0.99 and coded[a].can_be_close:
                     repeats.append(_Repeat(str(b), str(a), same))
                     if same == 1:
                         useless.append(a)

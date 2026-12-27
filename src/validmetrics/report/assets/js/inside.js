@@ -25,11 +25,16 @@ const judged = ranked
 const checkCalled = (id) => checks.find((c) => c.id === id);
 const byArea = (list) => groups.flatMap((g) => list.filter((c) => c.group === g));
 const features = Object.entries(multi ? data.features : {})
-  .map(([name, f]) => ({
-    name,
-    ...f,
-    found: [...new Set(f.notes.filter((n) => n.bad).map((n) => n.name))],
-  }))
+  .map(([name, f]) => {
+    const bad = f.notes.filter((n) => n.bad),
+      failed = bad.some((n) => checkCalled(n.check).status === "fail");
+    return {
+      name,
+      ...f,
+      found: [...new Set(bad.map((n) => n.name))],
+      worst: failed ? "fail" : bad.length ? "warn" : "none",
+    };
+  })
   .sort((a, b) => b.found.length - a.found.length);
 const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 
@@ -38,9 +43,10 @@ const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 function insideCheck(c) {
   return [
     c.question && h("p", { class: "question" }, c.question),
+    whatToDo(c),
     conditionsOf(c),
     overTime ? [c.blocks.slice(0, 1).map(block), trends(c.blocks.slice(1))] : c.blocks.map(block),
-    whatToDo(c),
+    fineAsItIs(c),
     relatedTo(c),
     c.detail && h("details", {}, h("summary", {}, "Show the error"), h("pre", {}, c.detail)),
     c.metrics.length > 0 &&
@@ -69,20 +75,20 @@ function insideCheck(c) {
 
 const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
 function whatToDo(c) {
-  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix || c.accept)) return null;
+  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix)) return null;
   return h(
     "div",
     { class: "advice" },
     h("h4", {}, "What to do"),
     c.advice && h("p", {}, c.advice),
     c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
-    c.gauges.length > 0 &&
-      c.accept &&
-      codeBox(
-        `Fine as it is? Then move the limit and run ${multi ? "the suite" : "it"} again:`,
-        c.accept,
-      ),
   );
+}
+// For who has seen it all and doesn't mind.
+function fineAsItIs(c) {
+  if (!["fail", "warn"].includes(c.status) || !c.accept || !c.gauges.length) return null;
+  const again = `Then move the limit and run ${multi ? "the suite" : "it"} again:`;
+  return h("div", { class: "block" }, h("h4", {}, "Fine as it is?"), codeBox(again, c.accept));
 }
 
 // The other problems of the features that this check has a problem with.
@@ -178,7 +184,7 @@ function allConditions() {
       "p",
       { class: "note" },
       "To set your own limit, name the metric in expect():",
-      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", ma.lt(0.2))'),
+      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", vm.lt(0.2))'),
     ),
   ];
 }

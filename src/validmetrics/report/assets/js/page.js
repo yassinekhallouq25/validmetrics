@@ -49,17 +49,39 @@ function heading() {
   );
 }
 
+// The logo without its name: a V on the scale that every check has.
+const logo = () =>
+  s(
+    "svg",
+    { class: "logo", viewBox: "0 0 64 64", role: "img", "aria-label": "Made with validmetrics" },
+    s("path", { class: "v", d: "M9 5h12l11 23.5L43 5h12L36.5 43h-9z" }),
+    [
+      ["fail", 2, 10],
+      ["warn", 14, 12],
+      ["pass", 28, 34],
+    ].map(([kind, x, width]) => s("rect", { class: kind, x, y: 49, width, height: 10, rx: 2 })),
+  );
+
+const top = () =>
+  h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton));
+
 function buildPage() {
   const to = (key) => () => go(key, "list");
-  addItem("", to(""), h("span", {}, "Overview"));
-  addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
-  if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
-  for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
+  addPart("", to(""), streaksIcon(), "Overview");
+  addPart(ALL_PLOTS, to(ALL_PLOTS), plotsIcon(), "All plots");
+  if (conditions) addPart(conditions.key, to(conditions.key), limitsSign(), conditions.name);
+  SECTIONS.filter((q) => !q.inTurn).forEach(addSection);
+  for (const c of checks) addItem(c.key, to(c.key), h("span", {}, c.name));
   for (const p of plots)
-    addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));
+    addItem(p, p.el.click.bind(p.el), picture(chartIcon(p.block)), h("span", {}, p.name));
   for (const { name } of features) {
     const f = widgets.get("feature=" + name);
-    addItem(f.key, to(f.key), tally(f.feature), h("span", { class: "clip", title: name }, name));
+    addItem(
+      f.key,
+      to(f.key),
+      picture(tally(f.feature)),
+      h("span", { class: "clip", title: name }, name),
+    );
   }
   list.addEventListener(
     "keydown",
@@ -67,11 +89,7 @@ function buildPage() {
   );
   const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
     side = h("div", { class: "side" }, kinds, list, KEYS);
-  app.append(
-    h("header", { class: "top" }, heading(), themeButton),
-    strip(),
-    h("div", { class: "panes" }, side, results),
-  );
+  app.append(top(), strip(), h("div", { class: "panes" }, side, results), toList);
   // Where there is no room for the list, the search stands above the results.
   const slim = matchMedia("(max-width: 980px)");
   const placeSearch = () => (compact || slim.matches ? results.prepend(find) : list.before(find));
@@ -79,6 +97,7 @@ function buildPage() {
   slim.addEventListener("change", placeSearch);
   show({});
   showPlace();
+  addEventListener("scroll", follow, { passive: true });
   addEventListener("resize", () => moveThumb(true));
   addEventListener("keydown", onKey);
   if (compact) return;
@@ -92,6 +111,8 @@ function buildPage() {
 
 root.classList.toggle("compact", compact);
 if (multi) buildPage();
+else if (!checks.length)
+  app.append(top()); // no check fits the data, and the heading says why
 else {
   // A report of one check is one open widget.
   const [w] = widgets.values();

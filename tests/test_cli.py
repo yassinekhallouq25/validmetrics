@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
+import validmetrics as vm
 from samples import frame01, weekly
 from validmetrics.cli import main
 
@@ -100,3 +102,37 @@ def test_cli_monitors_batches(tmp_path, capsys):
     assert main([*watch, "--current", week(5), "--about", "churn"]) == 2
     assert main(["monitor", "--reference", week(6), "--history", runs, "--current", week(6)]) == 2
     assert "is no saved reference" in capsys.readouterr().err
+
+
+def test_cli_makes_the_folders_it_writes_to(tmp_path, capsys):
+    data, new = tmp_path / "data.csv", tmp_path / "new"
+    frame01().to_csv(data, index=False)
+    files = {"--html": new / "a" / "r.html", "--json": new / "b" / "r.json"}
+    args = ["run", "--current", str(data), "--label", "y", "--suite", "integrity"]
+    assert main(args + [str(part) for pair in files.items() for part in pair]) == 0
+    out = new / "c" / "reference.json.gz"
+    assert main(["reference", "--data", str(data), "--label", "y", "--out", str(out)]) == 0
+    assert all(path.exists() for path in (*files.values(), out))
+
+
+@pytest.mark.parametrize(
+    "ending,sep,said",
+    [
+        ("csv", ";", "a semicolon between its columns. Save it with a comma"),
+        ("csv", "\t", "a tab between its columns. Save it with a comma"),
+        ("tsv", ",", "a comma between its columns. Save it with a tab"),
+    ],
+)
+def test_cli_says_when_a_file_has_another_separator(ending, sep, said, tmp_path, capsys):
+    path = tmp_path / f"data.{ending}"
+    frame01().to_csv(path, index=False, sep=sep, decimal="," if sep == ";" else ".")
+    assert main(["run", "--current", str(path), "--label", "y"]) == 2
+    assert said in capsys.readouterr().err
+    frame01()[["a"]].to_csv(path, index=False)  # one column alone is fine
+    assert main(["run", "--current", str(path), "--suite", "integrity"]) == 0
+
+
+def test_cli_knows_its_version(capsys):
+    with pytest.raises(SystemExit) as end:
+        main(["--version"])
+    assert end.value.code == 0 and capsys.readouterr().out == f"validmetrics {vm.__version__}\n"

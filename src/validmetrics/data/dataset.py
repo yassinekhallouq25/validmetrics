@@ -5,11 +5,20 @@ from __future__ import annotations
 import copy
 from typing import Optional, Sequence, Union
 
+import numpy as np
 import pandas as pd
 from pandas.api.types import is_list_like
 
 from ..calc.kinds import CAT, TEXT, infer_kind
+from ..calc.storage import plain, with_columns
 from . import mixups
+
+
+def as_names(columns) -> list:
+    """The names of columns, from any kind of list. One name alone counts as a list of one."""
+    if columns is None:
+        return []
+    return list(columns) if is_list_like(columns) else [columns]
 
 
 class Dataset:
@@ -23,6 +32,9 @@ class Dataset:
 
     ``proba`` is one column name (probability of the positive class), a dict of
     ``{class: column}``, or a list of columns in sorted class order.
+
+    ``df`` is what the checks look at. Its numbers and dates are stored as such, also when yours
+    came as Python objects. A model gets ``given``, which is your table as you passed it.
     """
 
     def __init__(
@@ -48,11 +60,14 @@ class Dataset:
             raise ValueError("Column names must be unique")
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
+        mixups.reject_values(
+            label=label, prediction=prediction, proba=proba, datetime=datetime, index=index
+        )
 
-        self.df = df
+        self.df, self.given = with_columns(df, {c: plain(df[c]) for c in df.columns}), df
         self.label = label
-        self.cat_features = list(cat_features or [])
-        self.text_features = list(text_features or [])
+        self.cat_features = as_names(cat_features)
+        self.text_features = as_names(text_features)
         self.datetime = datetime
         self.index = index
         self.prediction = prediction
@@ -62,7 +77,7 @@ class Dataset:
 
         roles = [c for _, c in self._roles()]
         self.features = (
-            [c for c in df.columns if c not in roles] if features is None else list(features)
+            [c for c in df.columns if c not in roles] if features is None else as_names(features)
         )
         self.inputs = self.features  # what the model gets, also when a check looks at fewer
         wanted = [*roles, *self.features, *self.cat_features, *self.text_features]
@@ -74,11 +89,7 @@ class Dataset:
     @property
     def proba_columns(self) -> list:
         """The columns with probabilities, however ``proba`` names them."""
-        if self.proba is None:
-            return []
-        if isinstance(self.proba, dict):
-            return list(self.proba.values())
-        return list(self.proba) if is_list_like(self.proba) else [self.proba]
+        return as_names(self.proba.values() if isinstance(self.proba, dict) else self.proba)
 
     def _roles(self) -> list:
         """(role, column) for each column that is no feature. The answers come first."""
@@ -97,10 +108,16 @@ class Dataset:
         """Whether there is anything at all in these columns."""
         return bool(self.df[list(columns)].notna().any(axis=None))
 
-    def with_df(self, df: pd.DataFrame) -> Dataset:
-        """The same roles on other rows."""
+    def with_df(self, df: pd.DataFrame, given: Optional[pd.DataFrame] = None) -> Dataset:
+        """The same roles for another table. ``given`` is what a model gets instead of it."""
         out = copy.copy(self)
-        out.df = df
+        out.df, out.given = df, df if given is None else given
+        return out
+
+    def rows(self, which) -> Dataset:
+        """The same dataset with only some of its rows: True or False for each, or their places."""
+        out, which = copy.copy(self), np.asarray(which)
+        out.df, out.given = self.df.iloc[which], self.given.iloc[which]
         return out
 
     def with_features(self, features: Sequence) -> Dataset:
@@ -109,10 +126,12 @@ class Dataset:
         out.features = list(features)
         return out
 
-    def kind(self, column) -> str:
-        """How a column is treated: num, cat, text or date. Your own choice comes first."""
+    def chosen_kind(self, column) -> Optional[str]:
+        """What ``cat_features`` and ``text_features`` say about a column."""
         if column in self.cat_features:
             return CAT
-        if column in self.text_features:
-            return TEXT
-        return infer_kind(self.df[column])
+        return TEXT if column in self.text_features else None
+
+    def kind(self, column) -> str:
+        """How a column is treated: num, cat, text or date. Your own choice comes first."""
+        return self.chosen_kind(column) or infer_kind(self.df[column])

@@ -7,6 +7,7 @@ import time
 import traceback
 from typing import Any, List, Optional, Sequence
 
+import numpy as np
 import pandas as pd
 
 from ..data import Context, Dataset
@@ -31,6 +32,19 @@ from .results import CheckResult, Measured, Shown
 from .status import ERROR, FAIL, INFO, NOT_APPLICABLE, PASS, SKIP, WARN
 
 
+def unpacked(names: Sequence) -> tuple:
+    """Those of ``f("a", "b")``, also when they came as one list: ``f(["a", "b"])``."""
+    in_a_list = len(names) == 1 and isinstance(names[0], (list, set, pd.Index))
+    return tuple(names[0] if in_a_list else names)
+
+
+def as_check(c: Any) -> Check:
+    """The same one, or an error for a class or a name in its place."""
+    if isinstance(c, Check):
+        return c
+    raise TypeError(f"{c!r} is not a check. Did you forget the parentheses?")
+
+
 class Check:
     """Base class. A subclass sets the texts below and has up to three methods.
 
@@ -51,7 +65,9 @@ class Check:
     certain = False  # True when a failure is never chance, so that an alert needn't wait
     goal: tuple = ()  # (metric, lte or gte): how good is good enough, which only you can say
 
-    def __init__(self):
+    def __new__(cls, *_, **__):
+        # Not in __init__, because a check of your own can forget to call that one.
+        self = super().__new__(cls)
         self._custom: List[Condition] = []
         self._use_defaults = True
         self._only: tuple = ()
@@ -59,10 +75,19 @@ class Check:
         self._required = False
         self._key = ""
         self.usual: dict = {}  # {metric: (low, high)}, how far normal data goes. See ``Reference``
+        return self
+
+    def __init__(self):
+        """Settings of a check go here, and stay there as attributes."""
 
     @property
     def id(self) -> str:
         return type(self).__name__
+
+    @property
+    def key(self) -> str:
+        """The name that you gave it, or its id."""
+        return self._key or self.id
 
     # ---- the three steps ----
 
@@ -100,12 +125,12 @@ class Check:
 
     def only(self, *columns) -> Check:
         """Look at these features and no others. The model still gets all of them."""
-        self._only = columns
+        self._only = unpacked(columns)
         return self
 
     def ignore(self, *columns) -> Check:
         """Leave these features out of this check. The model still gets them."""
-        self._ignored = columns
+        self._ignored = unpacked(columns)
         return self
 
     def require(self) -> Check:
@@ -179,7 +204,7 @@ class Check:
             self.advice,
             weight=self.weight,
             aka=self.aka,
-            key=self._key or self.id,
+            key=self.key,
             certain=self.certain,
         )
         start = time.perf_counter()
@@ -189,14 +214,16 @@ class Check:
             if self._only or self._ignored:
                 ctx = ctx.narrowed(self._only, self._ignored)
             look_for(self.requires, ctx)
-            self._fill_in(res, ctx)
+            # The spread of values up to 1.8e308 is infinite, and their average can be unknown.
+            with np.errstate(over="ignore", invalid="ignore"):
+                self._fill_in(res, ctx)
         except NotApplicable as e:
             res.status, res.summary = NOT_APPLICABLE, str(e)
         except Unavailable as e:
             res.status, res.summary = SKIP, capital(str(e))
         except Exception as e:  # one broken check must not lose the rest of the report
-            message = e.args[0] if isinstance(e, KeyError) and e.args else e
-            res.status, res.summary = ERROR, f"{type(e).__name__}: {message}"
+            message = str(e.args[0] if isinstance(e, KeyError) and e.args else e)
+            res.status, res.summary = ERROR, f"{type(e).__name__}: {' '.join(message.split())}"
             res.detail = traceback.format_exc()
         if self._required:
             self._insist(res)
@@ -279,6 +306,9 @@ class Check:
         """(condition, its result) for every limit that can be tested. One of yours that can't be
         is there too, and says why."""
         custom, metrics = {c.metric for c in self._custom}, found.metrics
+        # Such as the F1 of a class that only the reference has.
+        gone = {c for c in custom if c not in metrics and f"reference_{c}" in metrics}
+        metrics = {**metrics, **dict.fromkeys(gone)}
         base = self.default_conditions(found) if self._use_defaults else []
         out = []
         for c in [*(self._loosened(c) for c in base if c.metric not in custom), *self._custom]:

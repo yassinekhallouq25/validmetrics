@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds, frame
+from samples import ds, frame, with_scores
 
 
 def test_gains():
@@ -27,6 +27,16 @@ def test_calibration_allows_for_chance():
     assert fair.status == "pass" and fair.metrics["calibration_error"] > 0.03
     too_sure = df.assign(p=(p > 0.5) * 0.98 + 0.01)
     assert vm.Calibration().run(ds(too_sure, proba="p")).status == "warn"
+
+
+@pytest.mark.parametrize("only", [0, 1])
+def test_rows_of_one_class_say_nothing_about_a_threshold(only):
+    """Such as a day without any fraud."""
+    df = with_scores()
+    one = ds(df[df["y"] == only], features=["x"], proba="p")
+    for check in (vm.ThresholdExplorer(), vm.GainsCurve()):
+        res = check.run(one, ds(df, features=["x"], proba="p"))
+        assert res.status == "skip" and res.summary == "Needs rows of both classes"
 
 
 def test_probabilities_that_are_all_missing():

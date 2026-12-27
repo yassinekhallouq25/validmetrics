@@ -5,14 +5,17 @@ from __future__ import annotations
 import io
 import warnings
 from contextlib import redirect_stderr
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
-from joblib import cpu_count  # comes with scikit-learn
+from joblib import cpu_count  # comes with scikit-learn, like threadpoolctl
+from sklearn.base import clone
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
+from threadpoolctl import threadpool_limits
 
 from ...calc.encode import encode
 from ...core import FAIL, WARN, Condition, Measured, Shown, lt
@@ -28,6 +31,13 @@ def _count_cores_in_silence():
     with warnings.catch_warnings(), redirect_stderr(io.StringIO()):
         warnings.simplefilter("ignore")
         cpu_count(only_physical_cores=True)
+
+
+class _Clue(NamedTuple):
+    column: str
+    feature: str  # what the column belongs to: a text has several, one per property
+    aspect: str
+    drop: float  # of the separation score, when the column is shuffled
 
 
 class MultivariateDrift(DriftCheck):
@@ -71,40 +81,44 @@ class MultivariateDrift(DriftCheck):
         # Two halves that test each other, so that every row counts.
         Xa, Xb, ya, yb = train_test_split(X, y, test_size=0.5, stratify=y, random_state=ctx.seed)
         _count_cores_in_silence()
-        first, second = (
-            HistGradientBoostingClassifier(max_iter=60, max_depth=4, random_state=ctx.seed).fit(
-                u, v
+        model = HistGradientBoostingClassifier(max_iter=60, max_depth=4, random_state=ctx.seed)
+        # One thread: more save little here, and wait for each other when the machine is busy.
+        with threadpool_limits(1, "openmp"):
+            first, second = clone(model).fit(Xa, ya), clone(model).fit(Xb, yb)
+            scores = (
+                roc_auc_score(yb, first.predict_proba(Xb)[:, 1]),
+                roc_auc_score(ya, second.predict_proba(Xa)[:, 1]),
             )
-            for u, v in ((Xa, ya), (Xb, yb))
-        )
-        scores = (
-            roc_auc_score(yb, first.predict_proba(Xb)[:, 1]),
-            roc_auc_score(ya, second.predict_proba(Xa)[:, 1]),
-        )
-        auc = max(0.5, float(sum(scores)) / 2)
-        clues = self._clues(first, Xb, yb, cols, ctx.seed) if auc >= 0.55 else []
-        return Measured({"domain_auc": auc}, clues=dict(clues), rows_each=n)
+            auc = max(0.5, float(sum(scores)) / 2)
+            drops = self._drops(first, Xb, yb, ctx.seed) if auc >= 0.55 else []
+        clues = [
+            _Clue(str(c), str(frames.base(c)), frames.aspect(c), float(v))
+            for c, v in sorted(zip(cols, drops), key=lambda t: -t[1])[:12]
+            if v > 0.002
+        ]
+        return Measured({"domain_auc": auc}, clues=clues, rows_each=n)
 
     @staticmethod
-    def _clues(model, X, y, cols, seed) -> list:
-        """(feature, how much the score drops when it is shuffled), the most telling ones first."""
+    def _drops(model, X, y, seed) -> np.ndarray:
+        """How much the score drops when a column is shuffled, for each of them."""
         m = min(len(X), 2000)
-        found = permutation_importance(
-            model, X.iloc[:m], y[:m], scoring="roc_auc", n_repeats=3, random_state=seed
-        )
-        top = sorted(zip(cols, found.importances_mean), key=lambda t: -t[1])[:12]
-        return [(c, float(v)) for c, v in top if v > 0.002]
+        settings = dict(scoring="roc_auc", n_repeats=3, random_state=seed)
+        return permutation_importance(model, X.iloc[:m], y[:m], **settings).importances_mean
 
     def show(self, found):
         auc, blocks = found.metrics["domain_auc"], []
         word = "cannot" if auc < 0.6 else "can partly" if auc < 0.75 else "can clearly"
         if found.clues:
-            items = [B.item(str(c), v) for c, v in found.clues.items()]
+            items = [B.item(c.column, c.drop) for c in found.clues]
             note = "Drop in separation score when the feature is shuffled."
             title = "Features that tell the datasets apart"
             blocks = [B.bars(title, items, "num", note=note, features=True)]
         said = f"A model {word} tell the two datasets apart "
         said += f"(AUC {fmt_value(auc)}, where 0.5 is a coin flip)."
+        notes = {}
         if auc >= 0.6 and found.clues:
-            said += f" {next(iter(found.clues))} gives it away most."
-        return Shown(said, blocks)
+            first = found.clues[0]
+            said += f" {first.column} gives it away most."
+            text = f"{first.aspect}Tells the two datasets apart best of all features"
+            notes = {first.feature: [(text, True)]}
+        return Shown(said, blocks, notes)

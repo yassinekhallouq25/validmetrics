@@ -1,6 +1,7 @@
 """Types, spelling, symbols, encoding and length."""
 
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -111,7 +112,7 @@ def test_a_number_that_is_text_in_some_rows(role):
     """To a model, 1 and '1' are two categories. It happens when two files are put together."""
     df = pd.DataFrame({"x": range(300), "y": [1, 0, 2] * 100}).astype({"y": object})
     data = ds(df, label="y" if role == "label" else None, task="classification")
-    assert vm.MixedTypes().run(data).status == "pass"
+    assert vm.MixedTypes().run(data).status == "n/a"  # only numbers, whatever they are stored in
     df.loc[:9, "y"] = df["y"][:10].map(str)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # what a report says about such a label has its own test
@@ -123,3 +124,20 @@ def test_a_number_that_is_text_in_some_rows(role):
         scope = dict(df=df.copy(), pd=pd)
         exec(res.fix, scope)
         assert scope["df"]["y"].tolist() == [1, 0, 2] * 100
+
+
+def test_half_a_character_stops_nothing(tmp_path):
+    """Such as an emoji that was cut in two. Python can keep it, but no file can."""
+    notes, labels = ["fine", "cut \ud83d", "\ud83d\ude00"] * 100, ["yes", "no \ud800"] * 150
+    df = pd.DataFrame({"x": range(300), "note": notes, "y": labels}, dtype=object)
+    old = df.iloc[:60].assign(note=lambda d: d["note"].replace({"cut \ud83d": "whole"}))
+    rep = vm.full_suite().run(ds(df), ds(old))
+    assert rep.counts["error"] == 0, rep
+    assert rep["RowOverlap"].metrics["overlap_rows"] == 40
+    page = Path(rep.save_html(tmp_path / "r.html")).read_text(encoding="utf-8")
+    assert "no \ufffd" in page and "\U0001f600" in page
+    rep.to_json(tmp_path / "r.json")
+    vm.History(tmp_path / "runs").add(rep)
+    path = vm.Reference(ds(df)).save(tmp_path / "ref")
+    back = vm.Reference.load(path).dataset.df["note"]
+    assert back.tolist()[:3] == ["fine", "cut \ufffd", "\U0001f600"]

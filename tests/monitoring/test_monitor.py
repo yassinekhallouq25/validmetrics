@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import weekly
+from samples import frame01, weekly
 from validmetrics.monitoring.monitor import AlertRaised
 
 
@@ -117,6 +117,27 @@ def test_overdue(monitor):
         monitor.overdue()
 
 
+@pytest.mark.parametrize("zone", ["Europe/Paris", "America/New_York", None])
+def test_a_day_is_that_of_the_batch(tmp_path, zone):
+    """At midnight in Paris, it is still the day before in UTC."""
+    suite = vm.Suite("Daily", [vm.DuplicateRows()])
+
+    def day(text):
+        when = pd.Timestamp(text, tz=zone)
+        return vm.Dataset(pd.concat([frame01(200)] * 2).assign(when=when), "y", datetime="when")
+
+    watched = vm.Monitor(day("2026-03-01"), history=tmp_path, suite=suite, every="1D", after=1)
+    watched.check(day("2026-04-07"))
+    message = watched.check(day("2026-04-08")).message()
+    assert "2 times in a row, since 07 Apr 2026" in message
+    facts = dict(watched.history._payload("Daily")["facts"])
+    assert (facts["First"], facts["Latest"]) == ("07 Apr 2026", "08 Apr 2026")
+    late = watched.overdue(now="2026-04-20")
+    assert late == "The last batch is for 08 Apr 2026. The next one was due on 09 Apr 2026."
+    at = watched.history.to_frame()["at"]
+    assert at.max() == pd.Timestamp("2026-04-08", tz=zone or "UTC")
+
+
 def test_a_date_in_the_future_is_a_slip(monitor):
     df = weekly(1)
     df.loc[0, "when"] = pd.Timestamp("2204-01-01")
@@ -133,7 +154,9 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
     assert (tmp_path / "t.html").samefile(monitor.save_html(tmp_path / "t.html"))
 
 
-@pytest.mark.parametrize("bad", [dict(every="weekly"), dict(every="-1D"), dict(after=0)])
+@pytest.mark.parametrize(
+    "bad", [*(dict(every=wrong) for wrong in ("weekly", "-1D", "7", " 7.0", 7)), dict(after=0)]
+)
 def test_settings_that_make_no_sense(tmp_path, bad):
     with pytest.raises(ValueError):
         vm.Monitor(weekly(0), history=tmp_path, **bad)

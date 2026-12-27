@@ -7,7 +7,8 @@ from collections import Counter
 from typing import Any, List, Optional, Sequence, Union
 
 from . import checks as C
-from .core import NOT_APPLICABLE, Check, CheckResult
+from .core import NOT_APPLICABLE, Check
+from .core.check import as_check, unpacked
 from .data import Context
 from .report import Report, feature_profiles
 from .snippets import source
@@ -17,27 +18,24 @@ from .wording import numbered
 class Suite:
     """A named list of checks that produce one report."""
 
-    def __init__(self, name: str, checks: Sequence[Union[Check, Suite]]):
+    def __init__(self, name: str, checks: Union[Check, Suite, Sequence[Union[Check, Suite]]]):
         self.name = name
         self.checks: List[Check] = []
-        for c in checks:
-            self.checks += c.checks if isinstance(c, Suite) else [c]
-        for c in self.checks:
-            if not isinstance(c, Check) or isinstance(c, type):
-                raise TypeError(f"{c!r} is not a check. Did you forget the parentheses?")
+        for c in [checks] if isinstance(checks, (Check, Suite)) else checks:
+            # Copies, so that a limit for this suite changes no other one.
+            self.checks += map(copy.copy, c.checks) if isinstance(c, Suite) else [as_check(c)]
 
     def __add__(self, other: Union[Suite, Check]) -> Suite:
-        more = other.checks if isinstance(other, Suite) else [other]
-        return Suite(self.name, [*self.checks, *more])
+        return Suite(self.name, [self, other])
 
     def without(self, *names: Union[str, type]) -> Suite:
         """Copy of the suite without the given checks: classes, their names, or your own names."""
-        drop = {n if isinstance(n, str) else n.__name__ for n in names}
+        drop = {n if isinstance(n, str) else n.__name__ for n in unpacked(names)}
         return Suite(self.name, [copy.copy(c) for c in self.checks if not {c.id, c.name} & drop])
 
     def require(self, *names: Union[str, type]) -> Suite:
         """Say which checks have to give a verdict (see ``Check.require``)."""
-        for name in names:
+        for name in unpacked(names):
             for c in self._called(name):
                 c.require()
         return self
@@ -82,7 +80,7 @@ class Suite:
         if not any(c.compares for c in self.checks):  # then the report is about one dataset too
             reference = None
         ctx = Context.of(current, reference, model, seed, positive, threshold, examples)
-        results = self._results(ctx)
+        results, unfit = self._results(ctx)
         two = ctx.task == "classification" and len(ctx.classes) == 2
         meta = {
             "current_rows": len(ctx.current),
@@ -98,13 +96,16 @@ class Suite:
             "threshold": threshold,
             "positive": ctx.classes[1] if two and ctx.predictions.known() else None,
             "about": {str(k): str(v) for k, v in (about or {}).items()},
+            "unfit": unfit,
         }
         return Report(self.name, results, meta, features=feature_profiles(ctx))
 
-    def _results(self, ctx: Context) -> List[CheckResult]:
-        """What every check found, with code that works for this suite and its report."""
-        found = [(i, c.evaluate(ctx)) for i, c in enumerate(self.checks)]
-        found = [(i, r) for i, r in found if r.status != NOT_APPLICABLE]
+    def _results(self, ctx: Context) -> tuple:
+        """(what every check found, with code that works for this suite and its report, and the name
+        of each check that is for another kind of data: why)."""
+        every = [(i, c.evaluate(ctx)) for i, c in enumerate(self.checks)]
+        unfit = {r.name: r.summary for _, r in every if r.status == NOT_APPLICABLE}
+        found = [(i, r) for i, r in every if r.status != NOT_APPLICABLE]
         ids, keys = (Counter(getattr(r, k) for _, r in found) for k in ("id", "key"))
         for k, (i, r) in enumerate(found):
             called = r.id if ids[r.id] == 1 else r.key
@@ -116,7 +117,7 @@ class Suite:
         both = (numbered([getattr(r, k) for r in out]) for k in ("key", "name"))
         for r, key, name in zip(out, *both):
             r.key, r.name = key, name
-        return out
+        return out, unfit
 
 
 # ---- ready-made ----

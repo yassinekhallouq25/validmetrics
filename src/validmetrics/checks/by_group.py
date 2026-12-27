@@ -21,6 +21,7 @@ from ..core import (
     eq,
     lt,
 )
+from ..core.check import as_check
 from ..core.status import ONE
 from ..data import Context, Dataset
 from ..display import blocks as B
@@ -34,7 +35,7 @@ class GroupBy(Check):
 
     def __init__(self, check: Check, column, max_groups: int = 12, min_rows: int = 50):
         super().__init__()
-        self.check, self.column = check, column
+        self.check, self.column = as_check(check), column
         self.max_groups, self.min_rows = max_groups, min_rows
         self.name, self.group = f"{check.name} by {column}", check.group
         self.question, self.advice, self.weight = check.question, check.advice, check.weight
@@ -54,6 +55,10 @@ class GroupBy(Check):
         return [Condition("failed_groups", eq(0), WARN), Condition("failed_share", lt(0.5), FAIL)]
 
     def measure(self, ctx):
+        for side, ds in ctx.sides.items():
+            if self.column not in ds.df.columns:
+                where = "the reference" if side == "reference" else "the current data"
+                raise ValueError(f"{where} has no column {self.column!r}")
         group_of = {side: self._groups(ds) for side, ds in ctx.sides.items()}
         names, left_out = self._choose(group_of)
         results, behind = {}, np.zeros(len(ctx.current), dtype=bool)
@@ -92,8 +97,6 @@ class GroupBy(Check):
 
     def _groups(self, ds: Dataset) -> pd.Series:
         """The group of every row by position, with a gap where there is none."""
-        if self.column not in ds.df.columns:
-            raise ValueError(f"Column not found: {self.column!r}")
         s = ds.df[self.column].reset_index(drop=True)
         return pd.Series(as_str(s.astype(object)), dtype=object).where(s.notna())
 
@@ -116,9 +119,7 @@ class GroupBy(Check):
     def _part(ctx: Context, here: dict) -> Context:
         """The same inputs with only these rows."""
         now, old = (
-            ctx.sides[side].with_df(ctx.sides[side].df[here[side]])
-            if side in here and here[side].any()
-            else None
+            ctx.sides[side].rows(here[side]) if side in here and here[side].any() else None
             for side in ("current", "reference")
         )
         return ctx.with_data(now, old)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from numbers import Number
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -12,6 +13,7 @@ from pandas.api import types as pt
 from .placeholders import says_no_number
 
 MISSING = "(missing)"
+EXACT = 2**53  # a float knows every whole number up to this one
 # Not 007, which can be a code, and no more digits than a number can hold.
 _PLAIN_NUMBER = re.compile(r"\s*[+-]?(?:(?:0|[1-9]\d{0,14})(?:\.\d*)?|\.\d+)\s*")
 
@@ -25,6 +27,11 @@ def numbers(s: pd.Series) -> np.ndarray:
 def is_number(s: pd.Series) -> bool:
     """Whether the column is stored as numbers. True and False are none."""
     return pt.is_numeric_dtype(s) and not pt.is_bool_dtype(s)
+
+
+def is_yes_or_no(s: pd.Series) -> bool:
+    """Whether the column holds True and False. One gap makes Python objects of them."""
+    return pt.is_bool_dtype(s) or s.dtype == object and pt.infer_dtype(s, skipna=True) == "boolean"
 
 
 def stored_as_numbers(s: pd.Series) -> pd.Series:
@@ -72,20 +79,25 @@ def with_places(s: pd.Series) -> pd.Series:
     return s.set_axis(np.arange(len(s))).dropna()
 
 
+def name_of(v: Any) -> str:
+    """How to write a category. A whole number has no decimals, because one gap in a column of them
+    is enough for pandas to turn 1 into 1.0."""
+    whole = isinstance(v, (float, np.floating)) and v.is_integer() and abs(v) < 2**64
+    return str(int(v) if whole else v)
+
+
 def categories(s: pd.Series, missing: str = MISSING) -> pd.Series:
     """One string per row, with missing values as a category of their own."""
-    return s.astype(object).where(s.notna(), missing).map(str)
+    if s.dtype == object:
+        return s.where(s.notna(), missing).map(name_of).astype(object)
+    code, values = pd.factorize(s)  # -1 for a gap
+    names = np.array([*map(name_of, values), missing], dtype=object)
+    return pd.Series(names[code], index=s.index, dtype=object)
 
 
 def as_str(values) -> np.ndarray:
     """Class labels as plain strings, so 1, 1.0 and np.int64(1) all agree."""
-    arr = np.asarray(values)
-    if arr.dtype.kind == "f" and np.all(np.mod(arr[np.isfinite(arr)], 1) == 0):
-        return np.array([str(int(v)) if np.isfinite(v) else "nan" for v in arr], dtype=object)
-    return np.array(
-        [str(int(v)) if isinstance(v, float) and v.is_integer() else str(v) for v in arr.tolist()],
-        dtype=object,
-    )
+    return np.array([*map(name_of, np.asarray(values).tolist())], dtype=object)
 
 
 def in_order(classes) -> list:
@@ -99,12 +111,15 @@ def in_order(classes) -> list:
 def tally(s: pd.Series, dropna: bool = True) -> pd.Series:
     """Counts per value, most common first.
 
-    Also works for values that pandas can't count, such as lists.
+    Also works for lists, which pandas can't count, and for arrays, which are all different to it.
+    A file of Parquet holds lists as arrays.
     """
-    try:
-        return s.value_counts(dropna=dropna)
-    except TypeError:
-        return (strings(s) if dropna else s.astype(object).map(str)).value_counts()
+    if s.dtype != object or not any(isinstance(v, np.ndarray) for v in s):
+        try:
+            return s.value_counts(dropna=dropna)
+        except TypeError:
+            pass
+    return (strings(s) if dropna else s.astype(object).map(str)).value_counts()
 
 
 def distinct(s: pd.Series) -> int:

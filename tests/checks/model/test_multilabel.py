@@ -16,3 +16,22 @@ def test_multilabel_quality():
     text = vm.Dataset(pd.DataFrame({"y": ["a, b", "b"], "p": ["a", "b"]}))
     m = vm.MultilabelQuality("y", "p", sep=",").run(text).metrics
     assert m["recall"] == pytest.approx(2 / 3)
+
+
+def test_a_label_without_a_row_has_no_recall():
+    old = pd.DataFrame({"y": [["a", "b"], ["c"]] * 50, "p": [["a", "b"], ["c"]] * 50})
+    now = pd.DataFrame({"y": [["a"], ["a"]] * 50, "p": [["a", "b"], ["a"]] * 50})
+    check = vm.MultilabelQuality("y", "p").without_defaults()
+    for label in "bc":  # one was only predicted, and the other isn't there at all
+        check.expect(f"recall.{label}", vm.gte(0.5))
+    res = check.run(now, old)
+    assert res.metrics["recall.b"] is None and res.metrics["precision.b"] == 0
+    assert res.status == "warn" and [c.status for c in res.conditions] == ["skip", "skip"]
+    assert [i["label"] for i in res.blocks[1]["items"]] == ["a"]
+    unknown = vm.MultilabelQuality("y", "p").expect("recall.d", vm.gte(0.5)).run(now, old)
+    assert unknown.status == "error" and "No metric named 'recall.d'" in unknown.summary
+
+
+def test_numbers_as_labels():
+    df = pd.DataFrame({"y": [[1, 2], [3]] * 50, "p": [[1.0, 2.0], [3.0]] * 50})
+    assert vm.MultilabelQuality("y", "p").run(df).metrics["f1"] == 1

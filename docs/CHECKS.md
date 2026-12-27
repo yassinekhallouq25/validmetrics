@@ -81,7 +81,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 1%, fails above 10% |
 | `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
-| `PowerChange` | Do features relate to the label the way they did before? | Largest change in single-feature power: warns at or above 20% |
+| `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20% |
 | `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
 
@@ -425,3 +425,5 @@ Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 50
 - **Something changed.** `CorrelationChange` noticed all of it. The other two need enough rows of the rare class. With a class of 20%, `PowerChange` noticed a feature that lost its power in 65% of the batches of 200 rows and in all of 500. With a class of 5%, that was 31% of 500 rows and 88% of 1,000. A model that guessed in half of the rows stood out in 90% of the batches of 500 rows with a class of 20%, but only in 10% of 1,000 rows with a class of 5%.
 
 So with fewer than about 50 rows of a class, a pass of these two says little. The result says so itself: in the batches where they noticed less than half, every pass came with "A smaller change can go unnoticed", and where they noticed all, none did. This is one simulated table. How much you can notice in yours depends on the model and on what changes.
+
+`PowerChange` compares how much a feature tells about the label, not what it tells. When a relation turns around and stays as strong, this check passes, and `ClassificationQuality` or `RegressionQuality` shows it, if your model uses the feature.

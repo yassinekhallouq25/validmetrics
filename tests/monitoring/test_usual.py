@@ -1,5 +1,7 @@
 """How much a normal batch differs, learned from the reference."""
 
+import gzip
+import json
 import math
 import warnings
 
@@ -9,7 +11,7 @@ import pytest
 
 import validmetrics as vm
 from samples import weekly
-from validmetrics.monitoring.usual import FEWEST, _rounded
+from validmetrics.monitoring.usual import FEWEST, _rounded, settings_of
 
 
 def seasons(first, weeks, warmer=0.0, **changes):
@@ -69,6 +71,60 @@ def test_a_reference_that_does_not_know_says_so(tmp_path):
         warnings.simplefilter("error")
         vm.Monitor(vm.Reference(train, every="7D"), history=tmp_path, every="7D")
         vm.Monitor(vm.Reference(train), history=tmp_path)
+
+
+def test_what_is_usual_depends_on_the_settings_of_a_check(tmp_path):
+    """With a limit five times as high, a normal week uses a fifth of it."""
+    train = vm.Dataset(seasons(0, 12), "y", datetime="when")
+    own = vm.Suite("Own", [vm.FeatureDrift(threshold=0.5).expect("drifted_features", vm.eq(0))])
+    warmer, normal = seasons(13, 1, warmer=8), seasons(14, 1)
+
+    def strengths(ref, folder):
+        watched = vm.Monitor(ref, history=tmp_path / folder, suite=own, every="7D")
+        found = [watched.check(batch).report["FeatureDrift"] for batch in (warmer, normal)]
+        return [r.metrics["strength.weather"] for r in found]
+
+    other = vm.Reference(train, every="7D")
+    with pytest.warns(UserWarning, match=r"differs in Feature drift, .*suite=suite\)"):
+        too_strict = strengths(other, "a")
+    ref = vm.Reference(train, every="7D", suite=own)
+    path = ref.save(tmp_path / "ref.json.gz")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        right = strengths(ref, "b")
+        assert strengths(path, "c") == right
+        vm.Monitor(train, history=tmp_path / "d", suite=own, every="7D")
+    assert right[0] > 1 > right[1] and too_strict[0] > right[0]
+    assert ref.usual_for(vm.FeatureDrift()) == {} != ref.usual_for(vm.FeatureDrift(threshold=0.5))
+
+
+def test_settings_are_written_the_same_in_every_session():
+    """An object says where it is in memory, which is somewhere else after a restart."""
+
+    def mine(old, new):
+        return abs(old.mean() - new.mean())
+
+    def checks(threshold=0.3):
+        return [
+            vm.GroupBy(vm.FeatureDrift(threshold=threshold), "g"),
+            vm.FeatureDrift(method={"num": mine}, threshold=threshold),
+            vm.FeatureDrift(method=mine, threshold=threshold),
+        ]
+
+    first, again, other = (list(map(settings_of, checks(*t))) for t in ((), (), (0.5,)))
+    assert first == again and not any(settings in other for settings in first)
+    assert "0x" not in str(first) and "advice" not in str(first)
+
+
+def test_an_older_file_was_learned_with_the_ready_made_suite(tmp_path):
+    ref = vm.Reference(vm.Dataset(seasons(0, 6), "y", datetime="when"), every="7D")
+    path = ref.save(tmp_path / "ref.json.gz")
+    content = json.loads(gzip.decompress(path.read_bytes()))
+    del content["learned"]
+    path.write_bytes(gzip.compress(json.dumps(content).encode()))
+    back = vm.Reference.load(path)
+    assert back.learned == ref.learned and back.usual_for(vm.FeatureDrift()) != {}
+    assert back.usual_for(vm.FeatureDrift(method="psi")) == {}
 
 
 @pytest.mark.parametrize(

@@ -98,7 +98,8 @@ def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
         for c in run["checks"]:
             status = SKIP if c["status"] == ERROR and explained else c["status"]
             certain = bool(c.get("certain")) or status == ERROR
-            stories.setdefault(c["key"], _Story()).go_on(status, run["at"], certain, after)
+            at = run.get("local", run["at"])
+            stories.setdefault(c["key"], _Story()).go_on(status, at, certain, after)
         for key in stories.keys() - {c["key"] for c in run["checks"]}:
             stories[key].changed = False
     return [(c, stories[c["key"]]) for c in runs[-1]["checks"]] if runs else []

@@ -12,6 +12,7 @@ from ...calc.drift import Drift, class_change, measure_drift
 from ...calc.kinds import CAT, DATE, NUM
 from ...calc.values import as_str
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lt
+from ...data.dataset import as_names
 from ...display import blocks as B
 from ...errors import Unavailable
 from ...wording import fmt_value, plural, small
@@ -58,7 +59,7 @@ class FeatureDrift(DriftCheck):
         super().__init__()
         self.importance = {str(c): max(float(v), 0.0) for c, v in (importance or {}).items()}
         self.method, self.threshold = method, threshold
-        self.only(*columns or ())
+        self.only(*as_names(columns))
 
     def default_conditions(self, found):
         judged = "drifted_importance" if "drifted_importance" in found.metrics else "drifted_share"

@@ -12,7 +12,7 @@ from typing import Iterator, List, Optional, Tuple
 import pandas as pd
 
 from .export import as_run
-from .page import iframe, render, save_page
+from .page import iframe, render, save_text
 from .report import Report
 from .trends import over_time
 
@@ -61,13 +61,14 @@ class History:
     # ---- storing ----
 
     def add(self, report: Report, at: Optional[datetime] = None, tags: Optional[dict] = None):
-        """Store a report. ``at`` is the time the batch belongs to (default: when it ran)."""
-        when = at or report.created
+        """Store a report. ``at`` is the time the batch belongs to (default: when it ran). The pages
+        show it in its own time zone."""
+        when = at or report.created.astimezone()
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
-        when = when.astimezone(timezone.utc)
         entry = report.to_dict()
         entry["at"], entry["tags"] = when.isoformat(), tags or {}
+        when = when.astimezone(timezone.utc)
         text = json.dumps(entry, ensure_ascii=False, allow_nan=False)
         slug = re.sub(r"[^a-z0-9]+", "-", report.name.lower()).strip("-") or "run"
         return self.store.write(f"{when.strftime('%Y%m%dT%H%M%S%f')}-{slug}", text)
@@ -86,14 +87,23 @@ class History:
                 warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
         return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
 
+    def latest(self, name: Optional[str] = None) -> List[dict]:
+        """One run per date, oldest first. A second one for the same date takes the place of the
+        first, so a job can safely run again. With other ``tags``, both of them stay."""
+        by_date = {}
+        for r in sorted(self.runs(name), key=lambda r: r.get("created", "")):
+            tags = json.dumps(r.get("tags") or {}, sort_keys=True)
+            by_date[r["name"], r["at"], tags] = r
+        return sorted(by_date.values(), key=lambda r: r["at"])
+
     def __len__(self) -> int:
         return sum(1 for _ in self.store.read())
 
     def to_frame(self, name: Optional[str] = None) -> pd.DataFrame:
-        """One row per run, check and numeric metric."""
+        """One row per date, check and numeric metric."""
         rows = [
             (pd.Timestamp(r["at"]), r["name"], c["key"], c["status"], k, v)
-            for r in self.runs(name)
+            for r in self.latest(name)
             for c in r["checks"]
             for k, v in c["metrics"].items()
             if isinstance(v, (int, float))
@@ -106,13 +116,13 @@ class History:
         return render(self._payload(name))
 
     def save_html(self, path, name: Optional[str] = None) -> str:
-        return save_page(self.to_html(name), path)
+        return save_text(self.to_html(name), path)
 
     def _repr_html_(self) -> str:
         return iframe(render(self._payload(None, compact=True)), 640)
 
     def _payload(self, name: Optional[str], compact: bool = False) -> dict:
-        runs = self.runs(name)
+        runs = self.latest(name)
         if not runs:
             raise ValueError(f"No runs stored in {self.store}")
         return over_time(runs, compact)

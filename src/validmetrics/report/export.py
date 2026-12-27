@@ -76,8 +76,9 @@ def as_run(run: dict) -> dict:
     keys = numbered([c.get("key") or c["id"] for c in run["checks"]])
     names = numbered([c["name"] for c in run["checks"]])
     checks = [{**c, "key": k, "name": n} for c, k, n in zip(run["checks"], keys, names)]
-    at = when.astimezone(timezone.utc).isoformat()
-    return {**run, "at": at, "name": str(run["name"]), "checks": checks}
+    # To compare, and to show: midnight in Paris is still the day before in UTC.
+    times = {"at": when.astimezone(timezone.utc).isoformat(), "local": when.isoformat()}
+    return {**run, **times, "name": str(run["name"]), "checks": checks}
 
 
 def as_condition(stored: dict) -> ConditionResult:

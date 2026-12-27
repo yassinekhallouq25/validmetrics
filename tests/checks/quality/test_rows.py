@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
 from samples import ds, frame, survey
@@ -34,3 +35,18 @@ def test_unusual_rows():
     assert res.status == "warn" and res.rows[:120].mean() > 0.9 and res.rows[120:].mean() < 0.01
     skewed = np.random.default_rng(3).lognormal(0, 1, (1500, 2))  # many far values, none odd
     assert vm.UnusualRows().run(pd.DataFrame(skewed, columns=["a", "b"])).status == "pass"
+
+
+@pytest.mark.parametrize("dtype", ["int64", "uint64", "Int64"])
+def test_long_numbers_are_told_apart(dtype):
+    """A float has no room for all digits of a long ID, so many of them would look the same."""
+    many = pd.DataFrame({"account": 2**60 + np.arange(2000), "kind": [1, 2] * 1000}).astype(dtype)
+    assert vm.DuplicateRows().run(many).metrics["duplicate_rows"] == 0
+    old, new = many[:1200], many[1000:].reset_index(drop=True)
+    res = vm.RowOverlap().run(vm.Dataset(new), vm.Dataset(old))
+    assert res.metrics["overlap_rows"] == 200 and res.rows[:200].all()
+
+
+def test_a_gap_is_no_empty_text():
+    df = pd.DataFrame({"a": np.arange(200) // 2, "b": ["", None] * 100})
+    assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0

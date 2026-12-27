@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
 from samples import frame01, pair01
@@ -76,13 +77,50 @@ def test_the_same_check_twice():
     assert left == [3, 2]
 
 
-def test_a_copy_of_a_suite_has_its_own_limits():
+@pytest.mark.parametrize(
+    "another",
+    [
+        lambda suite: suite.without("LabelDrift"),
+        lambda suite: suite + vm.DuplicateRows(),
+        lambda suite: vm.integrity_suite() + suite,
+        lambda suite: vm.Suite("Own", [suite, vm.DuplicateRows()]),
+    ],
+    ids=["without", "with a check", "with a suite", "in a new one"],
+)
+def test_a_copy_of_a_suite_has_its_own_limits(another):
     suite = vm.drift_suite()
-    copied = suite.without("LabelDrift")
+    copied = another(suite)
     copied["FeatureDrift"].expect("drifted_share", vm.lt(0.9)).require()
     cur, ref = pair01(shift=0.8)
     share = [s.run(cur, ref)["FeatureDrift"].conditions[-1].high for s in (suite, copied)]
     assert share == [0.3, 0.9] and suite.run(cur)["FeatureDrift"].status == "skip"
+
+
+def test_what_is_not_a_check_is_named():
+    @vm.check("Mine")
+    def mine(ctx):
+        """Counts something."""
+
+    for wrong, name in ((vm.FeatureDrift, "FeatureDrift"), ("Drift", "'Drift'"), (mine, "mine")):
+        for make in (
+            lambda c: vm.Suite("Own", [c]),
+            lambda c: vm.drift_suite() + c,
+            lambda c: vm.GroupBy(c, "g"),
+        ):
+            with pytest.raises(TypeError, match=f"{name}.* is not a check. Did you forget"):
+                make(wrong)
+    assert mine.__doc__ == "Counts something."
+    alone = vm.Suite("Own", vm.FeatureDrift())  # one check needs no list
+    assert [c.id for c in alone.checks] == ["FeatureDrift"]
+
+
+def test_checks_can_be_named_one_by_one_or_in_a_list():
+    names = ["LabelDrift", "Feature drift"]
+    for given in (names, [names], [[vm.LabelDrift, vm.FeatureDrift]]):
+        left = vm.drift_suite().without(*given)
+        assert not {"LabelDrift", "FeatureDrift"} & {c.id for c in left.checks}
+        rep = vm.drift_suite().require(*given[:1]).run(frame01(), frame01(seed=1))
+        assert rep["LabelDrift"].status == "fail" and "You require" in rep["LabelDrift"].summary
 
 
 def test_names_that_look_like_numbered_ones():

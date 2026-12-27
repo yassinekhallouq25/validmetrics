@@ -16,18 +16,15 @@ from ..core import FAIL
 from ..data import Dataset
 from ..report import History, Report
 from ..report.export import as_run
+from ..snippets import source
 from ..suites import Suite, monitoring_suite
 from ..wording import plural, some
 from .alerts import Alert, active, cleared
 from .reference import Reference
-from .usual import spans_enough
+from .usual import moving, settings_of, spans_enough
 
 REMEMBERED = 20  # earlier batches, to know the usual size
 LATE = 1.5  # periods without a new batch
-ADVICE = (
-    "This reference doesn't know how much a normal batch differs, so there can be more alerts than "
-    'needed. Make it again with Reference(data, model, every="{}")'
-)
 
 
 class Monitor:
@@ -61,8 +58,9 @@ class Monitor:
         suite:     the checks (default: ``monitoring_suite()``)
         positive, threshold, examples: as in ``Suite.run``. A ``Reference`` has the first two
         """
+        self.suite = monitoring_suite() if suite is None else suite
         if isinstance(reference, (pd.DataFrame, Dataset)):
-            settings = dict(positive=positive, threshold=threshold)
+            settings = dict(positive=positive, threshold=threshold, suite=self.suite)
             reference = Reference(reference, model, every=every, rows=None, **settings)
         elif not isinstance(reference, Reference):
             reference = Reference.load(reference)
@@ -71,10 +69,9 @@ class Monitor:
         self.reference, self.model, self.after = reference, model, after
         self.history = history if isinstance(history, History) else History(history)
         self.every = None if every is None else length_of_time(every)
-        if self.every is not None and not reference.usual:
-            if spans_enough(reference.dataset, self.every):
-                warnings.warn(ADVICE.format(every), stacklevel=2)
-        self.suite = monitoring_suite() if suite is None else suite
+        advice = self._advice(every, suite)
+        if advice:
+            warnings.warn(advice, stacklevel=2)
         self.positive = reference.positive if positive is None else positive
         self.threshold = reference.threshold if threshold is None else threshold
         self.examples = examples
@@ -92,7 +89,8 @@ class Monitor:
         else:
             now = self.reference.like(batch)
         newest = _newest(now)
-        when = utc(at) if at is not None else newest or utc(datetime.now(timezone.utc))
+        when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
+        when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         runs = self._runs(before=when)
         suite = self._for(runs, at)
         if len(now):
@@ -124,17 +122,33 @@ class Monitor:
         """The page with all batches over time."""
         return self.history.save_html(path, self.suite.name)
 
+    def _advice(self, every, suite) -> str:
+        """What to say when the reference could know better how much a normal batch differs."""
+        known, learned = self.reference.usual, self.reference.learned
+        if not known and not (self.every and spans_enough(self.reference.dataset, self.every)):
+            return ""
+        checks = moving(self.suite.checks)
+        others = [c.name for key, c in checks.items() if learned.get(key) != settings_of(c)]
+        if not others:
+            return ""
+        where = f" in {some(others)}" if known else ""
+        again = f"every={source(every) if every else '...'}{', suite=suite' if suite else ''}"
+        return (
+            f"This reference doesn't know how much a normal batch differs{where}, so there can be "
+            f"more alerts than needed. Make it again with Reference(data, model, {again})"
+        )
+
     # ---- what is known from earlier batches ----
 
     def _runs(self, before: pd.Timestamp) -> List[dict]:
         """The runs for earlier dates, the oldest first."""
-        return [r for r in latest_runs(self.history, self.suite.name) if utc(r["at"]) < before]
+        return [r for r in self.history.latest(self.suite.name) if utc(r["at"]) < before]
 
     def _for(self, runs: List[dict], at) -> Suite:
         """The suite, with what its checks need to know about earlier batches."""
         suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
         for c in suite.checks:
-            c.usual = self.reference.usual.get(c.id, {})
+            c.usual = self.reference.usual_for(c)
             if isinstance(c, BatchSize) and not c.earlier:
                 c.earlier = _sizes(runs)
             elif isinstance(c, BatchDates):
@@ -186,20 +200,12 @@ class AlertRaised(AssertionError):
     """Raised by ``Watched.raise_if_alert``."""
 
 
-def latest_runs(history: History, name: Optional[str] = None) -> List[dict]:
-    """One run per date, the oldest first. When a job ran twice for a date, the last one counts."""
-    by_date = {}
-    for r in sorted(history.runs(name), key=lambda r: r.get("created", "")):
-        by_date[r["at"]] = r
-    return sorted(by_date.values(), key=lambda r: r["at"])
-
-
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    runs, every = latest_runs(history, name), length_of_time(every)
+    runs, every = history.latest(name), length_of_time(every)
     if not runs:
         return "No batch has come yet."
-    last, now = utc(runs[-1]["at"]), utc(now or datetime.now(timezone.utc))
+    last, now = utc(runs[-1]["local"]), utc(now or datetime.now(timezone.utc))
     if (now - last) <= LATE * every:
         return ""
     form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
@@ -211,7 +217,7 @@ def _newest(ds: Dataset) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    when = timestamps(ds.df[ds.datetime]).dt.tz_convert("UTC")
+    when = timestamps(ds.df[ds.datetime])
     when = when[when <= utc(datetime.now(timezone.utc)) + pd.Timedelta("1D")]
     return when.max() if when.notna().any() else None
 

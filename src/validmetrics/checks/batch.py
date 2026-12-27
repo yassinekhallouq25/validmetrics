@@ -11,7 +11,7 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.dates import timestamps, utc
+from ..calc.dates import length_of_time, timestamps, utc
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, gt, gte, lte
 from ..display import blocks as B
 from ..errors import NotApplicable, Unavailable
@@ -121,7 +121,8 @@ class BatchDates(BatchCheck):
         ``Monitor`` fills in all of them.
         """
         super().__init__()
-        self.previous, self.every, self.at = previous, every, at
+        self.previous, self.at = previous, at
+        self.every = None if every is None else length_of_time(every)
 
     def measure(self, ctx):
         if self.previous is None and (self.at is None or self.every is None):
@@ -129,7 +130,7 @@ class BatchDates(BatchCheck):
         newest = timestamps(ctx.current.df[ctx.current.datetime]).max()
         if pd.isna(newest):
             raise Unavailable("No row has a date")
-        period = pd.Timedelta(self.every) if self.every is not None else pd.Timedelta("1D")
+        period = pd.Timedelta("1D") if self.every is None else self.every
         last = None if self.previous is None else utc(self.previous)
         at = None if self.at is None or self.every is None else utc(self.at)
         metrics = {

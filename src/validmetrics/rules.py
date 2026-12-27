@@ -9,12 +9,18 @@ from __future__ import annotations
 import ast
 import json
 import re
+from datetime import date
+from numbers import Number
 from typing import Any, Callable, Iterable, List, NamedTuple
 
 import numpy as np
 import pandas as pd
+from pandas.api import types as pt
 
+from .calc.dates import date_of, timestamps
+from .calc.storage import with_columns
 from .calc.text import LINK
+from .calc.values import EXACT, name_of
 from .wording import numbered
 
 
@@ -36,15 +42,26 @@ class Rule:
         here = s.notna()
         out = pd.Series(pd.NA, index=s.index, dtype="boolean")
         if here.any():
-            out[here] = np.asarray(self.fn(df[here], column), dtype=bool)
+            known = df if here.all() else _without_gaps(df, column, here)
+            out[here] = np.asarray(self.fn(known, column), dtype=bool)
         return out
 
 
 # ---- shared by the rules below ----
 
 
+def _without_gaps(df: pd.DataFrame, column, here: pd.Series) -> pd.DataFrame:
+    """The rows with a value. One gap makes pandas store the zip code 75001 as 75001.0, and here it
+    is a whole number again."""
+    known = df[here]
+    v = known[column]
+    if pt.is_float_dtype(v) and ((v % 1 == 0) & (v.abs() <= EXACT)).all():
+        known = with_columns(known, {column: v.astype("int64")})
+    return known
+
+
 def _text(name, test) -> Rule:
-    return Rule(name, lambda df, c: [bool(test(str(v))) for v in df[c]])
+    return Rule(name, lambda df, c: [bool(test(name_of(v))) for v in df[c]])
 
 
 def _pairs(name, other, test) -> Rule:
@@ -86,10 +103,14 @@ def unique() -> Rule:
 
 
 def in_range(low=None, high=None) -> Rule:
-    if high is None:
-        name = f"is at least {low}"
-    else:
-        name = f"is at most {high}" if low is None else f"is from {low} to {high}"
+    """From ``low`` to ``high``, with both of them. They can be numbers, or dates such as
+    "2026-01-31". Without a time, all of the last day counts."""
+    ends = [end for end in (low, high) if end is not None]
+    dates = [not isinstance(end, Number) for end in ends]
+    if any(dates) and not all(dates):
+        raise ValueError(f"in_range needs two numbers or two dates, not {low!r} and {high!r}")
+    if any(dates):
+        return _between_dates(low, high)
 
     def fn(df, c):
         v = pd.to_numeric(df[c], errors="coerce")
@@ -100,7 +121,34 @@ def in_range(low=None, high=None) -> Rule:
             good = good & (v <= high)
         return good.to_numpy()
 
-    return Rule(name, fn)
+    return Rule(_range(low, high), fn)
+
+
+def _range(low, high) -> str:
+    if high is None:
+        return f"is at least {low}"
+    return f"is at most {high}" if low is None else f"is from {low} to {high}"
+
+
+def _between_dates(low, high) -> Rule:
+    first, last = (None if end is None else date_of(end) for end in (low, high))
+    for end, read in ((low, first), (high, last)):
+        if end is not None and read is None:
+            raise ValueError(f"in_range takes numbers or dates, not {end!r}")
+    if type(high) is date or isinstance(high, str) and len(high.strip()) <= 10:
+        last += pd.Timedelta(1, "D") - pd.Timedelta(1, "us")
+
+    def fn(df, c):
+        when = timestamps(df[c])
+        good, zone = when.notna(), when.dt.tz
+        # Without a time zone, an end is in that of the column.
+        if first is not None:
+            good &= when >= (first if first.tzinfo else first.tz_localize(zone))
+        if last is not None:
+            good &= when <= (last if last.tzinfo else last.tz_localize(zone))
+        return good.to_numpy()
+
+    return Rule(_range(low, high), fn)
 
 
 def in_list(values: Iterable) -> Rule:
@@ -221,7 +269,7 @@ def _listed(other, how, want) -> Rule:
 
     def one(text, words):
         words = words if isinstance(words, (list, tuple, set, np.ndarray)) else [words]
-        return join(_whole_word(str(w)).search(str(text)) for w in words) == want
+        return join(_whole_word(name_of(w)).search(name_of(text)) for w in words) == want
 
     start = f"has {how}" if want else "does not have any"
     return _pairs(f"{start} of the words in {other}", other, one)
@@ -340,6 +388,8 @@ class Listed(NamedTuple):
 
 def listed(rules: dict) -> List[Listed]:
     """What ``apply`` takes, as one list."""
+    if not isinstance(rules, dict):
+        raise TypeError('Say which column each rule is for: {"age": [rules.in_range(0, 120)]}')
     pairs = [(column, rule) for column, group in rules.items() for rule in _as_list(group)]
     names = numbered([f"{column} {rule.name}" for column, rule in pairs])
     return [Listed(name, *pair) for name, pair in zip(names, pairs)]
@@ -358,7 +408,14 @@ def judge(df: pd.DataFrame, rules: List[Listed]) -> pd.DataFrame:
     lost = [r.column for r in rules if r.column not in df.columns]
     if lost:
         raise ValueError(f"Columns not found: {list(dict.fromkeys(lost))}")
-    return pd.DataFrame({r.name: r.rule(df, r.column) for r in rules}, index=df.index)
+    return pd.DataFrame({r.name: _judged(df, r) for r in rules}, index=df.index)
+
+
+def _judged(df: pd.DataFrame, r: Listed) -> pd.Series:
+    try:
+        return r.rule(df, r.column)
+    except Exception as e:  # one of your own can raise anything, and which one was it?
+        raise ValueError(f'The rule "{r.name}" failed with {type(e).__name__}: {e}') from e
 
 
 def broken(value, rules) -> list:

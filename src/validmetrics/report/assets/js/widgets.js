@@ -18,10 +18,12 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     sign,
     h("span", {}, name),
     tag && h("small", {}, tag),
+    about.check?.cause && h("small", { class: "same" }, "same cause"),
   );
   // A step folds this widget. Its click must not go on and open it again.
   w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
   w.body = h("div", { class: "body" });
+  w.next = h("div", { class: "next", onclick: (e) => e.stopPropagation() }); // the way on
   const finding = h("p", { class: "finding" }, text);
   w.known = explain([finding], { byKey: false });
   w.el = h(
@@ -38,6 +40,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     finding,
     glance && h("div", { class: "glance" }, glance),
     w.body,
+    w.next,
   );
   widgets.set(key, w);
   setOpen(w, false);
@@ -92,8 +95,7 @@ function limitsSign() {
   );
 }
 function tally(f) {
-  const n = f.found.length;
-  return h("span", { class: "tally" + (n ? "" : " none"), title: "Problems found" }, n);
+  return h("span", { class: `tally ${f.worst}`, title: "Problems found" }, f.found.length);
 }
 
 // ---- opening and folding ----
@@ -109,19 +111,23 @@ function setOpen(w, on) {
 function fill(w) {
   w.body.replaceChildren(...[backLink(w), w.inside()].flat(3).filter(Boolean));
   explainAll(w.body, w.known);
+  if (multi) showWays(w);
   w.el.classList.add("open");
 }
 function empty(w) {
   w.body.replaceChildren();
+  w.next.replaceChildren();
   w.el.classList.remove("open");
 }
 
-let finish = () => {}; // brings the movement in progress to its end
+let finish = () => {}, // brings the movement in progress to its end
+  moving = false;
 
 // Open and fold widgets in one movement, with ``target`` in sight at the end, or right at the top.
 // With ``plot``, one of its blocks, that is what comes to the top.
 function move(opening, closing, target, atTop, plot) {
   finish();
+  moving = true;
   tip.hidden = true;
   const all = [...opening, ...closing],
     start = scrollY,
@@ -161,6 +167,8 @@ function move(opening, closing, target, atTop, plot) {
     else if (target)
       scrollNotebook(plot ? drawnAt.get(plot) : target.el, plot ? "start" : "nearest");
     if (plot) flash(drawnAt.get(plot));
+    moving = false;
+    settle();
   };
   all.forEach((w) => w.el.classList.add("moving"));
   draw(0);
@@ -181,14 +189,12 @@ function slide(el, before) {
 }
 
 // The scroll position that shows the whole widget, or its beginning when it is taller than the
-// window. Nothing moves when it is in sight already, unless it belongs at the top. The table of
-// conditions keeps the families above it in sight.
+// window. Nothing moves when it is in sight already, unless it belongs at the top.
 function placeFor(el, now, atTop) {
   const box = el.getBoundingClientRect(),
-    first = el === conditions?.el && families.isConnected ? families : el,
     shift = scrollY - now, // a page that got shorter may have moved already
     edge = 10;
-  const top = first.getBoundingClientRect().top + shift - edge,
+  const top = box.top + shift - edge,
     below = box.bottom + shift - innerHeight + edge;
   const by = atTop || top < 0 ? top : below > 0 ? Math.min(top, below) : 0;
   return clamp(now + by, 0, Math.max(0, root.scrollHeight - innerHeight));
@@ -250,6 +256,17 @@ function go(key, from, plot = null) {
   showPlace();
 }
 
+// Fold everything, with ``el`` in sight: where section ``q`` begins, or the widget you were at.
+function foldAll(el, q) {
+  const closing = opened(),
+    left = current;
+  closing.forEach((o) => setOpen(o, false));
+  current = plotShown = null;
+  move([], closing, { el }, Boolean(q));
+  if (left) remember("push");
+  showPlace(q);
+}
+
 const backLink = (w) =>
   w.from &&
   h(
@@ -269,12 +286,46 @@ const backLink = (w) =>
 // ---- one by one: the neighbors of a widget ----
 
 const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
-const beside = (w) => [...w.el.parentElement.children].map(widgetOf).filter(Boolean);
 
+// Problems with the same cause stand together: the most serious one leads, the others follow it.
+function byCause(list) {
+  const first = new Map(); // by cause
+  for (const w of list) {
+    const { cause } = w.check;
+    w.leader = (cause && first.get(cause)) || null;
+    if (cause && !w.leader) first.set(cause, w);
+    w.el.classList.toggle("follower", Boolean(w.leader));
+  }
+  return leaders(list).flatMap((w) => [w, ...list.filter((o) => o.leader === w)]);
+}
+const leaders = (list) => list.filter((w) => !w.leader);
+
+// Where a widget stands, and what comes before and after it. Followers are part of their leader.
+function neighbors(w) {
+  if (w === conditions) return { of: 1 };
+  const there = [...w.el.parentElement.children].map(widgetOf),
+    all = leaders(there.filter((o) => o && o !== conditions)),
+    at = all.indexOf(w.leader || w);
+  return { before: w.leader || all[at - 1], after: all[at + 1], at: at + 1, of: all.length };
+}
+
+function showWays(w) {
+  w.pager.replaceChildren(...pagerOf(w));
+  w.next.replaceChildren(...nextOf(w));
+}
+// At the end of a problem, a button leads to the next one, so that you don't have to go back up.
+function nextOf(w) {
+  if (!w.check || !isProblem(w.check)) return [];
+  const { after, of } = neighbors(w),
+    onward = (word, onclick) =>
+      h("button", { class: "start", type: "button", onclick }, word, chevron("right"));
+  if (after) return [onward(`Next: ${after.name}`, () => go(after.key, "step"))];
+  if (of < 2) return [];
+  return [h("span", {}, "That was the last one."), onward("Overview", () => go("", "step"))];
+}
 function pagerOf(w) {
-  const all = beside(w),
-    i = all.indexOf(w);
-  if (all.length < 2) return [];
+  const { before, after, at, of } = neighbors(w);
+  if (of < 2) return [];
   const step = (to, way, word, key) =>
     h(
       "button",
@@ -289,8 +340,8 @@ function pagerOf(w) {
       chevron(way),
     );
   return [
-    step(all[i - 1], "left", "Previous", "←"),
-    h("span", {}, `${i + 1} of ${all.length}`),
-    step(all[i + 1], "right", "Next", "→"),
+    step(before, "left", "Previous", "←"),
+    h("span", {}, `${at} of ${of}`),
+    step(after, "right", "Next", "→"),
   ];
 }

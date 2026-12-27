@@ -86,10 +86,13 @@ class ClassificationQuality(QualityCheck):
         why = "the rows with a probability are all of one class"
         if not rated:
             why = "no row has a probability" if given else "there are no probabilities"
+        no_value = dict.fromkeys(("roc_auc", "average_precision", "log_loss"), why)
+        for c in (c for c, n in rows.items() if not n):
+            no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
         return Measured(
             with_reference(scores["current"], old),
             self._mistakes(ctx, s),
-            no_value=dict.fromkeys(("roc_auc", "average_precision", "log_loss"), why),
+            no_value=no_value,
             basis=rows_of(rows),
             rows_of=rows,
             classes=[*classes, *others(classes, s.y, s.pred)],
@@ -166,7 +169,8 @@ class ClassificationQuality(QualityCheck):
 
     @staticmethod
     def _by_class(found) -> dict:
-        metrics, shown = found.metrics, [c for c in found.classes if f"f1.{c}" in found.metrics]
+        metrics = found.metrics
+        shown = [c for c in found.classes if metrics.get(f"f1.{c}") is not None]
         if len(shown) > 2:  # the weakest of many come first
             shown = sorted(shown, key=lambda c: metrics[f"f1.{c}"])[:20]
         charts = []

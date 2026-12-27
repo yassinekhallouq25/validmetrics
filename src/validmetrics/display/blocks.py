@@ -7,14 +7,17 @@ from typing import Any, Optional
 
 import numpy as np
 
+from ..calc.damage import mended
 from ..snippets import source
 from ..wording import Names
 
 
 def clean(obj: Any) -> Any:
-    """Make a value safe for strict JSON: no NaN, no numpy types."""
+    """Make a value safe for strict JSON: no NaN, no numpy types, no half characters."""
+    if isinstance(obj, str):
+        return mended(obj)
     if isinstance(obj, dict):
-        return {str(k): clean(v) for k, v in obj.items()}
+        return {mended(str(k)): clean(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple, set)):
         return [clean(v) for v in obj]
     if isinstance(obj, np.ndarray):
@@ -24,8 +27,10 @@ def clean(obj: Any) -> Any:
     if isinstance(obj, (int, np.integer)):
         return int(obj)
     if isinstance(obj, (float, np.floating)):
-        return float(f"{float(obj):.6g}") if math.isfinite(obj) else None
-    return obj if obj is None or isinstance(obj, str) else str(obj)
+        short = float(f"{float(obj):.10g}")  # 1767225600.5 is a time
+        # Rounded, the largest number that there is would be infinite.
+        return next(filter(math.isfinite, (short, float(obj))), None)
+    return None if obj is None else mended(str(obj))
 
 
 # The parts of a block that a check wrote. The others come from your data.

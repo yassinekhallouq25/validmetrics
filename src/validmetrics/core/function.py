@@ -21,7 +21,12 @@ class _FunctionCheck(Check):
 
     def measure(self, ctx):
         out = self._fn(ctx)
-        out = out if isinstance(out, Outcome) else Outcome(dict(out))
+        try:
+            out = out if isinstance(out, Outcome) else Outcome(dict(out))
+        except (TypeError, ValueError):
+            what = "nothing" if out is None else f"a {type(out).__name__}"
+            wanted = "a dict of metrics or an Outcome"
+            raise TypeError(f"{self.id} has to return {wanted}, not {what}") from None
         found = Measured(out.metrics, out.rows, out.coverage)
         found.outcome = out
         return found
@@ -45,6 +50,10 @@ def check(
     """
 
     def wrap(fn):
-        return lambda: _FunctionCheck(fn, name, group, question, advice, requires, labels or {})
+        def make() -> Check:
+            return _FunctionCheck(fn, name, group, question, advice, requires, labels or {})
+
+        make.__name__, make.__qualname__, make.__doc__ = fn.__name__, fn.__qualname__, fn.__doc__
+        return make
 
     return wrap

@@ -40,6 +40,28 @@
   color: var(--ink);
   font-weight: 600;
 }
+.corner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.logo {
+  width: 30px;
+  height: 30px;
+}
+.logo .v {
+  fill: var(--ink);
+}
+.logo .fail {
+  fill: var(--fail);
+}
+.logo .warn {
+  fill: var(--warn);
+}
+.logo .pass {
+  fill: var(--pass);
+}
 .theme {
   flex: none;
   background: var(--sheet);

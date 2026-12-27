@@ -10,9 +10,10 @@ import pandas as pd
 from ..calc.scores import Chances, Scored
 from ..calc.values import in_order
 from ..errors import Unavailable
+from ..wording import some
 from . import mixups
 from .dataset import Dataset
-from .target import Target
+from .target import Target, classes_of
 
 
 class Predictions:
@@ -114,7 +115,7 @@ class Predictions:
             ds = self._side(which)
             if not self.known(which):
                 raise Unavailable("Needs a model or a prediction column")
-            table = None if self._model is None else ds.df[ds.inputs]
+            table = None if self._model is None else ds.given[ds.inputs]
             classify = self._target.task == "classification"
             proba, from_proba = None, False
             if classify:
@@ -158,8 +159,16 @@ class Predictions:
             raise ValueError("threshold needs probabilities: proba= or a model with predict_proba")
         return np.array(classes, dtype=object)[(proba[:, 1] >= self.threshold).astype(int)]
 
+    def _ask(self, method: str, table: pd.DataFrame) -> Any:
+        """What the model answers. When it can't, the error tells what it was given."""
+        try:
+            return getattr(self._model, method)(table)
+        except Exception as e:
+            given = f"a DataFrame with {some(table.columns)}"
+            raise ValueError(f"{method} failed on {given}: {type(e).__name__}: {e}") from e
+
     def _said_by_model(self, table: pd.DataFrame) -> np.ndarray:
-        said = np.asarray(self._model.predict(table)).ravel()
+        said = np.asarray(self._ask("predict", table)).ravel()
         if len(said) != len(table):
             raise ValueError(f"predict returned {len(said):,} values for {len(table):,} rows")
         return said
@@ -168,8 +177,8 @@ class Predictions:
         classes = self._target.classes
         if self._model is None or not hasattr(self._model, "predict_proba"):
             return None
-        p = np.asarray(self._model.predict_proba(table), dtype=float)
-        known = getattr(self._model, "classes_", None)
+        p = np.asarray(self._ask("predict_proba", table), dtype=float)
+        known = classes_of(self._model)
         own = in_order(classes) if known is None else list(self._target.named(known))
         if p.size == len(table) and len(own) == 2:  # only that of the positive class
             own = classes if known is None else own

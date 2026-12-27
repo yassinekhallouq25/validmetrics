@@ -8,6 +8,13 @@ import pandas as pd
 from .kinds import NUM
 from .values import categories, numbers
 
+LARGEST = 1e37  # scikit-learn calculates trees in 32 bits, which end soon after
+
+
+def for_trees(s: pd.Series) -> np.ndarray:
+    """The numbers of a column, where a placeholder such as 1.8e308 is only a very large one."""
+    return np.clip(numbers(s), -LARGEST, LARGEST)
+
 
 def encode(df: pd.DataFrame, kinds: dict, gaps_apart: bool = False) -> pd.DataFrame:
     """Numeric matrix for the small helper models. Categories become codes by frequency.
@@ -22,7 +29,7 @@ def encode(df: pd.DataFrame, kinds: dict, gaps_apart: bool = False) -> pd.DataFr
     out = {}
     for i, c in enumerate(df.columns):
         if kinds[c] == NUM:
-            v = numbers(df[c])
+            v = for_trees(df[c])
             there = v[np.isfinite(v)]
             instead = 0.0
             if len(there):

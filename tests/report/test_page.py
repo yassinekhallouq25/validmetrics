@@ -11,7 +11,7 @@ from sklearn.linear_model import LogisticRegression
 import validmetrics as vm
 from samples import REPO, ds, frame, frame01, told
 from validmetrics.report.gauges import FIGURES, zones
-from validmetrics.report.story import QUALITY
+from validmetrics.report.story import QUALITY, SAME_PROBLEM, same_cause
 from validmetrics.report.terms import TERMS
 
 
@@ -29,6 +29,12 @@ def test_story_and_feature_pages():
     leak = ref.assign(leak=ref["y"] == "yes")
     page = vm.full_suite().run(ds(leak), ds(leak.sample(frac=1, random_state=0)))._payload()
     assert "away" in told(page["story"])
+
+
+def test_page_has_its_icon():
+    page = vm.integrity_suite().run(ds(frame(200, 1))).to_html()
+    icon = re.search(r"data:image/svg\+xml,([^&\"]+)", page)
+    assert icon and "%3Csvg" in icon[1] and "</svg>" not in icon[1]
 
 
 def test_overview_numbers():
@@ -55,6 +61,26 @@ def test_problems_lead_to_each_other():
     assert related["NewCategories"]["SpellingVariants"] == ["g"]
     assert all(one in related[other] for one, found in related.items() for other in found)
     assert related["DuplicateRows"] == {}
+
+
+def test_problems_with_the_same_cause():
+    def notes(*checks):
+        return {"notes": [{"check": c, "bad": True} for c in checks]}
+
+    gaps = ("MissingValues", "NewMissingValues")
+    one = {"a": notes(*gaps, "FeatureDrift")}
+    assert same_cause(one) == dict.fromkeys(gaps, "MissingValues")
+    more = {**one, "b": notes("NewMissingValues")}
+    assert len(same_cause(more)) == 2  # one has all features of the other
+    assert same_cause({**more, "c": notes("MissingValues")}) == {}
+    assert same_cause({"a": {"notes": [{"check": c, "bad": False} for c in gaps]}}) == {}
+    assert all(hasattr(vm, name) for pair in SAME_PROBLEM for name in pair)
+    cur, ref = frame(1500, 1), frame(1500, 2)
+    cur.loc[:200, "g"] = "X "
+    page = vm.full_suite().run(ds(cur), ds(ref))._payload()
+    causes = {c["id"]: c["cause"] for c in page["checks"]}
+    assert causes["SpellingVariants"] == causes["NewCategories"] == "SpellingVariants"
+    assert causes["DuplicateRows"] is None
 
 
 def words_of(found):
@@ -162,6 +188,40 @@ def test_html_is_safe_and_json_is_strict(tmp_path):
     # What Jupyter leaves of it in a notebook that it doesn't trust.
     assert rep._repr_html_().endswith("yourself, or trust it.</iframe>")
     json.loads(rep.to_json(tmp_path / "r.json"), parse_constant=lambda c: pytest.fail(c))
+
+
+def test_names_that_look_like_a_place_in_the_page():
+    """The page is a template with such places, and what goes there can hold one too."""
+    df = frame01().rename(columns={"a": "{{data}}", "b": "{{css}}", "c": "{{js}}"})
+    df["{{data}}"] = df["{{css}}"]  # so that the finding names them
+    suite = vm.Suite("{{data}} {{title}}", vm.integrity_suite())
+    page = suite.run(vm.Dataset(df, "y", name="{{css}}")).to_html()
+    shown = json.loads(page.split('id="data">')[1].split("</script>")[0])
+    assert shown["title"] == "{{data}} {{title}}" and "{{css}}" in shown["features"]
+    assert page.count('"checks":[') == page.count("<style>") == 1
+
+
+def test_a_chart_that_fails_costs_no_result(monkeypatch):
+    def broken(*_):
+        raise ZeroDivisionError("odd")
+
+    monkeypatch.setattr("validmetrics.report.profiles.histogram", broken)
+    with pytest.warns(UserWarning, match=r"No chart for 'a' \(ZeroDivisionError: odd\)"):
+        rep = vm.integrity_suite().run(frame01()[["a"]])
+    assert rep.passed and rep.features["a"]["data"] is None and rep.to_html()
+
+
+def test_a_report_without_results_says_why(tmp_path):
+    """Checks for another kind of data are left out, and sometimes that is all of them."""
+    amounts = vm.Suite("Errors", [vm.RegressionQuality(), vm.RegressionErrors()])
+    rep = amounts.run(ds(frame01().assign(p=lambda d: d["y"]), prediction="p"))
+    assert rep.results == [] and not rep.passed
+    why = "No check fits these data. Prediction quality only applies to regression."
+    assert repr(rep).startswith(f"Errors: {why}") and rep._payload()["story"][0].startswith(why)
+    with pytest.raises(vm.ValidationFailed, match="Nothing was judged. No check fits"):
+        rep.raise_if_failed()
+    assert "No check fits" in rep.to_html()
+    assert repr(vm.Suite("Empty", []).run(frame01())) == "Empty: There are no checks."
 
 
 def test_every_suite_gives_strict_json():

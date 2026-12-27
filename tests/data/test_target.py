@@ -43,6 +43,22 @@ def test_what_is_predicted_is_worked_out_and_shown():
         facts("flag", "p")
 
 
+def test_a_model_with_an_empty_list_of_classes_predicts_numbers():
+    """That is what every CatBoost model that learned a number has."""
+
+    class CatBoostRegressor:
+        classes_ = np.array([], dtype=object)
+
+        def predict(self, X):
+            return 3 * X["a"].to_numpy() + 0.5
+
+    df, before = (frame01(400, seed=seed) for seed in (1, 2))
+    now, old = (ds(d.assign(y=3 * d["a"]), features=["a", "b"]) for d in (df, before))
+    rep = vm.release_suite().run(now, old, CatBoostRegressor())
+    assert rep.meta["task"] == "regression" and rep.counts["error"] == 0, rep
+    assert rep["RegressionQuality"].metrics["bias"] == pytest.approx(0.5)
+
+
 def test_a_model_of_an_unknown_kind_is_asked():
     """It has nothing but predict, such as a set of rules or a wrapper of your own."""
 

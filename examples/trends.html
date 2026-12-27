@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Monitoring over time</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Crect%20fill%3D%22%230d1117%22%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2212%22%20/%3E%0A%20%20%3Cpath%20fill%3D%22%23f1f5f8%22%20d%3D%22M10%208h13l9%2021%209-21h13L38%2042H26z%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%23ff5b70%22%20x%3D%228%22%20y%3D%2247%22%20width%3D%2210%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%23ffc233%22%20x%3D%2220%22%20y%3D%2247%22%20width%3D%2210%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%233fd39d%22%20x%3D%2232%22%20y%3D%2247%22%20width%3D%2224%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%3C/svg%3E%0A" />
     <style>
 /* Touchstone: an assayer drags metal across dark stone and reads the streak.
    The slab at the top holds one streak per check. Everything else stays quiet. */
@@ -159,6 +160,28 @@ p {
   margin: 0;
   color: var(--ink);
   font-weight: 600;
+}
+.corner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.logo {
+  width: 30px;
+  height: 30px;
+}
+.logo .v {
+  fill: var(--ink);
+}
+.logo .fail {
+  fill: var(--fail);
+}
+.logo .warn {
+  fill: var(--warn);
+}
+.logo .pass {
+  fill: var(--pass);
 }
 .theme {
   flex: none;
@@ -417,44 +440,56 @@ main > .find {
 .filters button:focus-visible {
   outline-color: var(--slab-ink);
 }
+/* The scrollbar has its place between the list and the sheet, so that the list keeps its width. */
 .list {
-  overflow-y: auto;
-  margin: 0 -6px;
-  padding: 0 6px 6px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  margin: 0 -20px 0 -6px;
+  padding: 0 20px 6px 6px;
   position: relative;
 }
+.list > * {
+  width: 280px;
+}
 .list h2 {
-  font-size: 13.5px;
-  font-weight: 700;
-  margin: 13px 4px 3px;
-}
-.foldline {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 10px;
   padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-  color: var(--ink2);
 }
-.foldline .chevron {
-  width: 16px;
-  height: 16px;
-}
-.foldline:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+.to-list {
+  display: none;
 }
 .item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 4px;
   position: relative;
   z-index: 1;
+}
+/* The pictures, the names, and the sign that something folds. */
+.item,
+.kind {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.item > span,
+.kind > span {
+  grid-column: 2;
+}
+.item > .picture,
+.kind > .picture {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+.icon {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-width: 1.6;
 }
 .item:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -462,13 +497,30 @@ main > .find {
 .item[aria-current="true"] {
   font-weight: 600;
 }
-.item[aria-current="true"]:hover {
-  background: none;
+.item > .chevron {
+  display: none;
+}
+/* A section of the sheet. */
+.part {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.part small {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.folds > .chevron {
+  display: block;
+  color: var(--ink2);
+}
+.folds[aria-expanded="true"] > .chevron {
+  transform: rotate(-90deg);
 }
 .thumb {
   position: absolute;
   left: 6px;
-  right: 6px;
   top: 0;
   border-radius: 4px;
   background: var(--sheet);
@@ -500,6 +552,9 @@ main > .find {
   color: var(--on);
   background: var(--fail);
 }
+.tally.warn {
+  background: var(--warn);
+}
 .tally.none {
   color: var(--ink2);
   background: color-mix(in srgb, var(--ink) 9%, transparent);
@@ -528,6 +583,14 @@ main > .find {
   background: var(--cur-soft);
   color: var(--ink);
   font-weight: 600;
+}
+/* All three on one line, also when the chosen one is bold. */
+.side > .tabs {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.side > .tabs button {
+  padding-inline: 10px;
 }
 .block .tabs {
   margin: 8px 0 0 -4px;
@@ -638,6 +701,7 @@ main > .find {
 }
 .start {
   font-weight: 600;
+  color: var(--ink);
 }
 .unfold {
   font-size: 14px;
@@ -807,6 +871,18 @@ main > .find {
 .open > .body {
   display: block;
 }
+.next {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  padding: 0 24px 20px;
+  color: var(--ink2);
+}
+.open > .next:not(:empty) {
+  display: flex;
+}
 /* All plots, each as a small copy that leads to it */
 .cards {
   display: grid;
@@ -960,6 +1036,38 @@ main > .find {
   grid-column: 2;
   color: var(--ink2);
 }
+/* Another check that sees the problem above it takes one line, a little to the right. */
+.same {
+  display: none;
+}
+.follower .same {
+  display: inline;
+}
+.widget.follower:not(.open) {
+  display: grid;
+  grid-template: "head finding" auto / minmax(150px, 290px) minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 0 50px 0 28px;
+  border-top-color: transparent;
+}
+.widget.follower:not(.open) > .glance {
+  display: none;
+}
+.widget.follower:not(.open) > .finding {
+  grid-area: finding;
+  padding: 3px 0 10px;
+}
+.widget.follower:not(.open) .head {
+  padding: 3px 0 10px 16px;
+}
+.widget.follower:not(.open) .head > .chevron {
+  top: 7px;
+}
+.widget.follower:not(.open) h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
 /* In a narrow sheet the finding stands below the name, as in the other widgets. */
 @container sheet (max-width: 780px) {
   .quiet:not(.open) {
@@ -968,6 +1076,13 @@ main > .find {
   .quiet:not(.open) > .finding {
     padding: 0 0 8px 44px;
     margin-top: -5px;
+  }
+  .widget.follower:not(.open) {
+    grid-template: "head" auto "finding" auto / minmax(0, 1fr);
+  }
+  .widget.follower:not(.open) > .finding {
+    padding: 0 0 10px 44px;
+    margin-top: -9px;
   }
 }
 .pager {
@@ -1176,9 +1291,10 @@ code {
   max-width: 68ch;
 }
 .advice {
-  margin-top: 26px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 12px 16px 15px;
+  background: var(--well);
+  border-radius: 5px;
 }
 .advice > p {
   max-width: 72ch;
@@ -1920,6 +2036,29 @@ pre {
 }
 /* No room for the list: the sheet takes its place, and the search stands above. */
 @media (max-width: 980px) {
+  .to-list:not([hidden]) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px 0 15px;
+    font-weight: 600;
+    background: var(--sheet);
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+  }
+  #app:has(.to-list:not([hidden])) {
+    padding-bottom: 76px;
+  }
+  :root:not(.compact) .next {
+    padding-bottom: 72px; /* there is the button */
+  }
   .panes {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -1929,6 +2068,10 @@ pre {
   }
 }
 @media (max-width: 640px) {
+  .corner {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
   #app {
     padding: 16px 14px 30px;
   }
@@ -1990,6 +2133,9 @@ pre {
   }
   .body {
     padding: 0 18px 20px;
+  }
+  .next {
+    padding: 0 18px 18px;
   }
   .row {
     grid-template-columns: 24px minmax(0, 1fr);
@@ -2068,7 +2214,9 @@ pre {
   .find,
   .filters,
   .open > .head > .pager,
+  .to-list:not([hidden]),
   .start,
+  .next,
   .unfold,
   .copy,
   .theme {
@@ -2085,7 +2233,7 @@ pre {
     <div id="app"></div>
     <noscript><table><tr><th>Check</th><th>Result</th><th>Finding</th><th>Conditions</th></tr><tr><td>Batch size</td><td>passed</td><td>900 rows, which is 100% of the usual 900.</td><td>Size compared with the usual batch: Warns below 50%, Warns above 200%, Fails below 20%</td></tr><tr><td>Disguised missing values</td><td>passed</td><td>No disguised gaps.</td><td>Columns affected: Warns if it is not 0</td></tr><tr><td>Duplicate rows</td><td>passed</td><td>Every row is unique.</td><td>Share of duplicate rows: Warns above 1%, Fails above 10%</td></tr><tr><td>Mixed types</td><td>passed</td><td>Every column has one type.</td><td>Columns with mixed types: Warns if it is not 0</td></tr><tr><td>Schema</td><td>passed</td><td>All 7 columns match Train.</td><td>Missing columns: Fails if it is not 0; Columns with a changed type: Warns if it is not 0; Unexpected columns: Warns if it is not 0</td></tr><tr><td>Feature drift</td><td>failed</td><td>4 of 7 features drifted. The strongest is support_calls. That is 37.0% of what the model relies on.</td><td>Drifted features: Warns if it is not 0; Drifted part of what the model relies on: Fails at or above 30%</td></tr><tr><td>Combined drift</td><td>failed</td><td>A model can clearly tell the two datasets apart (AUC 0.751, where 0.5 is a coin flip). monthly_bill gives it away most.</td><td>Separation score (AUC): Warns at or above 0.600, Fails at or above 0.750</td></tr><tr><td>New missing values</td><td>passed</td><td>No column has more missing values than before.</td><td>Biggest rise in missing values: Warns above 1%, Fails above 10%</td></tr><tr><td>Change in correlations</td><td>passed</td><td>Features still move together as before.</td><td>Changed correlations: Warns if it is not 0</td></tr><tr><td>New categories</td><td>passed</td><td>No unseen categories.</td><td>Highest share beyond what rare values explain: Warns if it is not 0%, Fails above 5%</td></tr><tr><td>Out-of-range values</td><td>passed</td><td>3 values lie just outside the known range, which is normal for data of this size.</td><td>Values far outside the known range: Warns if it is not 0; Highest share of values outside, beyond chance: Warns above 1%, Fails above 10%</td></tr><tr><td>Label drift</td><td>need a look</td><td>The label shifted (Jensen-Shannon distance 0.133, limit 0.1).</td><td>Drift strength: Warns at or above 1, Fails at or above 2; Largest change of one class, as a factor: Warns at or above 2</td></tr><tr><td>New labels</td><td>passed</td><td>No new classes.</td><td>Share of rows with a new class: Warns if it is not 0%, Fails above 0.5%</td></tr><tr><td>Change in predictive power</td><td>passed</td><td>No feature changed beyond the noise of the measurement.</td><td>Largest change in single-feature power: Warns at or above 20%</td></tr><tr><td>Prediction drift</td><td>failed</td><td>The predicted probability of yes shifted (Wasserstein distance 0.457, limit 0.1).</td><td>Drift strength: Warns at or above 1, Fails at or above 2; Largest change of one class, as a factor: Warns at or above 2</td></tr><tr><td>Missing predictions</td><td>passed</td><td>Every row has a prediction.</td><td>Share of rows without a prediction: Warns if it is not 0%, Fails above 5%; Share of rows with a prediction but no probability: Warns if it is not 0%</td></tr><tr><td>Prediction quality</td><td>failed</td><td>F1 is 0.606, against 0.748 on Train.</td><td>F1 (macro): Warns below 0.680 (Train goes that far by itself), Fails below 0.636 (15% worse than Train)</td></tr><tr><td>Weak segments</td><td>passed</td><td>No segment is reliably worse than the average. Searched in the 6 features that errors depend on most.</td><td>Weakest segment relative to the average: Warns below 80%</td></tr><tr><td>Batch dates</td><td>passed</td><td>The newest row is from 28 Jun 2026.</td><td>Time since the last batch, in periods: Warns above 1.5, Fails at or below 0</td></tr></table></noscript>
     <div id="tip" role="status" aria-live="off" hidden></div>
-    <script type="application/json" id="data">{"title":"Monitoring over time","facts":[["Runs","8"],["First","10 May 2026"],["Latest","28 Jun 2026"]],"checks":[{"id":"BatchSize","name":"Batch size","aka":"","group":"Batch","status":"pass","question":"","advice":"","summary":"900 rows, which is 100% of the usual 900.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"share_of_usual","label":"Size compared with the usual batch","value":1.0,"fmt":"pct","status":"pass","limits":["Warns below 50%","Warns above 200%","Fails below 20%"],"limit":"Warns below 50%","low":0.0,"high":2.54,"ref":null,"zones":[{"from":0.0,"to":0.2,"status":"fail"},{"from":0.2,"to":0.5,"status":"warn"},{"from":0.5,"to":2.0,"status":"pass"},{"from":2.0,"to":2.54,"status":"warn"}]}],"figures":[["100%","of the usual number of rows",null,"Warns below 50%"]],"weight":10,"metrics":[["Rows","900"],["Size compared with the usual batch","100%"],["Rows of the usual batch","900"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Size compared with the usual batch","series":[{"name":"Current","role":"current","points":[[3,1.0],[4,1.0],[5,1.0],[6,1.0],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.6,"to":0.2,"status":"fail"},{"from":0.2,"to":0.5,"status":"warn"},{"from":2.0,"to":3.8,"status":"warn"}]},{"type":"line","title":"Rows","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows of the usual batch","series":[{"name":"Current","role":"current","points":[[3,900.0],[4,900.0],[5,900.0],[6,900.0],[7,900.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"HiddenMissing","name":"Disguised missing values","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"No disguised gaps.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"affected_columns","label":"Columns affected","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":6,"metrics":[["Highest share of disguised gaps in a column","0%"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of disguised gaps in a column","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"DuplicateRows","name":"Duplicate rows","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every row is unique.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"duplicate_share","label":"Share of duplicate rows","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of rows repeat an earlier one",null,"Warns above 1%"]],"weight":5,"metrics":[["Share of duplicate rows","0%"],["Duplicate rows","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MixedTypes","name":"Mixed types","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every column has one type.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"mixed_columns","label":"Columns with mixed types","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Columns with mixed types","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Columns with mixed types","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"SchemaMatch","name":"Schema","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"All 7 columns match Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_columns","label":"Missing columns","value":0,"fmt":"int","status":"pass","limits":["Fails if it is not 0"],"limit":"Fails if it is not 0"},{"metric":"changed_types","label":"Columns with a changed type","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"new_columns","label":"Unexpected columns","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":10,"metrics":[["Missing columns","0"],["Unexpected columns","0"],["Columns with a changed type","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Missing columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"fail"},{"from":0,"to":1.0,"status":"fail"}]},{"type":"line","title":"Unexpected columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Columns with a changed type","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"FeatureDrift","name":"Feature drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"4 of 7 features drifted. The strongest is support_calls. That is 37.0% of what the model relies on.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"drifted_features","label":"Drifted features","value":4,"fmt":"int","status":"warn","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"drifted_importance","label":"Drifted part of what the model relies on","value":0.370424,"fmt":"pct","status":"fail","limits":["Fails at or above 30%"],"limit":"Fails at or above 30%","low":0.278873,"high":0.391551,"ref":null,"zones":[{"from":0.278873,"to":0.3,"status":"pass"},{"from":0.3,"to":0.391551,"status":"fail"}]}],"figures":[["57.1%","of features drifted",null,null]],"weight":6,"metrics":[["Share of drifted features","57.1%"],["Drifted features","4"],["Tested features","7"],["Drifted part of what the model relies on","37.0%"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","fail","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drifted features","series":[{"name":"Current","role":"current","points":[[0,0],[1,2],[2,3],[3,3],[4,3],[5,4],[6,4],[7,4]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-4,"to":0,"status":"warn"},{"from":0,"to":8,"status":"warn"}]},{"type":"line","title":"Drifted part of what the model relies on","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.127978],[2,0.319429],[3,0.319429],[4,0.319429],[5,0.370424],[6,0.370424],[7,0.370424]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.3,"to":0.740848,"status":"fail"}]},{"type":"line","title":"Share of drifted features","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.285714],[2,0.428571],[3,0.428571],[4,0.428571],[5,0.571429],[6,0.571429],[7,0.571429]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Tested features","series":[{"name":"Current","role":"current","points":[[0,7],[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MultivariateDrift","name":"Combined drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"A model can clearly tell the two datasets apart (AUC 0.751, where 0.5 is a coin flip). monthly_bill gives it away most.","tag":"since 28 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"domain_auc","label":"Separation score (AUC)","value":0.750937,"fmt":"score","status":"fail","limits":["Warns at or above 0.600","Fails at or above 0.750"],"limit":"Fails at or above 0.750","low":0.554719,"high":0.796218,"ref":null,"zones":[{"from":0.554719,"to":0.6,"status":"pass"},{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":0.796218,"status":"fail"}]}],"figures":[["0.751","AUC for telling the datasets apart",null,"Fails at or above 0.750"]],"weight":3,"metrics":[["Separation score (AUC)","0.751"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","warn","warn","warn","warn","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Separation score (AUC)","series":[{"name":"Current","role":"current","points":[[0,0.5],[1,0.543285],[2,0.538543],[3,0.624223],[4,0.635067],[5,0.684785],[6,0.714574],[7,0.750937]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":1.00187,"status":"fail"}]}]},{"id":"NewMissingValues","name":"New missing values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No column has more missing values than before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_rise","label":"Biggest rise in missing values","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","more missing values in the worst column",null,"Warns above 1%"]],"weight":7,"metrics":[["Biggest rise in missing values","0%"],["Columns with more missing values","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Biggest rise in missing values","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Columns with more missing values","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"CorrelationChange","name":"Change in correlations","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"Features still move together as before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"changed_links","label":"Changed correlations","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Largest change in a correlation","0.122"],["Changed correlations","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Changed correlations","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Largest change in a correlation","series":[{"name":"Current","role":"current","points":[[0,0.0549045],[1,0.0702847],[2,0.106633],[3,0.0881694],[4,0.122448],[5,0.122448],[6,0.122448],[7,0.122448]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"NewCategories","name":"New categories","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No unseen categories.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"unexpected_share","label":"Highest share beyond what rare values explain","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]}],"figures":[["0%","of values are new in the worst column",null,null]],"weight":5,"metrics":[["Highest share of rows with a new category","0%"],["Highest share beyond what rare values explain","0%"],["Columns affected","0"],["Categories that disappeared","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Highest share beyond what rare values explain","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Highest share of rows with a new category","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Categories that disappeared","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"OutOfRange","name":"Out-of-range values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"3 values lie just outside the known range, which is normal for data of this size.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"far_values","label":"Values far outside the known range","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"max_outside_share","label":"Highest share of values outside, beyond chance","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of values are out of range, beyond chance",null,"Warns above 1%"]],"weight":5,"metrics":[["Values far outside the known range","0"],["Highest share of values outside, beyond chance","0%"],["All values outside the known range","3"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Values far outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of values outside, beyond chance","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"All values outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,2],[3,1],[4,2],[5,3],[6,6],[7,3]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"LabelDrift","name":"Label drift","aka":"","group":"Drift","status":"warn","question":"","advice":"","summary":"The label shifted (Jensen-Shannon distance 0.133, limit 0.1).","tag":"since 28 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":1.32983,"fmt":"num","status":"warn","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Warns at or above 1","low":0.0,"high":2.3,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":2.3,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.54536,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.40897,"high":2.13639,"ref":null,"zones":[{"from":1.40897,"to":2,"status":"pass"},{"from":2,"to":2.13639,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.133"],["Drift strength","1.33"],["Largest change of one class, as a factor","1.55"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","warn"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.0345136],[1,0.144481],[2,0.144481],[3,0.532519],[4,0.760768],[5,0.632295],[6,0.97537],[7,1.32983]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":3.96549,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.21101],[4,1.30479],[5,1.25178],[6,1.3945],[7,1.54536]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.00345136],[1,0.0144481],[2,0.0144481],[3,0.0532519],[4,0.0760768],[5,0.0632295],[6,0.097537],[7,0.132983]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"NewLabels","name":"New labels","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No new classes.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"new_label_share","label":"Share of rows with a new class","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 0.5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.0065,"ref":null,"zones":[{"from":0.0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.0065,"status":"fail"}]}],"figures":[],"weight":8,"metrics":[["Share of rows with a new class","0%"],["New classes","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of rows with a new class","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.005,"to":0,"status":"warn"},{"from":0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.01,"status":"fail"}]},{"type":"line","title":"New classes","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"PowerChange","name":"Change in predictive power","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No feature changed beyond the noise of the measurement.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_change","label":"Largest change in single-feature power","value":0.0,"fmt":"pct","status":"pass","limits":["Warns at or above 20%"],"limit":"Warns at or above 20%","low":0.0,"high":0.26,"ref":null,"zones":[{"from":0.0,"to":0.2,"status":"pass"},{"from":0.2,"to":0.26,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Largest change in single-feature power","0%"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Largest change in single-feature power","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.2,"to":0.4,"status":"warn"}]}]},{"id":"PredictionDrift","name":"Prediction drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"The predicted probability of yes shifted (Wasserstein distance 0.457, limit 0.1).","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":4.57214,"fmt":"num","status":"fail","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Fails at or above 2","low":0.0,"high":5.64378,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":5.64378,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.41026,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.23334,"high":2.17692,"ref":null,"zones":[{"from":1.23334,"to":2,"status":"pass"},{"from":2,"to":2.17692,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.457"],["Drift strength","4.57"],["Largest change of one class, as a factor","1.41"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.768639],[1,1.22851],[2,1.5181],[3,2.41744],[4,3.35372],[5,3.6081],[6,4.28684],[7,4.57214]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":8.37564,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.0],[4,1.0],[5,1.0],[6,1.26781],[7,1.41026]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.0804394],[1,0.122851],[2,0.15181],[3,0.241744],[4,0.335372],[5,0.36081],[6,0.428684],[7,0.457214]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MissingPredictions","name":"Missing predictions","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"Every row has a prediction.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_share","label":"Share of rows without a prediction","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]},{"metric":"no_proba_share","label":"Share of rows with a prediction but no probability","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%"],"limit":"Warns if it is not 0%"}],"figures":[],"weight":8,"metrics":[["Share of rows without a prediction","0%"],["Rows without a prediction","0"],["Share of rows with a prediction but no probability","0%"],["Rows with a prediction but no probability","0"],["Rows without a label","0"],["Share of rows without a label","0%"],["Rows with a label and a prediction","900"],["Rows with a label and a probability","900"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Share of rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows without a label","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Share of rows without a label","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a prediction","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a probability","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"ClassificationQuality","name":"Prediction quality","aka":"","group":"Model","status":"fail","question":"","advice":"","summary":"F1 is 0.606, against 0.748 on Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"f1","label":"F1 (macro)","value":0.605907,"fmt":"score","status":"fail","limits":["Warns below 0.680 (Train goes that far by itself)","Fails below 0.636 (15% worse than Train)"],"limit":"Fails below 0.636 (15% worse than Train)","low":0.563193,"high":0.791002,"ref":0.748288,"zones":[{"from":0.563193,"to":0.636045,"status":"fail"},{"from":0.636045,"to":0.68,"status":"warn"},{"from":0.68,"to":0.791002,"status":"pass"}]}],"figures":[["0.606","F1 (macro)","0.748","Fails below 0.636 (15% worse than Train)"],["0.740","ROC AUC","0.913",null]],"weight":9,"metrics":[["Accuracy","65.7%"],["Balanced accuracy","61.5%"],["F1 (macro)","0.606"],["Precision (macro)","66.4%"],["Recall (macro)","61.5%"],["Matthews correlation","0.275"],["ROC AUC","0.740"],["Average precision","0.632"],["Log loss","0.605"],["True positive rate","35.4%"],["False negative rate","64.6%"],["False positive rate","12.3%"],["True negative rate","87.7%"],["Accuracy, Train","83.0%"],["Balanced accuracy, Train","71.9%"],["F1 (macro), Train","0.748"],["Precision (macro), Train","83.0%"],["Recall (macro), Train","71.9%"],["Matthews correlation, Train","0.538"],["ROC AUC, Train","0.913"],["Average precision, Train","0.800"],["Log loss, Train","0.385"],["True positive rate, Train","47.5%"],["False negative rate, Train","52.5%"],["False positive rate, Train","3.6%"],["True negative rate, Train","96.4%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["warn","fail","warn","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"F1 (macro)","series":[{"name":"Current","role":"current","points":[[0,0.662817],[1,0.621679],[2,0.639327],[3,0.628146],[4,0.603715],[5,0.573286],[6,0.61869],[7,0.605907]]},{"name":"Train","role":"reference","points":[[0,0.748288],[1,0.748288],[2,0.748288],[3,0.748288],[4,0.748288],[5,0.748288],[6,0.748288],[7,0.748288]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.398284,"to":0.636045,"status":"fail"},{"from":0.636045,"to":0.68,"status":"warn"}]},{"type":"line","title":"Accuracy","series":[{"name":"Current","role":"current","points":[[0,0.785556],[1,0.745556],[2,0.753333],[3,0.724444],[4,0.685556],[5,0.668889],[6,0.686667],[7,0.656667]]},{"name":"Train","role":"reference","points":[[0,0.8305],[1,0.8305],[2,0.8305],[3,0.8305],[4,0.8305],[5,0.8305],[6,0.8305],[7,0.8305]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Balanced accuracy","series":[{"name":"Current","role":"current","points":[[0,0.644345],[1,0.613138],[2,0.627802],[3,0.623499],[4,0.604741],[5,0.576712],[6,0.621109],[7,0.615361]]},{"name":"Train","role":"reference","points":[[0,0.719402],[1,0.719402],[2,0.719402],[3,0.719402],[4,0.719402],[5,0.719402],[6,0.719402],[7,0.719402]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Precision (macro)","series":[{"name":"Current","role":"current","points":[[0,0.754611],[1,0.692599],[2,0.705447],[3,0.702032],[4,0.655945],[5,0.614087],[6,0.679838],[7,0.663882]]},{"name":"Train","role":"reference","points":[[0,0.830348],[1,0.830348],[2,0.830348],[3,0.830348],[4,0.830348],[5,0.830348],[6,0.830348],[7,0.830348]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Recall (macro)","series":[{"name":"Current","role":"current","points":[[0,0.644345],[1,0.613138],[2,0.627802],[3,0.623499],[4,0.604741],[5,0.576712],[6,0.621109],[7,0.615361]]},{"name":"Train","role":"reference","points":[[0,0.719402],[1,0.719402],[2,0.719402],[3,0.719402],[4,0.719402],[5,0.719402],[6,0.719402],[7,0.719402]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Matthews correlation","series":[{"name":"Current","role":"current","points":[[0,0.383416],[1,0.29523],[2,0.324077],[3,0.315916],[4,0.255609],[5,0.187103],[6,0.295161],[7,0.274995]]},{"name":"Train","role":"reference","points":[[0,0.538438],[1,0.538438],[2,0.538438],[3,0.538438],[4,0.538438],[5,0.538438],[6,0.538438],[7,0.538438]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"ROC AUC","series":[{"name":"Current","role":"current","points":[[0,0.750251],[1,0.751065],[2,0.792024],[3,0.763299],[4,0.745073],[5,0.708532],[6,0.740704],[7,0.739804]]},{"name":"Train","role":"reference","points":[[0,0.912708],[1,0.912708],[2,0.912708],[3,0.912708],[4,0.912708],[5,0.912708],[6,0.912708],[7,0.912708]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Average precision","series":[{"name":"Current","role":"current","points":[[0,0.582965],[1,0.560932],[2,0.588637],[3,0.606397],[4,0.579109],[5,0.515354],[6,0.6372],[7,0.632317]]},{"name":"Train","role":"reference","points":[[0,0.800297],[1,0.800297],[2,0.800297],[3,0.800297],[4,0.800297],[5,0.800297],[6,0.800297],[7,0.800297]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Log loss","series":[{"name":"Current","role":"current","points":[[0,0.493811],[1,0.514294],[2,0.489842],[3,0.536699],[4,0.567881],[5,0.581556],[6,0.57961],[7,0.605355]]},{"name":"Train","role":"reference","points":[[0,0.384523],[1,0.384523],[2,0.384523],[3,0.384523],[4,0.384523],[5,0.384523],[6,0.384523],[7,0.384523]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"True positive rate","series":[{"name":"Current","role":"current","points":[[0,0.338843],[1,0.301158],[2,0.332046],[3,0.326599],[4,0.325],[5,0.286645],[6,0.347953],[7,0.353562]]},{"name":"Train","role":"reference","points":[[0,0.475229],[1,0.475229],[2,0.475229],[3,0.475229],[4,0.475229],[5,0.475229],[6,0.475229],[7,0.475229]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"False negative rate","series":[{"name":"Current","role":"current","points":[[0,0.661157],[1,0.698842],[2,0.667954],[3,0.673401],[4,0.675],[5,0.713355],[6,0.652047],[7,0.646438]]},{"name":"Train","role":"reference","points":[[0,0.524771],[1,0.524771],[2,0.524771],[3,0.524771],[4,0.524771],[5,0.524771],[6,0.524771],[7,0.524771]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"False positive rate","series":[{"name":"Current","role":"current","points":[[0,0.050152],[1,0.074883],[2,0.0764431],[3,0.079602],[4,0.115517],[5,0.133221],[6,0.105735],[7,0.122841]]},{"name":"Train","role":"reference","points":[[0,0.0364261],[1,0.0364261],[2,0.0364261],[3,0.0364261],[4,0.0364261],[5,0.0364261],[6,0.0364261],[7,0.0364261]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"True negative rate","series":[{"name":"Current","role":"current","points":[[0,0.949848],[1,0.925117],[2,0.923557],[3,0.920398],[4,0.884483],[5,0.866779],[6,0.894265],[7,0.877159]]},{"name":"Train","role":"reference","points":[[0,0.963574],[1,0.963574],[2,0.963574],[3,0.963574],[4,0.963574],[5,0.963574],[6,0.963574],[7,0.963574]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"WeakSegments","name":"Weak segments","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"No segment is reliably worse than the average. Searched in the 6 features that errors depend on most.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"worst_ratio","label":"Weakest segment relative to the average","value":1.0,"fmt":"pct","status":"pass","limits":["Warns below 80%"],"limit":"Warns below 80%","low":0.74,"high":1.0,"ref":null,"zones":[{"from":0.74,"to":0.8,"status":"warn"},{"from":0.8,"to":1.0,"status":"pass"}]}],"figures":[],"weight":6,"metrics":[["Weakest segment relative to the average","100%"],["Weak segments","0"],["Overall","0.658"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","warn","pass","warn","warn","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Weakest segment relative to the average","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,0.626204],[2,0.658348],[3,0.600369],[4,1.0],[5,0.689831],[6,0.721732],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.200738,"to":0.8,"status":"warn"}]},{"type":"line","title":"Weak segments","series":[{"name":"Current","role":"current","points":[[0,0],[1,1],[2,1],[3,1],[4,0],[5,1],[6,1],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Overall","series":[{"name":"Current","role":"current","points":[[0,0.775556],[1,0.768889],[2,0.737778],[3,0.746667],[4,0.691111],[5,0.686667],[6,0.708889],[7,0.657778]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"BatchDates","name":"Batch dates","aka":"","group":"Batch","status":"pass","question":"","advice":"","summary":"The newest row is from 28 Jun 2026.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"since_last","label":"Time since the last batch, in periods","value":1.0,"fmt":"num","status":"pass","limits":["Warns above 1.5","Fails at or below 0"],"limit":"Warns above 1.5","low":0.0,"high":1.95,"ref":null,"zones":[{"from":0.0,"to":1.5,"status":"pass"},{"from":1.5,"to":1.95,"status":"warn"}]}],"figures":[],"weight":9,"metrics":[["Time since the last batch, in periods","1"],["Age of the newest row, in periods","n/a"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":[null,"pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Time since the last batch, in periods","series":[{"name":"Current","role":"current","points":[[1,1.0],[2,1.0],[3,1.0],[4,1.0],[5,1.0],[6,1.0],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.5,"to":0,"status":"fail"},{"from":1.5,"to":3.0,"status":"warn"}]}]}],"mode":"history","alone":false,"features":{},"story":["Since 21 Jun, ",["Combined drift","MultivariateDrift"]," now fails"," and ",["Label drift","LabelDrift"]," now needs a look","."," ",["Weak segments","WeakSegments"]," is fine again","."],"doubts":[],"names":["Current","Train"],"compact":false,"terms":{"Wasserstein distance":"How far the values moved on average, measured in standard deviations.","Jensen-Shannon distance":"How different two distributions are, from 0 (the same) to 1 (nothing in common).","Drift strength":"The measured change divided by its limit. From 1 on, it counts as drifted.","F1 (macro)":"Precision and recall in one number, averaged over the classes. 1 is perfect, and a rare class counts as much as a common one.","F1":"Precision and recall in one number. It is only high when both are, and 1 is perfect.","precision":"Of the rows predicted as a class, the share that really are that class.","recall":"Of the rows that really are a class, the share that the model found.","balanced accuracy":"The average recall of the classes, so that a rare class counts as much as a common one.","Matthews correlation":"How well predictions and truth agree, from -1 to 1. Guessing gives 0.","average precision":"How high precision stays while recall grows. 1 is perfect, and guessing gives the share of positives.","true positive rate":"The share of real positives that the model finds.","false positive rate":"The share of real negatives that the model wrongly calls positive.","true negative rate":"The share of real negatives that the model leaves alone.","false negative rate":"The share of real positives that the model misses.","ROC AUC":"The chance that a random positive gets a higher score than a random negative. 0.5 is a coin flip, and 1 is perfect.","AUC":"How well scores tell two groups apart. 0.5 is a coin flip, and 1 is perfect.","log loss":"Punishes probabilities that are sure and wrong. 0 is perfect.","KS":"Kolmogorov-Smirnov: the largest gap between the share of positives and the share of negatives above one score.","correlation":"How strongly two columns go together, from 0 (not at all) to 1 (one tells the other). Below 0, one goes up while the other goes down. Categories count too."}}</script>
+    <script type="application/json" id="data">{"title":"Monitoring over time","facts":[["Runs","8"],["First","10 May 2026"],["Latest","28 Jun 2026"]],"checks":[{"id":"BatchSize","name":"Batch size","aka":"","group":"Batch","status":"pass","question":"","advice":"","summary":"900 rows, which is 100% of the usual 900.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"share_of_usual","label":"Size compared with the usual batch","value":1.0,"fmt":"pct","status":"pass","limits":["Warns below 50%","Warns above 200%","Fails below 20%"],"limit":"Warns below 50%","low":0.0,"high":2.54,"ref":null,"zones":[{"from":0.0,"to":0.2,"status":"fail"},{"from":0.2,"to":0.5,"status":"warn"},{"from":0.5,"to":2.0,"status":"pass"},{"from":2.0,"to":2.54,"status":"warn"}]}],"figures":[["100%","of the usual number of rows",null,"Warns below 50%"]],"weight":10,"metrics":[["Rows","900"],["Size compared with the usual batch","100%"],["Rows of the usual batch","900"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Size compared with the usual batch","series":[{"name":"Current","role":"current","points":[[3,1.0],[4,1.0],[5,1.0],[6,1.0],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.6,"to":0.2,"status":"fail"},{"from":0.2,"to":0.5,"status":"warn"},{"from":2.0,"to":3.8,"status":"warn"}]},{"type":"line","title":"Rows","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows of the usual batch","series":[{"name":"Current","role":"current","points":[[3,900.0],[4,900.0],[5,900.0],[6,900.0],[7,900.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"HiddenMissing","name":"Disguised missing values","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"No disguised gaps.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"affected_columns","label":"Columns affected","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":6,"metrics":[["Highest share of disguised gaps in a column","0%"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of disguised gaps in a column","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"DuplicateRows","name":"Duplicate rows","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every row is unique.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"duplicate_share","label":"Share of duplicate rows","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of rows repeat an earlier one",null,"Warns above 1%"]],"weight":5,"metrics":[["Share of duplicate rows","0%"],["Duplicate rows","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Duplicate rows","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MixedTypes","name":"Mixed types","aka":"","group":"Data quality","status":"pass","question":"","advice":"","summary":"Every column has one type.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"mixed_columns","label":"Columns with mixed types","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Columns with mixed types","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Columns with mixed types","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"SchemaMatch","name":"Schema","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"All 7 columns match Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_columns","label":"Missing columns","value":0,"fmt":"int","status":"pass","limits":["Fails if it is not 0"],"limit":"Fails if it is not 0"},{"metric":"changed_types","label":"Columns with a changed type","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"new_columns","label":"Unexpected columns","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":10,"metrics":[["Missing columns","0"],["Unexpected columns","0"],["Columns with a changed type","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Missing columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"fail"},{"from":0,"to":1.0,"status":"fail"}]},{"type":"line","title":"Unexpected columns","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Columns with a changed type","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]}]},{"id":"FeatureDrift","name":"Feature drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"4 of 7 features drifted. The strongest is support_calls. That is 37.0% of what the model relies on.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"drifted_features","label":"Drifted features","value":4,"fmt":"int","status":"warn","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"drifted_importance","label":"Drifted part of what the model relies on","value":0.3704240819,"fmt":"pct","status":"fail","limits":["Fails at or above 30%"],"limit":"Fails at or above 30%","low":0.2788727754,"high":0.3915513065,"ref":null,"zones":[{"from":0.2788727754,"to":0.3,"status":"pass"},{"from":0.3,"to":0.3915513065,"status":"fail"}]}],"figures":[["57.1%","of features drifted",null,null]],"weight":6,"metrics":[["Share of drifted features","57.1%"],["Drifted features","4"],["Tested features","7"],["Drifted part of what the model relies on","37.0%"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","fail","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drifted features","series":[{"name":"Current","role":"current","points":[[0,0],[1,2],[2,3],[3,3],[4,3],[5,4],[6,4],[7,4]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-4,"to":0,"status":"warn"},{"from":0,"to":8,"status":"warn"}]},{"type":"line","title":"Drifted part of what the model relies on","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.1279780307],[2,0.3194288804],[3,0.3194288804],[4,0.3194288804],[5,0.3704240819],[6,0.3704240819],[7,0.3704240819]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.3,"to":0.7408481638,"status":"fail"}]},{"type":"line","title":"Share of drifted features","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.2857142857],[2,0.4285714286],[3,0.4285714286],[4,0.4285714286],[5,0.5714285714],[6,0.5714285714],[7,0.5714285714]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Tested features","series":[{"name":"Current","role":"current","points":[[0,7],[1,7],[2,7],[3,7],[4,7],[5,7],[6,7],[7,7]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MultivariateDrift","name":"Combined drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"A model can clearly tell the two datasets apart (AUC 0.751, where 0.5 is a coin flip). monthly_bill gives it away most.","tag":"since 28 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"domain_auc","label":"Separation score (AUC)","value":0.750937037,"fmt":"score","status":"fail","limits":["Warns at or above 0.600","Fails at or above 0.750"],"limit":"Fails at or above 0.750","low":0.5547188889,"high":0.7962181481,"ref":null,"zones":[{"from":0.5547188889,"to":0.6,"status":"pass"},{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":0.7962181481,"status":"fail"}]}],"figures":[["0.751","AUC for telling the datasets apart",null,"Fails at or above 0.750"]],"weight":3,"metrics":[["Separation score (AUC)","0.751"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","warn","warn","warn","warn","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Separation score (AUC)","series":[{"name":"Current","role":"current","points":[[0,0.5],[1,0.5432851852],[2,0.5385432099],[3,0.6242234568],[4,0.6350666667],[5,0.6847851852],[6,0.7145740741],[7,0.750937037]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.6,"to":0.75,"status":"warn"},{"from":0.75,"to":1.001874074,"status":"fail"}]}]},{"id":"NewMissingValues","name":"New missing values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No column has more missing values than before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_rise","label":"Biggest rise in missing values","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","more missing values in the worst column",null,"Warns above 1%"]],"weight":7,"metrics":[["Biggest rise in missing values","0%"],["Columns with more missing values","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Biggest rise in missing values","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"Columns with more missing values","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"CorrelationChange","name":"Change in correlations","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"Features still move together as before.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"changed_links","label":"Changed correlations","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"}],"figures":[],"weight":5,"metrics":[["Largest change in a correlation","0.122"],["Changed correlations","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Changed correlations","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Largest change in a correlation","series":[{"name":"Current","role":"current","points":[[0,0.05490450569],[1,0.07028465076],[2,0.1066333529],[3,0.08816941486],[4,0.1224483324],[5,0.1224483324],[6,0.1224483324],[7,0.1224483324]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"NewCategories","name":"New categories","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No unseen categories.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"unexpected_share","label":"Highest share beyond what rare values explain","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]}],"figures":[["0%","of values are new in the worst column",null,null]],"weight":5,"metrics":[["Highest share of rows with a new category","0%"],["Highest share beyond what rare values explain","0%"],["Columns affected","0"],["Categories that disappeared","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Highest share beyond what rare values explain","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Highest share of rows with a new category","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Categories that disappeared","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"OutOfRange","name":"Out-of-range values","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"3 values lie just outside the known range, which is normal for data of this size.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"far_values","label":"Values far outside the known range","value":0,"fmt":"int","status":"pass","limits":["Warns if it is not 0"],"limit":"Warns if it is not 0"},{"metric":"max_outside_share","label":"Highest share of values outside, beyond chance","value":0.0,"fmt":"pct","status":"pass","limits":["Warns above 1%","Fails above 10%"],"limit":"Warns above 1%","low":0.0,"high":0.13,"ref":null,"zones":[{"from":0.0,"to":0.01,"status":"pass"},{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.13,"status":"fail"}]}],"figures":[["0%","of values are out of range, beyond chance",null,"Warns above 1%"]],"weight":5,"metrics":[["Values far outside the known range","0"],["Highest share of values outside, beyond chance","0%"],["All values outside the known range","3"],["Columns affected","0"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Values far outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Highest share of values outside, beyond chance","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.01,"to":0.1,"status":"warn"},{"from":0.1,"to":0.2,"status":"fail"}]},{"type":"line","title":"All values outside the known range","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,2],[3,1],[4,2],[5,3],[6,6],[7,3]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Columns affected","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"LabelDrift","name":"Label drift","aka":"","group":"Drift","status":"warn","question":"","advice":"","summary":"The label shifted (Jensen-Shannon distance 0.133, limit 0.1).","tag":"since 28 Jun","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":1.329825072,"fmt":"num","status":"warn","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Warns at or above 1","low":0.0,"high":2.3,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":2.3,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.545361876,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.408970439,"high":2.136391437,"ref":null,"zones":[{"from":1.408970439,"to":2,"status":"pass"},{"from":2,"to":2.136391437,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.133"],["Drift strength","1.33"],["Largest change of one class, as a factor","1.55"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","warn"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.03451357363],[1,0.1444813948],[2,0.1444813948],[3,0.5325190882],[4,0.7607677226],[5,0.6322950385],[6,0.975369781],[7,1.329825072]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":3.965486426,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.211009174],[4,1.30479103],[5,1.251783894],[6,1.394495413],[7,1.545361876]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.003451357363],[1,0.01444813948],[2,0.01444813948],[3,0.05325190882],[4,0.07607677226],[5,0.06322950385],[6,0.0975369781],[7,0.1329825072]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"NewLabels","name":"New labels","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No new classes.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"new_label_share","label":"Share of rows with a new class","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 0.5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.0065,"ref":null,"zones":[{"from":0.0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.0065,"status":"fail"}]}],"figures":[],"weight":8,"metrics":[["Share of rows with a new class","0%"],["New classes","0"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of rows with a new class","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.005,"to":0,"status":"warn"},{"from":0,"to":0.005,"status":"warn"},{"from":0.005,"to":0.01,"status":"fail"}]},{"type":"line","title":"New classes","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"PowerChange","name":"Change in predictive power","aka":"","group":"Drift","status":"pass","question":"","advice":"","summary":"No feature changed beyond the noise of the measurement.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"max_change","label":"Largest change in single-feature power","value":0.0,"fmt":"pct","status":"pass","limits":["Warns at or above 20%"],"limit":"Warns at or above 20%","low":0.0,"high":0.26,"ref":null,"zones":[{"from":0.0,"to":0.2,"status":"pass"},{"from":0.2,"to":0.26,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Largest change in single-feature power","0%"],["Coverage","100%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Largest change in single-feature power","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.2,"to":0.4,"status":"warn"}]}]},{"id":"PredictionDrift","name":"Prediction drift","aka":"","group":"Drift","status":"fail","question":"","advice":"","summary":"The predicted probability of yes shifted (Wasserstein distance 0.457, limit 0.1).","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"strength","label":"Drift strength","value":4.572138057,"fmt":"num","status":"fail","limits":["Warns at or above 1","Fails at or above 2"],"limit":"Fails at or above 2","low":0.0,"high":5.643779474,"ref":null,"zones":[{"from":0.0,"to":1,"status":"pass"},{"from":1,"to":2,"status":"warn"},{"from":2,"to":5.643779474,"status":"fail"}]},{"metric":"class_change","label":"Largest change of one class, as a factor","value":1.41025641,"fmt":"num","status":"pass","limits":["Warns at or above 2"],"limit":"Warns at or above 2","low":1.233333333,"high":2.176923077,"ref":null,"zones":[{"from":1.233333333,"to":2,"status":"pass"},{"from":2,"to":2.176923077,"status":"warn"}]}],"figures":[],"weight":5,"metrics":[["Drift score","0.457"],["Drift strength","4.57"],["Largest change of one class, as a factor","1.41"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Drift strength","series":[{"name":"Current","role":"current","points":[[0,0.7686393043],[1,1.228509388],[2,1.518098817],[3,2.41744073],[4,3.353720517],[5,3.608102712],[6,4.286835639],[7,4.572138057]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":1,"to":2,"status":"warn"},{"from":2,"to":8.37563681,"status":"fail"}]},{"type":"line","title":"Largest change of one class, as a factor","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,1.0],[2,1.0],[3,1.0],[4,1.0],[5,1.0],[6,1.267806268],[7,1.41025641]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":2,"to":3.0,"status":"warn"}]},{"type":"line","title":"Drift score","series":[{"name":"Current","role":"current","points":[[0,0.08043942705],[1,0.1228509388],[2,0.1518098817],[3,0.241744073],[4,0.3353720517],[5,0.3608102712],[6,0.4286835639],[7,0.4572138057]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"MissingPredictions","name":"Missing predictions","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"Every row has a prediction.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"missing_share","label":"Share of rows without a prediction","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%","Fails above 5%"],"limit":"Warns if it is not 0%","low":0.0,"high":0.065,"ref":null,"zones":[{"from":0.0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.065,"status":"fail"}]},{"metric":"no_proba_share","label":"Share of rows with a prediction but no probability","value":0.0,"fmt":"pct","status":"pass","limits":["Warns if it is not 0%"],"limit":"Warns if it is not 0%"}],"figures":[],"weight":8,"metrics":[["Share of rows without a prediction","0%"],["Rows without a prediction","0"],["Share of rows with a prediction but no probability","0%"],["Rows with a prediction but no probability","0"],["Rows without a label","0"],["Share of rows without a label","0%"],["Rows with a label and a prediction","900"],["Rows with a label and a probability","900"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Share of rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-0.05,"to":0,"status":"warn"},{"from":0,"to":0.05,"status":"warn"},{"from":0.05,"to":0.1,"status":"fail"}]},{"type":"line","title":"Share of rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.0,"to":0,"status":"warn"},{"from":0,"to":1.0,"status":"warn"}]},{"type":"line","title":"Rows without a prediction","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a prediction but no probability","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows without a label","series":[{"name":"Current","role":"current","points":[[0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Share of rows without a label","series":[{"name":"Current","role":"current","points":[[0,0.0],[1,0.0],[2,0.0],[3,0.0],[4,0.0],[5,0.0],[6,0.0],[7,0.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a prediction","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Rows with a label and a probability","series":[{"name":"Current","role":"current","points":[[0,900],[1,900],[2,900],[3,900],[4,900],[5,900],[6,900],[7,900]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"ClassificationQuality","name":"Prediction quality","aka":"","group":"Model","status":"fail","question":"","advice":"","summary":"F1 is 0.606, against 0.748 on Train.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"f1","label":"F1 (macro)","value":0.605907002,"fmt":"score","status":"fail","limits":["Warns below 0.680 (Train goes that far by itself)","Fails below 0.636 (15% worse than Train)"],"limit":"Fails below 0.636 (15% worse than Train)","low":0.5631928018,"high":0.7910018695,"ref":0.7482876693,"zones":[{"from":0.5631928018,"to":0.6360445189,"status":"fail"},{"from":0.6360445189,"to":0.68,"status":"warn"},{"from":0.68,"to":0.7910018695,"status":"pass"}]}],"figures":[["0.606","F1 (macro)","0.748","Fails below 0.636 (15% worse than Train)"],["0.740","ROC AUC","0.913",null]],"weight":9,"metrics":[["Accuracy","65.7%"],["Balanced accuracy","61.5%"],["F1 (macro)","0.606"],["Precision (macro)","66.4%"],["Recall (macro)","61.5%"],["Matthews correlation","0.275"],["ROC AUC","0.740"],["Average precision","0.632"],["Log loss","0.605"],["True positive rate","35.4%"],["False negative rate","64.6%"],["False positive rate","12.3%"],["True negative rate","87.7%"],["Accuracy, Train","83.0%"],["Balanced accuracy, Train","71.9%"],["F1 (macro), Train","0.748"],["Precision (macro), Train","83.0%"],["Recall (macro), Train","71.9%"],["Matthews correlation, Train","0.538"],["ROC AUC, Train","0.913"],["Average precision, Train","0.800"],["Log loss, Train","0.385"],["True positive rate, Train","47.5%"],["False negative rate, Train","52.5%"],["False positive rate, Train","3.6%"],["True negative rate, Train","96.4%"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["warn","fail","warn","fail","fail","fail","fail","fail"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"F1 (macro)","series":[{"name":"Current","role":"current","points":[[0,0.6628173099],[1,0.6216786747],[2,0.6393267433],[3,0.6281462625],[4,0.6037148427],[5,0.5732859843],[6,0.6186899038],[7,0.605907002]]},{"name":"Train","role":"reference","points":[[0,0.7482876693],[1,0.7482876693],[2,0.7482876693],[3,0.7482876693],[4,0.7482876693],[5,0.7482876693],[6,0.7482876693],[7,0.7482876693]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.3982842993,"to":0.6360445189,"status":"fail"},{"from":0.6360445189,"to":0.68,"status":"warn"}]},{"type":"line","title":"Accuracy","series":[{"name":"Current","role":"current","points":[[0,0.7855555556],[1,0.7455555556],[2,0.7533333333],[3,0.7244444444],[4,0.6855555556],[5,0.6688888889],[6,0.6866666667],[7,0.6566666667]]},{"name":"Train","role":"reference","points":[[0,0.8305],[1,0.8305],[2,0.8305],[3,0.8305],[4,0.8305],[5,0.8305],[6,0.8305],[7,0.8305]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Balanced accuracy","series":[{"name":"Current","role":"current","points":[[0,0.6443454998],[1,0.6131376529],[2,0.6278016372],[3,0.6234986683],[4,0.6047413793],[5,0.5767120203],[6,0.6211092247],[7,0.6153606571]]},{"name":"Train","role":"reference","points":[[0,0.7194016205],[1,0.7194016205],[2,0.7194016205],[3,0.7194016205],[4,0.7194016205],[5,0.7194016205],[6,0.7194016205],[7,0.7194016205]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Precision (macro)","series":[{"name":"Current","role":"current","points":[[0,0.7546109111],[1,0.6925987449],[2,0.7054466231],[3,0.7020324275],[4,0.6559454191],[5,0.6140869693],[6,0.67983753],[7,0.6638824139]]},{"name":"Train","role":"reference","points":[[0,0.8303484628],[1,0.8303484628],[2,0.8303484628],[3,0.8303484628],[4,0.8303484628],[5,0.8303484628],[6,0.8303484628],[7,0.8303484628]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Recall (macro)","series":[{"name":"Current","role":"current","points":[[0,0.6443454998],[1,0.6131376529],[2,0.6278016372],[3,0.6234986683],[4,0.6047413793],[5,0.5767120203],[6,0.6211092247],[7,0.6153606571]]},{"name":"Train","role":"reference","points":[[0,0.7194016205],[1,0.7194016205],[2,0.7194016205],[3,0.7194016205],[4,0.7194016205],[5,0.7194016205],[6,0.7194016205],[7,0.7194016205]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Matthews correlation","series":[{"name":"Current","role":"current","points":[[0,0.3834159058],[1,0.2952298762],[2,0.3240766254],[3,0.3159160379],[4,0.2556085937],[5,0.187102559],[6,0.2951608634],[7,0.2749951488]]},{"name":"Train","role":"reference","points":[[0,0.5384384386],[1,0.5384384386],[2,0.5384384386],[3,0.5384384386],[4,0.5384384386],[5,0.5384384386],[6,0.5384384386],[7,0.5384384386]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"ROC AUC","series":[{"name":"Current","role":"current","points":[[0,0.7502511995],[1,0.7510646372],[2,0.7920238045],[3,0.7632991049],[4,0.7450727371],[5,0.7085322245],[6,0.74070406],[7,0.7398042125]]},{"name":"Train","role":"reference","points":[[0,0.9127075255],[1,0.9127075255],[2,0.9127075255],[3,0.9127075255],[4,0.9127075255],[5,0.9127075255],[6,0.9127075255],[7,0.9127075255]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Average precision","series":[{"name":"Current","role":"current","points":[[0,0.5829647736],[1,0.5609324204],[2,0.5886365982],[3,0.6063971286],[4,0.5791092326],[5,0.5153543565],[6,0.6371999698],[7,0.632316517]]},{"name":"Train","role":"reference","points":[[0,0.8002966189],[1,0.8002966189],[2,0.8002966189],[3,0.8002966189],[4,0.8002966189],[5,0.8002966189],[6,0.8002966189],[7,0.8002966189]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"score","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Log loss","series":[{"name":"Current","role":"current","points":[[0,0.4938105477],[1,0.514293967],[2,0.4898420766],[3,0.5366991591],[4,0.5678805743],[5,0.5815557589],[6,0.5796102518],[7,0.6053550961]]},{"name":"Train","role":"reference","points":[[0,0.3845230938],[1,0.3845230938],[2,0.3845230938],[3,0.3845230938],[4,0.3845230938],[5,0.3845230938],[6,0.3845230938],[7,0.3845230938]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"True positive rate","series":[{"name":"Current","role":"current","points":[[0,0.3388429752],[1,0.3011583012],[2,0.332046332],[3,0.3265993266],[4,0.325],[5,0.2866449511],[6,0.3479532164],[7,0.3535620053]]},{"name":"Train","role":"reference","points":[[0,0.4752293578],[1,0.4752293578],[2,0.4752293578],[3,0.4752293578],[4,0.4752293578],[5,0.4752293578],[6,0.4752293578],[7,0.4752293578]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"False negative rate","series":[{"name":"Current","role":"current","points":[[0,0.6611570248],[1,0.6988416988],[2,0.667953668],[3,0.6734006734],[4,0.675],[5,0.7133550489],[6,0.6520467836],[7,0.6464379947]]},{"name":"Train","role":"reference","points":[[0,0.5247706422],[1,0.5247706422],[2,0.5247706422],[3,0.5247706422],[4,0.5247706422],[5,0.5247706422],[6,0.5247706422],[7,0.5247706422]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"False positive rate","series":[{"name":"Current","role":"current","points":[[0,0.05015197568],[1,0.07488299532],[2,0.07644305772],[3,0.07960199005],[4,0.1155172414],[5,0.1332209106],[6,0.105734767],[7,0.122840691]]},{"name":"Train","role":"reference","points":[[0,0.03642611684],[1,0.03642611684],[2,0.03642611684],[3,0.03642611684],[4,0.03642611684],[5,0.03642611684],[6,0.03642611684],[7,0.03642611684]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"True negative rate","series":[{"name":"Current","role":"current","points":[[0,0.9498480243],[1,0.9251170047],[2,0.9235569423],[3,0.92039801],[4,0.8844827586],[5,0.8667790894],[6,0.894265233],[7,0.877159309]]},{"name":"Train","role":"reference","points":[[0,0.9635738832],[1,0.9635738832],[2,0.9635738832],[3,0.9635738832],[4,0.9635738832],[5,0.9635738832],[6,0.9635738832],[7,0.9635738832]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"WeakSegments","name":"Weak segments","aka":"","group":"Model","status":"pass","question":"","advice":"","summary":"No segment is reliably worse than the average. Searched in the 6 features that errors depend on most.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"worst_ratio","label":"Weakest segment relative to the average","value":1.0,"fmt":"pct","status":"pass","limits":["Warns below 80%"],"limit":"Warns below 80%","low":0.74,"high":1.0,"ref":null,"zones":[{"from":0.74,"to":0.8,"status":"warn"},{"from":0.8,"to":1.0,"status":"pass"}]}],"figures":[],"weight":6,"metrics":[["Weakest segment relative to the average","100%"],["Weak segments","0"],["Overall","0.658"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":["pass","warn","warn","warn","pass","warn","warn","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Weakest segment relative to the average","series":[{"name":"Current","role":"current","points":[[0,1.0],[1,0.6262042389],[2,0.6583476764],[3,0.6003694581],[4,1.0],[5,0.6898313746],[6,0.7217321572],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"pct","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":0.2007389162,"to":0.8,"status":"warn"}]},{"type":"line","title":"Weak segments","series":[{"name":"Current","role":"current","points":[[0,0],[1,1],[2,1],[3,1],[4,0],[5,1],[6,1],[7,0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"int","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null},{"type":"line","title":"Overall","series":[{"name":"Current","role":"current","points":[[0,0.7755555556],[1,0.7688888889],[2,0.7377777778],[3,0.7466666667],[4,0.6911111111],[5,0.6866666667],[6,0.7088888889],[7,0.6577777778]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null}]},{"id":"BatchDates","name":"Batch dates","aka":"","group":"Batch","status":"pass","question":"","advice":"","summary":"The newest row is from 28 Jun 2026.","tag":"","fix":"","accept":"","related":[],"detail":"","gauges":[{"metric":"since_last","label":"Time since the last batch, in periods","value":1.0,"fmt":"num","status":"pass","limits":["Warns above 1.5","Fails at or below 0"],"limit":"Warns above 1.5","low":0.0,"high":1.95,"ref":null,"zones":[{"from":0.0,"to":1.5,"status":"pass"},{"from":1.5,"to":1.95,"status":"warn"}]}],"figures":[],"weight":9,"metrics":[["Time since the last batch, in periods","1"],["Age of the newest row, in periods","n/a"]],"blocks":[{"type":"runs","title":"Result of each run","statuses":[null,"pass","pass","pass","pass","pass","pass","pass"],"labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"]},{"type":"line","title":"Time since the last batch, in periods","series":[{"name":"Current","role":"current","points":[[1,1.0],[2,1.0],[3,1.0],[4,1.0],[5,1.0],[6,1.0],[7,1.0]]}],"x_title":"","y_title":"","x_fmt":"num","y_fmt":"num","diagonal":false,"x_labels":["10 May","17 May","24 May","31 May","07 Jun","14 Jun","21 Jun","28 Jun"],"y_range":null,"bands":[{"from":-1.5,"to":0,"status":"fail"},{"from":1.5,"to":3.0,"status":"warn"}]}]}],"mode":"history","alone":false,"features":{},"story":["Since 21 Jun, ",["Combined drift","MultivariateDrift"]," now fails"," and ",["Label drift","LabelDrift"]," now needs a look","."," ",["Weak segments","WeakSegments"]," is fine again","."],"doubts":[],"names":["Current","Train"],"compact":false,"terms":{"Wasserstein distance":"How far the values moved on average, measured in standard deviations.","Jensen-Shannon distance":"How different two distributions are, from 0 (the same) to 1 (nothing in common).","Drift strength":"The measured change divided by its limit. From 1 on, it counts as drifted.","F1 (macro)":"Precision and recall in one number, averaged over the classes. 1 is perfect, and a rare class counts as much as a common one.","F1":"Precision and recall in one number. It is only high when both are, and 1 is perfect.","precision":"Of the rows predicted as a class, the share that really are that class.","recall":"Of the rows that really are a class, the share that the model found.","balanced accuracy":"The average recall of the classes, so that a rare class counts as much as a common one.","Matthews correlation":"How well predictions and truth agree, from -1 to 1. Guessing gives 0.","average precision":"How high precision stays while recall grows. 1 is perfect, and guessing gives the share of positives.","true positive rate":"The share of real positives that the model finds.","false positive rate":"The share of real negatives that the model wrongly calls positive.","true negative rate":"The share of real negatives that the model leaves alone.","false negative rate":"The share of real positives that the model misses.","ROC AUC":"The chance that a random positive gets a higher score than a random negative. 0.5 is a coin flip, and 1 is perfect.","AUC":"How well scores tell two groups apart. 0.5 is a coin flip, and 1 is perfect.","log loss":"Punishes probabilities that are sure and wrong. 0 is perfect.","KS":"Kolmogorov-Smirnov: the largest gap between the share of positives and the share of negatives above one score.","correlation":"How strongly two columns go together, from 0 (not at all) to 1 (one tells the other). Below 0, one goes up while the other goes down. Categories count too."}}</script>
     <script>
 (() => {
 "use strict";
@@ -2277,6 +2425,20 @@ function ticks(lo, hi, n) {
   return out;
 }
 
+// How to write the marks of an axis. Within one city, all latitudes are 48.9 in three digits, so
+// there are more of them when two marks would look the same.
+function marking(marks, kind) {
+  const short = (v) => fmt(v, kind);
+  if (new Set(marks.map(short)).size === new Set(marks).size) return short;
+  const [by, end] = kind === "pct" ? [100, "%"] : [1, ""],
+    step = (by * (Math.max(...marks) - Math.min(...marks))) / (marks.length - 1),
+    places = clamp(Math.ceil(-Math.log10(step) - 1e-6), 0, 15),
+    digits = { minimumFractionDigits: places, maximumFractionDigits: places };
+  return (v) => (by * v).toLocaleString("en-US", digits) + end;
+}
+// Where to put the middle of a text so that it doesn't reach over the edge.
+const kept = (x, text, width) => clamp(x, text.length * 3.4, width - text.length * 3.4);
+
 // Every second one, or fewer, when all of these marks would not fit next to each other.
 function thinned(marks, words, width, gap = 14) {
   const longest = Math.max(...marks.map((m) => words(m).length)) * 7 + gap,
@@ -2365,7 +2527,10 @@ function distView(first) {
       lo = d.edges[0],
       hi = d.edges[n];
     const X = (v) => L + ((v - lo) / (hi - lo)) * W,
-      Y = (v) => T + (H - T - B) * (1 - v / top);
+      Y = (v) => T + (H - T - B) * (1 - v / top),
+      marks = ticks(lo, hi, clamp(Math.floor(W / 80), 2, 7)),
+      said = marking(marks),
+      ends = marking(d.edges);
     const bars = d.current.map((_, i) =>
       s("rect", {
         x: L + i * bw + 1,
@@ -2400,8 +2565,8 @@ function distView(first) {
       edge,
       step,
       s("line", { class: "axis", x1: L, x2: width - 6, y1: H - B, y2: H - B }),
-      thinned(ticks(lo, hi, clamp(Math.floor(W / 80), 2, 7)), fmt, W).map((t) =>
-        s("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)),
+      thinned(marks, said, W).map((t) =>
+        s("text", { x: kept(X(t), said(t), width), y: H - 6, "text-anchor": "middle" }, said(t)),
       ),
     );
     const paint = (v) => {
@@ -2429,7 +2594,7 @@ function distView(first) {
         n - 1,
       );
       return (
-        `${fmt(d.edges[i])} to ${fmt(d.edges[i + 1])}\n${names[0]} ${fmt(d.current[i], "pct")}` +
+        `${ends(d.edges[i])} to ${ends(d.edges[i + 1])}\n${names[0]} ${fmt(d.current[i], "pct")}` +
         (d.reference ? `\n${names[1]} ${fmt(d.reference[i], "pct")}` : "")
       );
     });
@@ -2495,16 +2660,17 @@ function axesOf(b, width, H, dots = false) {
     y1 += 0.5;
   }
   const yt = ticks(y0, y1, 4),
-    L = (dots ? 18 : 0) + Math.max(34, ...yt.map((t) => fmt(t, b.y_fmt).length * 7 + 14)),
+    yl = marking(yt, b.y_fmt),
+    L = (dots ? 18 : 0) + Math.max(34, ...yt.map((t) => yl(t).length * 7 + 14)),
     B = b.x_title ? 42 : 26,
     T = 10,
     R = 14;
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (width - L - R),
     Y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
-  const xl = (v) => (b.x_labels ? b.x_labels[v] : fmt(v, b.x_fmt));
   const xt = b.x_labels
     ? b.x_labels.map((_, i) => i).filter((i) => i >= x0 && i <= x1)
     : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
+  const xl = b.x_labels ? (v) => b.x_labels[v] : marking(xt, b.x_fmt);
   const back = [
     (b.bands || []).map((z) => {
       const top = Y(Math.min(z.to, y1)),
@@ -2523,7 +2689,7 @@ function axesOf(b, width, H, dots = false) {
     }),
     yt.map((t) => [
       s("line", { class: "grid", x1: L, x2: width - R, y1: Y(t), y2: Y(t) }),
-      s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, b.y_fmt)),
+      s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, yl(t)),
     ]),
     b.diagonal &&
       s("line", {
@@ -2536,11 +2702,9 @@ function axesOf(b, width, H, dots = false) {
         opacity: 0.6,
       }),
     s("line", { class: "axis", x1: L, x2: width - R, y1: H - B, y2: H - B }),
-    // The last one may not reach over the edge.
-    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) => {
-      const x = Math.min(X(t), width - xl(t).length * 3.4);
-      return s("text", { x, y: H - B + 17, "text-anchor": "middle" }, xl(t));
-    }),
+    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) =>
+      s("text", { x: kept(X(t), xl(t), width), y: H - B + 17, "text-anchor": "middle" }, xl(t)),
+    ),
     b.x_title &&
       s(
         "text",
@@ -2573,6 +2737,7 @@ const path = (q, { X, Y }) =>
   });
 
 function lineChart(b, width, H = 270) {
+  b = { ...b, series: b.series.filter((q) => q.points.length) };
   const at = axesOf(b, width, H),
     { X, Y, xl, L, R, T, B, x0, x1 } = at;
   const guideLine = s("line", {
@@ -2726,18 +2891,20 @@ function boxChart({ title, labels, series, x_title }, width) {
     [label]
       .concat(
         row.map(({ q, v, at }) => {
-          const [, b, middle, c] = at.map((x) => fmt(x));
+          const [, b, middle, c] = at.map(marking(at));
           return `${series.length > 1 ? q.name + ": median" : "Median"} ${middle}, half from ${b} to ${c}, ${count(v.length)} rows`;
         }),
       )
       .join("\n");
+  const marks = ticks(lo, hi, clamp(Math.floor((width - L) / 80), 2, 6)),
+    said = marking(marks);
   return plotBox(
     { title },
     width,
     H,
-    thinned(ticks(lo, hi, clamp(Math.floor((width - L) / 80), 2, 6)), fmt, width - L).map((t) => [
+    thinned(marks, said, width - L).map((t) => [
       s("line", { class: "grid", x1: X(t), x2: X(t), y1: 4, y2: H - 40 }),
-      s("text", { x: X(t), y: H - 24, "text-anchor": "middle" }, fmt(t)),
+      s("text", { x: kept(X(t), said(t), width), y: H - 24, "text-anchor": "middle" }, said(t)),
     ]),
     rows.map((row, i) =>
       hover(
@@ -3543,7 +3710,9 @@ function commonOf(values, most) {
   const top = [...seen].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   if (top.length <= most) return { names: top, fold: (v) => v };
   const kept = top.slice(0, most - 1);
-  return { names: [...kept, "(other)"], fold: (v) => (kept.includes(v) ? v : "(other)") };
+  let rest = "(other)";
+  while (kept.includes(rest)) rest = rest.slice(0, -1) + "s)";
+  return { names: [...kept, rest], fold: (v) => (kept.includes(v) ? v : rest) };
 }
 
 function pairWithBoxes(pairs, sides, y, x) {
@@ -3840,11 +4009,16 @@ const judged = ranked
 const checkCalled = (id) => checks.find((c) => c.id === id);
 const byArea = (list) => groups.flatMap((g) => list.filter((c) => c.group === g));
 const features = Object.entries(multi ? data.features : {})
-  .map(([name, f]) => ({
-    name,
-    ...f,
-    found: [...new Set(f.notes.filter((n) => n.bad).map((n) => n.name))],
-  }))
+  .map(([name, f]) => {
+    const bad = f.notes.filter((n) => n.bad),
+      failed = bad.some((n) => checkCalled(n.check).status === "fail");
+    return {
+      name,
+      ...f,
+      found: [...new Set(bad.map((n) => n.name))],
+      worst: failed ? "fail" : bad.length ? "warn" : "none",
+    };
+  })
   .sort((a, b) => b.found.length - a.found.length);
 const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 
@@ -3853,9 +4027,10 @@ const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 function insideCheck(c) {
   return [
     c.question && h("p", { class: "question" }, c.question),
+    whatToDo(c),
     conditionsOf(c),
     overTime ? [c.blocks.slice(0, 1).map(block), trends(c.blocks.slice(1))] : c.blocks.map(block),
-    whatToDo(c),
+    fineAsItIs(c),
     relatedTo(c),
     c.detail && h("details", {}, h("summary", {}, "Show the error"), h("pre", {}, c.detail)),
     c.metrics.length > 0 &&
@@ -3884,20 +4059,20 @@ function insideCheck(c) {
 
 const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
 function whatToDo(c) {
-  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix || c.accept)) return null;
+  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix)) return null;
   return h(
     "div",
     { class: "advice" },
     h("h4", {}, "What to do"),
     c.advice && h("p", {}, c.advice),
     c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
-    c.gauges.length > 0 &&
-      c.accept &&
-      codeBox(
-        `Fine as it is? Then move the limit and run ${multi ? "the suite" : "it"} again:`,
-        c.accept,
-      ),
   );
+}
+// For who has seen it all and doesn't mind.
+function fineAsItIs(c) {
+  if (!["fail", "warn"].includes(c.status) || !c.accept || !c.gauges.length) return null;
+  const again = `Then move the limit and run ${multi ? "the suite" : "it"} again:`;
+  return h("div", { class: "block" }, h("h4", {}, "Fine as it is?"), codeBox(again, c.accept));
 }
 
 // The other problems of the features that this check has a problem with.
@@ -3993,7 +4168,7 @@ function allConditions() {
       "p",
       { class: "note" },
       "To set your own limit, name the metric in expect():",
-      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", ma.lt(0.2))'),
+      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", vm.lt(0.2))'),
     ),
   ];
 }
@@ -4102,10 +4277,12 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     sign,
     h("span", {}, name),
     tag && h("small", {}, tag),
+    about.check?.cause && h("small", { class: "same" }, "same cause"),
   );
   // A step folds this widget. Its click must not go on and open it again.
   w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
   w.body = h("div", { class: "body" });
+  w.next = h("div", { class: "next", onclick: (e) => e.stopPropagation() }); // the way on
   const finding = h("p", { class: "finding" }, text);
   w.known = explain([finding], { byKey: false });
   w.el = h(
@@ -4122,6 +4299,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     finding,
     glance && h("div", { class: "glance" }, glance),
     w.body,
+    w.next,
   );
   widgets.set(key, w);
   setOpen(w, false);
@@ -4176,8 +4354,7 @@ function limitsSign() {
   );
 }
 function tally(f) {
-  const n = f.found.length;
-  return h("span", { class: "tally" + (n ? "" : " none"), title: "Problems found" }, n);
+  return h("span", { class: `tally ${f.worst}`, title: "Problems found" }, f.found.length);
 }
 
 // ---- opening and folding ----
@@ -4193,19 +4370,23 @@ function setOpen(w, on) {
 function fill(w) {
   w.body.replaceChildren(...[backLink(w), w.inside()].flat(3).filter(Boolean));
   explainAll(w.body, w.known);
+  if (multi) showWays(w);
   w.el.classList.add("open");
 }
 function empty(w) {
   w.body.replaceChildren();
+  w.next.replaceChildren();
   w.el.classList.remove("open");
 }
 
-let finish = () => {}; // brings the movement in progress to its end
+let finish = () => {}, // brings the movement in progress to its end
+  moving = false;
 
 // Open and fold widgets in one movement, with ``target`` in sight at the end, or right at the top.
 // With ``plot``, one of its blocks, that is what comes to the top.
 function move(opening, closing, target, atTop, plot) {
   finish();
+  moving = true;
   tip.hidden = true;
   const all = [...opening, ...closing],
     start = scrollY,
@@ -4245,6 +4426,8 @@ function move(opening, closing, target, atTop, plot) {
     else if (target)
       scrollNotebook(plot ? drawnAt.get(plot) : target.el, plot ? "start" : "nearest");
     if (plot) flash(drawnAt.get(plot));
+    moving = false;
+    settle();
   };
   all.forEach((w) => w.el.classList.add("moving"));
   draw(0);
@@ -4265,14 +4448,12 @@ function slide(el, before) {
 }
 
 // The scroll position that shows the whole widget, or its beginning when it is taller than the
-// window. Nothing moves when it is in sight already, unless it belongs at the top. The table of
-// conditions keeps the families above it in sight.
+// window. Nothing moves when it is in sight already, unless it belongs at the top.
 function placeFor(el, now, atTop) {
   const box = el.getBoundingClientRect(),
-    first = el === conditions?.el && families.isConnected ? families : el,
     shift = scrollY - now, // a page that got shorter may have moved already
     edge = 10;
-  const top = first.getBoundingClientRect().top + shift - edge,
+  const top = box.top + shift - edge,
     below = box.bottom + shift - innerHeight + edge;
   const by = atTop || top < 0 ? top : below > 0 ? Math.min(top, below) : 0;
   return clamp(now + by, 0, Math.max(0, root.scrollHeight - innerHeight));
@@ -4334,6 +4515,17 @@ function go(key, from, plot = null) {
   showPlace();
 }
 
+// Fold everything, with ``el`` in sight: where section ``q`` begins, or the widget you were at.
+function foldAll(el, q) {
+  const closing = opened(),
+    left = current;
+  closing.forEach((o) => setOpen(o, false));
+  current = plotShown = null;
+  move([], closing, { el }, Boolean(q));
+  if (left) remember("push");
+  showPlace(q);
+}
+
 const backLink = (w) =>
   w.from &&
   h(
@@ -4353,12 +4545,46 @@ const backLink = (w) =>
 // ---- one by one: the neighbors of a widget ----
 
 const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
-const beside = (w) => [...w.el.parentElement.children].map(widgetOf).filter(Boolean);
 
+// Problems with the same cause stand together: the most serious one leads, the others follow it.
+function byCause(list) {
+  const first = new Map(); // by cause
+  for (const w of list) {
+    const { cause } = w.check;
+    w.leader = (cause && first.get(cause)) || null;
+    if (cause && !w.leader) first.set(cause, w);
+    w.el.classList.toggle("follower", Boolean(w.leader));
+  }
+  return leaders(list).flatMap((w) => [w, ...list.filter((o) => o.leader === w)]);
+}
+const leaders = (list) => list.filter((w) => !w.leader);
+
+// Where a widget stands, and what comes before and after it. Followers are part of their leader.
+function neighbors(w) {
+  if (w === conditions) return { of: 1 };
+  const there = [...w.el.parentElement.children].map(widgetOf),
+    all = leaders(there.filter((o) => o && o !== conditions)),
+    at = all.indexOf(w.leader || w);
+  return { before: w.leader || all[at - 1], after: all[at + 1], at: at + 1, of: all.length };
+}
+
+function showWays(w) {
+  w.pager.replaceChildren(...pagerOf(w));
+  w.next.replaceChildren(...nextOf(w));
+}
+// At the end of a problem, a button leads to the next one, so that you don't have to go back up.
+function nextOf(w) {
+  if (!w.check || !isProblem(w.check)) return [];
+  const { after, of } = neighbors(w),
+    onward = (word, onclick) =>
+      h("button", { class: "start", type: "button", onclick }, word, chevron("right"));
+  if (after) return [onward(`Next: ${after.name}`, () => go(after.key, "step"))];
+  if (of < 2) return [];
+  return [h("span", {}, "That was the last one."), onward("Overview", () => go("", "step"))];
+}
 function pagerOf(w) {
-  const all = beside(w),
-    i = all.indexOf(w);
-  if (all.length < 2) return [];
+  const { before, after, at, of } = neighbors(w);
+  if (of < 2) return [];
   const step = (to, way, word, key) =>
     h(
       "button",
@@ -4373,9 +4599,9 @@ function pagerOf(w) {
       chevron(way),
     );
   return [
-    step(all[i - 1], "left", "Previous", "←"),
-    h("span", {}, `${i + 1} of ${all.length}`),
-    step(all[i + 1], "right", "Next", "→"),
+    step(before, "left", "Previous", "←"),
+    h("span", {}, `${at} of ${of}`),
+    step(after, "right", "Next", "→"),
   ];
 }
 
@@ -4529,17 +4755,19 @@ const SECTIONS = [
 ].filter((q) => q.all.length);
 
 function section(q) {
-  const wanted = q.all.filter(fits);
-  if (!wanted.length) return null;
+  const fitting = q.all.filter(fits),
+    wanted = q.inTurn ? byCause(fitting) : fitting,
+    n = leaders(wanted).length;
+  if (!n) return null;
   const long = !narrowed() && wanted.length > q.first + 2,
     shown = long && !q.unfolded ? wanted.slice(0, q.first) : wanted;
   const start =
     q.inTurn &&
-    wanted.length > 1 &&
+    n > 1 &&
     h(
       "button",
       { class: "start", type: "button", onclick: () => go(wanted[0].key, "step") },
-      `Go through the ${wanted.length} problems`,
+      `Go through the ${n} problems`,
       chevron("right"),
     );
   q.button =
@@ -4560,25 +4788,32 @@ function section(q) {
     { class: q.cards ? "cards" : "stack" },
     shown.map((w) => w.el),
   );
-  return h(
+  q.el = h(
     "section",
     { class: "section" },
     h(
       "header",
       {},
-      h("h2", {}, q.title, " ", h("small", {}, wanted.length)),
+      h(
+        "h2",
+        {},
+        q.title,
+        " ",
+        h("small", {}, n < wanted.length ? `${n}, seen by ${wanted.length} checks` : n),
+      ),
       q.key?.(),
       start,
       q.button,
     ),
     q.stack,
   );
+  return q.el;
 }
 
-// One line for each section that is folded. It unfolds like a widget.
+// One line for each section that is folded. It unfolds like a widget. The conditions come last.
 function everythingElse() {
   const lots = SECTIONS.filter((q) => !q.first);
-  if (!lots.length) return null;
+  if (!lots.length && !conditions) return null;
   const stack = h("div", { class: "stack" });
   for (const q of lots) {
     q.stack = stack;
@@ -4590,17 +4825,19 @@ function everythingElse() {
         "aria-expanded": String(Boolean(q.unfolded)),
         onclick: () => unfold(q),
       },
-      q.cards ? chartIcon({ type: "dist" }) : mark(q.all[0].check?.status || "info", q.title),
+      q.cards ? plotsIcon() : mark(q.all[0].check?.status || "info", q.title),
       h("strong", {}, `${q.all.length} ${q.title.toLowerCase()}`),
       q.unfolded ? q.key?.() : h("span", { class: "clip" }, q.all.map((w) => w.name).join(", ")),
       chevron(q.unfolded ? "up" : "down"),
     );
+    q.el = q.button;
     const content = q.unfolded ? q.all.map((w) => w.el) : [];
     stack.append(
       q.button,
       ...(q.cards && q.unfolded ? [h("div", { class: "cards" }, content)] : content),
     );
   }
+  if (conditions) stack.append(conditions.el);
   const title = lots.length < SECTIONS.length ? "Everything else" : "Details";
   return h("section", { class: "section" }, h("header", {}, h("h2", {}, title)), stack);
 }
@@ -4615,12 +4852,12 @@ function fillSheet() {
     : narrowed()
       ? SECTIONS.map(section)
       : [...SECTIONS.filter((q) => q.first).map(section), everythingElse()];
-  if (conditions && fits(conditions))
-    parts.unshift(h("section", { class: "section" }, conditions.el));
+  if (narrowed() && conditions && fits(conditions))
+    parts.push(h("section", { class: "section" }, h("div", { class: "stack" }, conditions.el)));
   const there = parts.filter(Boolean);
   if (!there.length) there.push(h("p", { class: "empty" }, "Nothing matches."));
   sheet.replaceChildren(...there);
-  opened().forEach((w) => w.el.isConnected && w.pager.replaceChildren(...pagerOf(w)));
+  opened().forEach((w) => w.el.isConnected && showWays(w));
 }
 
 function unfold(q) {
@@ -4779,45 +5016,83 @@ function strip() {
   return h("div", { class: "stone" }, slab, h("div", { class: "foot" }, caption, filters));
 }
 
-// The list beside the sheet leads to each widget, and shows where you are.
+// The list beside the sheet has what the sheet has, in the same order, and leads to each of it. The
+// pictures stand in one column and all names in another, so that you can read down in one line.
 
 const list = h("nav", { class: "list", "aria-label": "Results" }),
   thumb = h("div", { class: "thumb", "aria-hidden": "true" }),
-  items = new Map(), // the button for each address or plot, and "" for the overview
-  unfolded = new Set(); // groups that show all of their checks
+  items = new Map(), // the button for each address, plot or section, and "" for the overview
+  listed = new Set(); // sections with their checks below them
 let listing = "checks"; // or "features", or "plots"
 
 function addItem(key, onclick, ...inside) {
   items.set(key, h("button", { class: "item", type: "button", onclick }, inside));
 }
+const picture = (drawn) => h("span", { class: "picture", "aria-hidden": "true" }, drawn);
+function addPart(key, onclick, drawn, name) {
+  addItem(key, onclick, picture(drawn), h("span", {}, name, " ", h("small")), chevron("down"));
+  items.get(key).classList.add("part");
+}
+function addSection(q) {
+  const { check } = q.all[0],
+    drawn = q.cards ? plotsIcon() : check ? mark(check.status) : columnsIcon();
+  addPart(q, (e) => visit(q, e.isTrusted), drawn, q.title);
+}
+const icon = (d) => s("svg", { class: "icon", viewBox: "0 0 17 17" }, s("path", { d }));
+const streaksIcon = () => icon("M3 15V8M6.7 15V2M10.3 15V5M14 15v-4");
+const plotsIcon = () => chartIcon({ type: "dist" });
+const columnsIcon = () => icon("M2 2.5h13v12H2zM2 6.5h13M6.3 6.5v8M10.7 6.5v8");
+
+// Whether you can fold the checks of a section away. Those of the features are on their own tab.
+const folds = (q) => folding && !narrowed() && Boolean(q.all[0].check);
+const unfolds = (q) => narrowed() || (Boolean(q.all[0].check) && (!folding || listed.has(q)));
+
+// The problems by result. Only a search names those that have the cause of another one, too.
+function linesOfProblems(q) {
+  const all = byCause(q.all.filter(fits)),
+    named = view.query ? all : leaders(all);
+  return RESULTS.filter(([kind]) => ["fail", "warn"].includes(kind)).flatMap(
+    ([kind, word, statuses]) => {
+      const mine = named.filter((w) => statuses.includes(w.check.status));
+      const head = h("h2", { class: "kind" }, picture(mark(kind)), h("span", {}, word));
+      return mine.length ? [head, ...mine.map(itemOf)] : [];
+    },
+  );
+}
+function itemOf(w) {
+  if (w.block) return items.get(w);
+  return items.get(w.leader && !view.query ? w.leader.key : w.key);
+}
+
+// The button of a section, and those of its checks.
+function linesOf(q) {
+  if (q.inTurn) return linesOfProblems(q);
+  const all = q.cards ? (view.query ? plotsHere() : []) : q.all.filter(fits),
+    head = items.get(q),
+    open = unfolds(q);
+  if (!all.length) return [];
+  head.classList.toggle("folds", folds(q));
+  if (folds(q)) head.setAttribute("aria-expanded", open);
+  else head.removeAttribute("aria-expanded");
+  head.querySelector("small").textContent = all.length;
+  return [head, ...(open ? all.map(itemOf) : [])];
+}
 
 function fillList() {
   const searching = view.query !== "",
-    shown = searching || listing === "checks" ? ranked.filter((c) => fits(widgets.get(c.key))) : [],
-    named = searching || listing === "features" ? features : [],
-    found = named.filter((f) => has(widgets.get("feature=" + f.name).words)),
-    drawn = searching || listing === "plots" ? plotsHere() : [];
-  const parts = [thumb];
+    parts = [thumb];
   if (listing === "checks" && !narrowed()) parts.push(items.get(""));
-  if (listing === "plots" && !searching) parts.push(items.get(ALL_PLOTS));
-  if (conditions && (searching || listing === "checks") && fits(conditions))
-    parts.push(items.get(conditions.key));
-  for (const g of groups) {
-    const mine = shown.filter((c) => c.group === g);
-    if (!mine.length) continue;
-    const quiet = folding && !narrowed() ? mine.filter((c) => !isProblem(c)) : [];
-    const open = unfolded.has(g),
-      seen = open ? mine : mine.filter((c) => !quiet.includes(c));
-    parts.push(h("h2", {}, g), ...seen.map((c) => items.get(c.key)));
-    if (quiet.length) parts.push(foldButton(g, quiet, open));
-  }
-  for (const g of searching ? ["Plots"] : groups) {
-    const mine = searching ? drawn : drawn.filter((p) => p.check.group === g);
-    if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
-  }
-  if (found.length) {
-    parts.push(searching ? h("h2", {}, "Features") : h("div", { class: "gap" }));
-    parts.push(...found.map((f) => items.get("feature=" + f.name)));
+  if (searching || listing === "checks") {
+    parts.push(...SECTIONS.flatMap(linesOf));
+    if (conditions && fits(conditions)) parts.push(items.get(conditions.key));
+  } else if (listing === "features") {
+    parts.push(h("div", { class: "gap" }), ...features.map((f) => items.get("feature=" + f.name)));
+  } else {
+    parts.push(items.get(ALL_PLOTS));
+    for (const g of groups) {
+      const mine = plotsHere().filter((p) => p.check.group === g);
+      if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
+    }
   }
   if (parts.length === 1) parts.push(h("p", { class: "empty" }, "Nothing matches."));
   list.replaceChildren(...parts);
@@ -4829,44 +5104,65 @@ function fillList() {
   moveThumb(true);
 }
 
-function foldButton(g, quiet, open) {
-  const count = (status) => quiet.filter((c) => c.status === status).length,
-    [passed, info, skipped] = ["pass", "info", "skip"].map(count);
-  const what = [
-    passed && `${passed} passed`,
-    info && `${info} for information`,
-    skipped && `${skipped} skipped`,
-  ].filter(Boolean);
-  const inOnePiece = (part) => part.replaceAll(" ", "\u00a0"); // a line only ends between them
-  return h(
-    "button",
-    {
-      class: "foldline",
-      type: "button",
-      "data-of": g,
-      "aria-expanded": String(open),
-      onclick: () => {
-        if (open) unfolded.delete(g);
-        else unfolded.add(g);
-        fillList();
-        list.querySelector(`.foldline[data-of="${CSS.escape(g)}"]`).focus();
-      },
-    },
-    chevron(open ? "up" : "down"),
-    open ? "Show less" : what.map(inOnePiece).join(", "),
-  );
+// Go to a section. A second click takes its checks out of the list again.
+function visit(q, clicked) {
+  if (clicked && folds(q)) {
+    if (listed.delete(q)) return fillList();
+    listed.add(q);
+  }
+  if (!q.first && !q.unfolded && !narrowed()) {
+    q.unfolded = true;
+    fillSheet();
+  }
+  fillList();
+  foldAll(q.el, q);
+}
+
+let visited = null, // the one that you went to
+  settled = 0, // where the page stood then
+  roaming = false; // you have scrolled on from there
+function settle() {
+  settled = scrollY;
+  roaming = false;
+}
+function follow() {
+  if (moving || (!roaming && Math.abs(scrollY - settled) < 60)) return;
+  roaming = true;
+  moveThumb(false);
+  keepInSight("instant");
+}
+const inSight = (w) => {
+  const { top, bottom } = w.el.getBoundingClientRect();
+  return bottom > 120 && top < innerHeight - 60;
+};
+// The section, or among the problems the one, that has begun last above the upper part of the
+// window. At the end of the page, where nothing can come up there any more, it is the last of all.
+function itemInSight() {
+  const atEnd = scrollY + innerHeight >= root.scrollHeight - 2,
+    line = scrollY < 10 ? 0 : atEnd ? innerHeight : 120;
+  const begun = ({ el }) => el?.isConnected && el.getBoundingClientRect().top < line;
+  const q = SECTIONS.filter((o) => !o.cards && begun(o)).pop();
+  if (!q) return items.get("");
+  return q.inTurn ? itemOf(q.all.filter(begun).pop() || leaders(q.all)[0]) : items.get(q);
 }
 
 function here() {
+  if (roaming && !view.plots && !(current && inSight(current))) return itemInSight();
   const plot = plotShown && items.get(plotShown);
   if (plot && (listing === "plots" || plot.isConnected)) return plot;
-  return items.get(current ? current.key : view.plots ? ALL_PLOTS : "");
+  return current ? itemOf(current) : items.get(view.plots ? ALL_PLOTS : visited || "");
 }
+let marked = null;
 function moveThumb(jump) {
   const el = here();
+  if (el === marked && !jump) return;
+  marked = el;
   items.forEach((item) => item.setAttribute("aria-current", item === el));
   thumb.style.visibility = el.isConnected ? "visible" : "hidden";
-  if (!el.isConnected) return;
+  if (!el.isConnected) {
+    thumb.style.transform = "none"; // where it can't make the list longer
+    return;
+  }
   if (jump) thumb.style.transition = "none";
   thumb.style.height = el.offsetHeight + "px";
   thumb.style.transform = `translateY(${el.offsetTop}px)`;
@@ -4878,24 +5174,45 @@ function moveThumb(jump) {
 
 // ---- where you are ----
 
-// Mark the widget opened last in the strip and in the list, which unfolds for it.
-function showPlace() {
+// Mark the widget opened last in the strip and in the list, which unfolds for it. Or ``q``, the
+// section that you went to.
+function showPlace(q = null) {
   if (!multi) return;
+  visited = q;
+  settle();
   const check = current && current.check;
-  for (const w of opened()) w.pager.replaceChildren(...pagerOf(w));
+  opened().forEach(showWays);
   streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
   slab.classList.toggle("picked", Boolean(check));
   say(check);
   if (!here().isConnected) {
     listing = current && current.feature ? "features" : "checks";
-    if (check && !isProblem(check)) unfolded.add(check.group);
+    if (check && !isProblem(check)) listed.add(SECTIONS.find((q) => q.all.includes(current)));
     fillList();
   }
+  showWayBack();
   moveThumb(false);
-  const { top, bottom } = here().getBoundingClientRect(),
+  keepInSight(smooth());
+}
+function keepInSight(behavior) {
+  if (!marked.isConnected) return;
+  const { top, bottom } = marked.getBoundingClientRect(),
     frame = list.getBoundingClientRect();
   if (top < frame.top || bottom > frame.bottom)
-    list.scrollTo({ top: here().offsetTop - list.clientHeight / 2, behavior: smooth() });
+    list.scrollTo({ top: marked.offsetTop - list.clientHeight / 2, behavior });
+}
+
+// Without room for the list, a button at the lower edge leads back from an open widget.
+const toList = h(
+  "button",
+  { class: "to-list", type: "button", hidden: true, onclick: () => foldAll(current.el) },
+  chevron("up"),
+  h("span"),
+);
+function showWayBack() {
+  toList.hidden = compact || !current;
+  toList.lastChild.textContent =
+    current?.check && isProblem(current.check) ? "All problems" : "Back to the list";
 }
 
 // The address names the widget, so the browser's back button and shared links work.
@@ -4979,11 +5296,11 @@ const tabs = new Map(
 
 // The arrow keys go from the open widget to its neighbors, or into the first one.
 function walk(by) {
-  const all = current
-    ? beside(current)
-    : [...sheet.querySelectorAll(".stack > .widget")].map(widgetOf);
-  const to = all[current ? all.indexOf(current) + by : 0];
-  if (to && (current || by > 0)) go(to.key, "step");
+  const { before, after } = current
+    ? neighbors(current)
+    : { after: widgetOf(sheet.querySelector(".stack > .widget")) };
+  const to = by > 0 ? after : before;
+  if (to) go(to.key, "step");
 }
 function onKey(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -5069,17 +5386,39 @@ function heading() {
   );
 }
 
+// The logo without its name: a V on the scale that every check has.
+const logo = () =>
+  s(
+    "svg",
+    { class: "logo", viewBox: "0 0 64 64", role: "img", "aria-label": "Made with validmetrics" },
+    s("path", { class: "v", d: "M9 5h12l11 23.5L43 5h12L36.5 43h-9z" }),
+    [
+      ["fail", 2, 10],
+      ["warn", 14, 12],
+      ["pass", 28, 34],
+    ].map(([kind, x, width]) => s("rect", { class: kind, x, y: 49, width, height: 10, rx: 2 })),
+  );
+
+const top = () =>
+  h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton));
+
 function buildPage() {
   const to = (key) => () => go(key, "list");
-  addItem("", to(""), h("span", {}, "Overview"));
-  addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
-  if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
-  for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
+  addPart("", to(""), streaksIcon(), "Overview");
+  addPart(ALL_PLOTS, to(ALL_PLOTS), plotsIcon(), "All plots");
+  if (conditions) addPart(conditions.key, to(conditions.key), limitsSign(), conditions.name);
+  SECTIONS.filter((q) => !q.inTurn).forEach(addSection);
+  for (const c of checks) addItem(c.key, to(c.key), h("span", {}, c.name));
   for (const p of plots)
-    addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));
+    addItem(p, p.el.click.bind(p.el), picture(chartIcon(p.block)), h("span", {}, p.name));
   for (const { name } of features) {
     const f = widgets.get("feature=" + name);
-    addItem(f.key, to(f.key), tally(f.feature), h("span", { class: "clip", title: name }, name));
+    addItem(
+      f.key,
+      to(f.key),
+      picture(tally(f.feature)),
+      h("span", { class: "clip", title: name }, name),
+    );
   }
   list.addEventListener(
     "keydown",
@@ -5087,11 +5426,7 @@ function buildPage() {
   );
   const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
     side = h("div", { class: "side" }, kinds, list, KEYS);
-  app.append(
-    h("header", { class: "top" }, heading(), themeButton),
-    strip(),
-    h("div", { class: "panes" }, side, results),
-  );
+  app.append(top(), strip(), h("div", { class: "panes" }, side, results), toList);
   // Where there is no room for the list, the search stands above the results.
   const slim = matchMedia("(max-width: 980px)");
   const placeSearch = () => (compact || slim.matches ? results.prepend(find) : list.before(find));
@@ -5099,6 +5434,7 @@ function buildPage() {
   slim.addEventListener("change", placeSearch);
   show({});
   showPlace();
+  addEventListener("scroll", follow, { passive: true });
   addEventListener("resize", () => moveThumb(true));
   addEventListener("keydown", onKey);
   if (compact) return;
@@ -5112,6 +5448,8 @@ function buildPage() {
 
 root.classList.toggle("compact", compact);
 if (multi) buildPage();
+else if (!checks.length)
+  app.append(top()); // no check fits the data, and the heading says why
 else {
   // A report of one check is one open widget.
   const [w] = widgets.values();

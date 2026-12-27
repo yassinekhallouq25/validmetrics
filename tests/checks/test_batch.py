@@ -57,3 +57,5 @@ def test_batch_dates_need_a_date_and_something_to_compare_it_with():
     assert vm.BatchDates().run(vm.Dataset(df, "y", datetime="when")).status == "n/a"
     gone = vm.Dataset(df.assign(when=pd.NaT), "y", datetime="when")
     assert vm.BatchDates(previous="2026-01-01").run(gone).summary == "No row has a date"
+    with pytest.raises(ValueError, match="length of time"):
+        vm.BatchDates(previous="2026-01-01", every="7")

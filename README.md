@@ -1,4 +1,9 @@
-<h1 align="center">validmetrics</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img alt="validmetrics" src="docs/images/logo-light.svg" width="380">
+  </picture>
+</h1>
 
 <p align="center">
   <b>Find what is wrong with your data and your model before your users do.</b><br>

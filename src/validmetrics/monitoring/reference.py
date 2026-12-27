@@ -16,12 +16,14 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from ..calc.dates import from_iso
 from ..checks import FeatureImportance
-from ..core import SKIP
+from ..core import SKIP, Check
 from ..data import Context, Dataset
 from ..snippets import source
+from ..suites import Suite, monitoring_suite
 from ..version import __version__
-from .usual import usual_moves
+from .usual import moving, settings_of, usual_moves
 
 SCHEMA = 1
 ROWS = 10_000
@@ -37,6 +39,7 @@ class Reference:
     ignored:    columns of your table that are no feature and have no role
     importance: {feature: its part of what the model relies on}, together 1. Empty without a model
     usual:      {check: {metric: (low, high)}}, how far normal batches go. Empty without ``every``
+    learned:    {check: its settings}, for which ``usual`` holds
     """
 
     def __init__(
@@ -45,6 +48,7 @@ class Reference:
         model: Any = None,
         *,
         every: Optional[str] = None,
+        suite: Optional[Suite] = None,
         rows: Optional[int] = ROWS,
         positive=None,
         threshold: Optional[float] = None,
@@ -55,17 +59,21 @@ class Reference:
                    predictions needs no model any more
         every:     how often a batch comes, such as "7D". Then each week of these data is checked
                    against all others, to learn how much a normal week differs. Needs dates
+        suite:     the checks for the batches, if not ``monitoring_suite()``. With ``every``, how
+                   much a normal batch differs is learned for these, with your settings
         rows:      how many random rows to keep, None for all. They are real rows of your data
         positive, threshold: as in ``Suite.run``. Every batch is judged with them
         """
         data = data if isinstance(data, Dataset) else Dataset(data)
         self.rows, self.positive, self.threshold = len(data), positive, threshold
         if rows is not None and len(data) > rows:
-            data = data.with_df(data.df.sample(rows, random_state=seed).sort_index())
+            picked = pd.Series(range(len(data))).sample(rows, random_state=seed)
+            data = data.rows(np.sort(picked))
         roles = [c for _, c in data._roles()]
         keep = [c for c in data.df.columns if c in roles or c in data.features]
         self.ignored = [c for c in data.df.columns if c not in keep]
-        self.dataset = data.with_df(data.df[keep].reset_index(drop=True))
+        tables = (df[keep].reset_index(drop=True) for df in (data.df, data.given))
+        self.dataset = data.with_df(*tables)
         self.dataset.name = data.name or "Reference"
         self.importance: dict = {}
         if model is not None:
@@ -75,7 +83,12 @@ class Reference:
                 self.positive = context.classes[1]  # the class that ``proba`` is about
             if data.prediction is None and data.proba is None:
                 self.dataset = _with_answers(context)
-        self.usual = {} if every is None else usual_moves(self, every)
+        self.usual: dict = {}
+        self.learned: dict = {}
+        if every is not None:
+            checks = (suite or monitoring_suite()).checks
+            self.usual = usual_moves(self, every, checks)
+            self.learned = _settings(checks) if self.usual else {}
 
     def __repr__(self) -> str:
         return f"Reference({len(self.dataset):,} of {self.rows:,} rows, {self.dataset!r})"
@@ -104,6 +117,11 @@ class Reference:
         out.inputs = known  # a model wants the columns that it knows, in the same order
         return out
 
+    def usual_for(self, check: Check) -> dict:
+        """How far normal batches go in this check, when that was learned with its settings."""
+        same = self.learned.get(check.key) == settings_of(check)
+        return self.usual.get(check.key, {}) if same else {}
+
     # ---- as a file ----
 
     def save(self, path) -> Path:
@@ -118,6 +136,7 @@ class Reference:
             "threshold": self.threshold,
             "importance": list(self.importance.items()),
             "usual": self.usual,
+            "learned": self.learned,
             "roles": {**{r: getattr(ds, r) for r in ROLES}, "proba": proba},
             "features": ds.features,
             "ignored": self.ignored,
@@ -126,6 +145,7 @@ class Reference:
         }
         text = json.dumps(content, ensure_ascii=False, default=_plain)
         path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
         return path
 
@@ -149,9 +169,15 @@ class Reference:
         out.ignored = content["ignored"]
         kept = content.get("usual", {})  # not there before 0.14.1
         out.usual = {k: {m: tuple(ends) for m, ends in v.items()} for k, v in kept.items()}
+        # Before 0.14.2, it was always learned with these.
+        out.learned = content.get("learned", _settings(monitoring_suite().checks) if kept else {})
         out.rows, out.positive = content["rows"], content["positive"]
         out.threshold = content["threshold"]
         return out
+
+
+def _settings(checks: list) -> dict:
+    return {key: settings_of(c) for key, c in moving(checks).items()}
 
 
 # ---- what the model does with these rows ----
@@ -170,22 +196,20 @@ def _importance(context: Context) -> dict:
 def _with_answers(context: Context) -> Dataset:
     """The dataset with more columns: the prediction, and the probabilities."""
     ds, (said, proba) = context.current, context.predictions.raw()
-    df, out = ds.df.copy(), ds.with_df(ds.df)
-    columns = {PREDICTION: said}
+    out, columns = ds.with_df(ds.df), {PREDICTION: said}
     out.prediction = PREDICTION
     if proba is not None and len(context.classes) == 2:
         columns[PROBA], out.proba = proba[:, 1], PROBA
     elif proba is not None:
         out.proba = {c: f"{PROBA}_{c}" for c in context.classes}
         columns.update({f"{PROBA}_{c}": proba[:, i] for i, c in enumerate(context.classes)})
-    taken = [c for c in columns if c in df.columns]
+    taken = [c for c in columns if c in ds.df.columns]
     if taken:
         raise ValueError(
             f"The data has a column {source(taken[0])} already, which is where the answers of the "
             "model go. Rename it, or say what it is with prediction= or proba="
         )
-    out.df = df.assign(**columns)
-    return out
+    return out.with_df(ds.df.assign(**columns))
 
 
 # ---- a column as JSON, and back ----
@@ -203,22 +227,31 @@ def _plain(v: Any) -> Any:
 
 
 def _packed(name, s: pd.Series) -> dict:
-    kind = str(s.dtype)
+    kind = {"type": str(s.dtype)}
     if isinstance(s.dtype, pd.CategoricalDtype):
-        kind = "category"
-    values = [None if gap else _plain(v) for v, gap in zip(s.astype(object), s.isna())]
-    return {"name": _plain(name), "type": kind, "values": values}
+        kind = {"type": "category", "of": str(s.dtype.categories.dtype)}
+    try:
+        values = [None if gap else _plain(v) for v, gap in zip(s.astype(object), s.isna())]
+    except ValueError as e:
+        raise ValueError(f"{e}: {source(name)}") from None
+    return {"name": _plain(name), **kind, "values": values}
 
 
 def _unpacked(column: dict) -> tuple:
-    values, kind = column["values"], column["type"]
+    s, kind = pd.Series(column["values"], dtype=object), column["type"]
+    if kind == "category":
+        return column["name"], _typed(s, column.get("of", "object")).astype("category")
+    return column["name"], _typed(s, kind)
+
+
+def _typed(s: pd.Series, kind: str) -> pd.Series:
+    """The values in the type that they had, as far as this pandas knows it."""
     if kind.startswith("datetime64"):
-        when = pd.to_datetime(pd.Series(values, dtype=object), utc="," in kind)
-        zone = kind.partition(", ")[2].rstrip("]")
-        return column["name"], when.dt.tz_convert(zone) if zone else when
-    s = pd.Series(values, dtype=object)
-    if kind != "object":
-        s = s.astype("float64" if kind.startswith("float") else kind)
-    else:
-        s = s.where(s.notna(), np.nan)
-    return column["name"], s
+        return from_iso(s).dt.tz_convert(kind.partition(", ")[2].rstrip("]") or None)
+    s = s.where(s.notna(), np.nan)
+    if kind == "str" and pd.__version__[:2] in ("1.", "2."):
+        return s  # to these, it means to write everything as text, a gap too
+    try:
+        return s if kind == "object" else s.astype(kind)
+    except (ImportError, TypeError):  # such as one of Arrow, where that is not installed
+        return s

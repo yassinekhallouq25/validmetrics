@@ -8,26 +8,47 @@ numbers go by themselves, and a limit that comes before that gives way.
 
 from __future__ import annotations
 
+import copy
 import math
+import re
 import warnings
-from typing import List
+from typing import List, Union
 
 import numpy as np
 import pandas as pd
 
 from ..calc.dates import length_of_time, timestamps
 from ..checks.batch import BatchCheck
-from ..core import INFO, SKIP, WARN
+from ..core import INFO, SKIP, WARN, Check
 from ..data import Context
-from ..suites import monitoring_suite
 
+_OF_EVERY_CHECK = {*dir(Check), *vars(Check())}
 FEWEST = 4  # batches in the reference, to say what is usual
 MOST = 26  # to look at, spread over all of them
 ROWS = 30  # in a batch. Smaller ones say too little
 SAMPLE = 10_000  # rows of the reference, which is enough to see how much it moves
 
 
-def usual_moves(reference, every) -> dict:
+def moving(checks: List[Check]) -> dict:
+    """{key: check} for those that compare a batch with the reference."""
+    return {c.key: c for c in checks if not isinstance(c, BatchCheck)}
+
+
+def settings_of(check: Check) -> dict:
+    """What makes two checks of one kind measure something else. Names and limits don't."""
+    own = {k: _written(v) for k, v in vars(check).items() if k not in _OF_EVERY_CHECK}
+    return {**own, "features": _written((check._only, check._ignored))}
+
+
+def _written(setting) -> Union[str, dict]:
+    """The same text in every session. By itself, Python tells where an object is in memory."""
+    if isinstance(setting, Check):  # such as the one that is repeated for each group
+        return {"check": setting.id, **settings_of(setting)}
+    text = repr(getattr(setting, "__qualname__", setting))
+    return re.sub(r" at 0x[0-9a-fA-F]+", "", text)
+
+
+def usual_moves(reference, every, checks: List[Check]) -> dict:
     """{check: {metric: (low, high)}} over the batches of a reference. Empty when it has too few."""
     ds = reference.dataset
     if len(ds) > SAMPLE:
@@ -36,24 +57,26 @@ def usual_moves(reference, every) -> dict:
     if len(parts) < FEWEST:
         return {}
     found: dict = {}
-    checks = [c for c in monitoring_suite().checks if not isinstance(c, BatchCheck)]
+    todo = {key: copy.copy(c) for key, c in moving(checks).items()}
+    for check in todo.values():
+        check.usual = {}
     settings = (0, reference.positive, reference.threshold, False)
     for mask in parts[:: -(-len(parts) // MOST)]:
-        sides = ds.with_df(ds.df[mask]), ds.with_df(ds.df[~mask])
+        sides = ds.rows(mask), ds.rows(~mask)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # these were said about the whole
             context = Context(*sides, None, *settings)
-            for check in list(checks):
+            for key, check in list(todo.items()):
                 result = check.evaluate(context)
                 if result.status in (SKIP, INFO):
                     continue
                 if all(c.severity == WARN for c in result.conditions):
-                    checks.remove(check)  # it never makes an alert, so this can save the time
+                    del todo[key]  # it never makes an alert, so this can save the time
                     continue
                 for metric in _judged(result):
                     value = result.metrics[metric]
                     if isinstance(value, (int, float)) and np.isfinite(value):
-                        found.setdefault(check.id, {}).setdefault(metric, []).append(float(value))
+                        found.setdefault(key, {}).setdefault(metric, []).append(float(value))
     return {k: {m: _ends(v) for m, v in of.items()} for k, of in found.items()}
 
 

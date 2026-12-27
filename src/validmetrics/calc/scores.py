@@ -92,7 +92,8 @@ def classification_scores(
     """Overall scores, then those of each class.
 
     Averages cover every class that occurs in the labels or the predictions, as in scikit-learn. A
-    class that the model can't predict counts as 0.
+    class that the model can't predict counts as 0. A class without a row has no recall and no F1
+    of its own.
 
     classes: those the model can predict, with the positive one last if there are two
     chances: the rows with probabilities, for the scores that need them
@@ -120,9 +121,12 @@ def classification_scores(
         out.update(_probability_scores(chances.y.astype(str), chances.proba, classes))
     if len(classes) == 2:
         out.update(_rates(y == classes[1], p == classes[1]))
-    for i, c in enumerate(seen):
-        each = {"precision": precision[i], "recall": recall[i], "f1": f1_each[i]}
-        out.update({f"{score}.{c}": v for score, v in each.items()})
+    each = {"precision": precision, "recall": recall, "f1": f1_each}
+    for c in (*classes, *others(classes, y, p)):
+        i = seen.index(c) if c in seen else None
+        for score, values in each.items():  # without a row of a class, nobody can tell its recall
+            known = i is not None and (score == "precision" or held[i])
+            out[f"{score}.{c}"] = values[i] if known else None
     out["noise.f1"] = f1_noise(y, p, seed)
     whole = _without_gaps(s)
     out.update({name: fn(*whole) for name, fn in (scorers or {}).items()})

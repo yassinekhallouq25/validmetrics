@@ -1,5 +1,8 @@
 """Rules for rows."""
 
+from datetime import date
+from decimal import Decimal
+
 import pandas as pd
 import pytest
 
@@ -40,6 +43,65 @@ def test_rules(rule, good, bad):
     df = pd.DataFrame({"v": pd.Series([*good, *bad, None], dtype=object)})
     assert rule(df, "v").tolist()[:-1] == [True] * len(good) + [False] * len(bad)
     assert rule(df, "v").isna().iloc[-1]
+
+
+def test_one_gap_leaves_whole_numbers_whole():
+    """To pandas, 75001 becomes 75001.0 when another cell of the column is empty."""
+    df = pd.DataFrame({"zip": [75001, None, 1234], "words": [["75001"], [], []]})
+    seen = []
+    rules = [
+        r.matches(r"^\d{5}$"),
+        r.length(5, 5),
+        r.ends_with("1"),
+        r.has_words_from("words"),
+        r.custom("short", lambda v: seen.append(v) or len(str(v)) == 5),
+    ]
+    for rule in rules:
+        assert rule(df, "zip").tolist() == [True, pd.NA, False], rule.name
+    assert [type(v) for v in seen] == [int, int]
+    assert rules[0](df[["zip"]].dropna(), "zip").tolist() == [True, False]  # decimals all the same
+    half = pd.DataFrame({"v": [0.5, 1.0, None]})
+    assert r.matches(r"^0\.5$")(half, "v").tolist() == [True, False, pd.NA]
+
+
+@pytest.mark.parametrize("form", [None, "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "Europe/Paris"])
+def test_a_range_of_dates(form):
+    times = ("2025-12-31 23:00", "2026-01-01 00:00", "2026-01-31 15:00", None)
+    when = pd.Series([*map(pd.Timestamp, times)])
+    if form == "Europe/Paris":
+        when = when.dt.tz_localize(form)
+    elif form:
+        when = when.dt.strftime(form)
+    df = pd.DataFrame({"day": when})
+
+    def follow(low, high):
+        rule = r.in_range(low, high)
+        return rule(df, "day").tolist()[:3]
+
+    for low, high in (("2026-01-01", "2026-01-31"), ("01/01/2026", date(2026, 1, 31))):
+        assert follow(low, high) == [False, True, True]  # with all of the last day
+    assert follow("2026-01-01", pd.Timestamp("2026-01-31")) == [False, True, False]
+    assert follow("2026-01-01", "2026-01-31 15:00") == [False, True, True]
+    assert follow(None, "2026-01-01 00:00") == [True, True, False]
+    assert follow(date(2026, 1, 2), None) == [False, False, True]
+    assert r.in_range("2026-01-01", "2026-01-31").name == "is from 2026-01-01 to 2026-01-31"
+
+
+def test_a_range_needs_two_ends_of_one_kind():
+    for low, high in ((0, "2026-01-31"), ("a", None), ("0", "10"), ("2026-01-01", 5)):
+        with pytest.raises(ValueError, match="in_range"):
+            r.in_range(low, high)
+
+
+def test_a_rule_of_your_own_gets_the_values_as_you_have_them():
+    df = pd.DataFrame({"price": [Decimal("1.50"), Decimal("1.505")], "day": [date(2026, 1, 1)] * 2})
+    rules = {
+        "price": r.custom("cents", lambda v: -v.as_tuple().exponent <= 2),
+        "day": r.custom("this year", lambda v: v >= date(2026, 1, 1)),
+    }
+    res = vm.RowRules(rules).run(df)
+    assert list(res.metrics[f"pass.{c}"] for c in ("price cents", "day this year")) == [0.5, 1]
+    assert res.rows.tolist() == [False, True]
 
 
 def test_rules_across_columns():
@@ -97,6 +159,16 @@ def test_rules_of_the_same_kind():
     assert r.not_in_list(list("abcde")).name == "is none of 'a', 'b', 'c' and 2 more"
     with pytest.raises(TypeError, match="is not a rule"):
         vm.RowRules({"x": [r.unique]})
+    with pytest.raises(TypeError, match="which column each rule is for"):
+        vm.RowRules([r.unique()])
+
+
+def test_a_rule_that_cannot_run_is_named():
+    df = pd.DataFrame({"x": [1, 0], "y": [1, 2]})
+    rules = {"y": r.in_range(0, 9), "x": r.custom("fine", lambda v: 1 / v > 0)}
+    with pytest.raises(ValueError, match='The rule "x fine" failed with ZeroDivisionError'):
+        r.apply(df, rules)
+    assert '"x fine"' in vm.RowRules(rules).run(df).summary
 
 
 def test_rules_without_values_to_judge():

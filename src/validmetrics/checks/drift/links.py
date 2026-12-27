@@ -203,7 +203,7 @@ class _Moved(NamedTuple):
 class PowerChange(DriftCheck):
     name = "Change in predictive power"
     aka = "feature label correlation change, predictive power score, PPS"
-    question = "Do features relate to the label the way they did before?"
+    question = "Does each feature tell as much about the label as it did before?"
     advice = (
         "A feature that was strong on the reference and is weak now may have leaked the label or "
         "changed meaning. Look at how it is produced."
@@ -242,7 +242,7 @@ class PowerChange(DriftCheck):
 
     def _weak(self, before: pd.Series, now: pd.Series, task: str) -> str:
         """Why a pass says little: when twice the change that counts can be chance."""
-        before, now, basis = before.map(str), now.map(str), plural(len(now), "row")
+        before, now, basis = categories(before), categories(now), plural(len(now), "row")
         least = least_change(before, now, task)
         if least < WEAK * self.MUCH:
             return ""
@@ -288,5 +288,13 @@ class PowerChange(DriftCheck):
         summary = "No feature changed beyond the noise of the measurement."
         if top.change:
             summary = f"{top.column} went from {went(top)}, the largest change."
-        title = "Predictive power, before and now"
-        return Shown(summary, [B.bars(title, items, "pct", legend=True, features=True)], notes)
+        chart = B.bars(
+            "Predictive power, before and now",
+            items,
+            "pct",
+            legend=True,
+            features=True,
+            note="This compares how much a feature tells, not what. A relation that turned around "
+            "and is as strong as before shows in the quality of your model, not here.",
+        )
+        return Shown(summary, [chart], notes)

@@ -7,9 +7,10 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
+from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
 from ...calc.values import MISSING, as_str, categories
-from ...wording import fmt_value
+from ...wording import fmt_ends
 
 
 class Yardstick(NamedTuple):
@@ -32,12 +33,12 @@ def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarra
     """The value of each row with a label and a prediction.
 
     A cost is a function of (true, predicted, rows) that returns one number per row: 0 for no harm,
-    and more for worse. ``rows`` is the table with all columns, such as the amount at stake.
+    and more for worse. ``rows`` is your table with all columns, such as the amount at stake.
     """
     s, classify = ctx.predictions.scored(which), ctx.task == "classification"
     if cost is None:
         return (s.y == s.pred).astype(float) if classify else np.abs(s.pred - s.y)
-    table = ctx.side(which).df[ctx.predictions.kept(which)]
+    table = ctx.side(which).given[ctx.predictions.kept(which)]
     true, said = (_as_labelled(ctx, v) if classify else v for v in (s.y, s.pred))
     each = np.asarray(cost(true, said, table), dtype=float)
     if each.shape != true.shape or not (each >= 0).all():
@@ -69,7 +70,7 @@ def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
             near = np.abs(np.subtract.outer(*places)).min(axis=1) < 0.5 / limit
             near[[0, -1]] = False
             edges = np.unique(np.append(edges[~near], cuts))
-        ends = [fmt_value(float(e)) for e in edges]
+        ends = fmt_ends([float(e) for e in edges])
         names = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])]
         code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(names) - 1)
         t = pd.Series([names[i] for i in code], index=s.index, dtype=object)
@@ -79,5 +80,5 @@ def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
     top = list(t.value_counts().index[:limit])
     if kind == NUM:
         top.sort(key=lambda name: (name == MISSING, name if name == MISSING else float(name)))
-    t = t.where(t.isin(top), "(other)")
-    return pd.Series(pd.Categorical(t, [*top, "(other)"]), index=s.index)
+    names = [*top, name_of_rest(top)]
+    return pd.Series(pd.Categorical(t.where(t.isin(top), names[-1]), names), index=s.index)

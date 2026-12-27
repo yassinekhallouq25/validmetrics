@@ -48,6 +48,29 @@
 }
 /* No room for the list: the sheet takes its place, and the search stands above. */
 @media (max-width: 980px) {
+  .to-list:not([hidden]) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px 0 15px;
+    font-weight: 600;
+    background: var(--sheet);
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+  }
+  #app:has(.to-list:not([hidden])) {
+    padding-bottom: 76px;
+  }
+  :root:not(.compact) .next {
+    padding-bottom: 72px; /* there is the button */
+  }
   .panes {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -57,6 +80,10 @@
   }
 }
 @media (max-width: 640px) {
+  .corner {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
   #app {
     padding: 16px 14px 30px;
   }
@@ -118,6 +145,9 @@
   }
   .body {
     padding: 0 18px 20px;
+  }
+  .next {
+    padding: 0 18px 18px;
   }
   .row {
     grid-template-columns: 24px minmax(0, 1fr);
@@ -196,7 +226,9 @@
   .find,
   .filters,
   .open > .head > .pager,
+  .to-list:not([hidden]),
   .start,
+  .next,
   .unfold,
   .copy,
   .theme {

@@ -20,6 +20,20 @@ _SIDES = ("current", "reference")
 _HELD_OUT = ("test", "valid")  # how the name of such a dataset starts
 
 
+def reject_values(**roles):
+    """Each role takes the name of a column. It is easy to pass what is in it instead."""
+    many = (np.ndarray, pd.Series, pd.DataFrame, pd.Index, list, set, dict)
+    for role, v in roles.items():
+        wrong = isinstance(v, many)
+        if role == "proba":  # one column for each class is fine
+            wrong = isinstance(v, (np.ndarray, pd.Series)) and v.dtype.kind in "fiub"
+        if wrong:
+            raise TypeError(
+                f"{role} takes the name of a column (got: {type(v).__name__}). If these are the "
+                f"values, put them into the table first: df[{source(role)}] = ..."
+            )
+
+
 def reject_two_roles(roles: Sequence, features: Sequence):
     """A model that is compared with itself, or that is given the answer, looks perfect.
 

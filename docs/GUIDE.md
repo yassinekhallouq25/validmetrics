@@ -97,6 +97,8 @@ Everything that you don't name is a feature. So name the columns that aren't, ab
 
 A model gets the features as a table, in the order of your columns. If it was trained on fewer of them, list those in `features`. If you prepare the data before it reaches the model, pass the whole scikit-learn pipeline as `model`, or store the predictions.
 
+It makes no difference how a column is stored. Numbers and dates are read as such, also when they come from a database as `Decimal` or as Python objects, and 1, 1.0 and `True` are the same value on two sides. Your model, your own rules and your own costs still get the table exactly as you passed it.
+
 ### Without a model
 
 Point to the predictions that you stored:
@@ -146,12 +148,13 @@ The report starts with an overview. Below it, every check and every feature is a
 
 - **The overview** has one streak per check. Taller means more serious. Below the streaks are the numbers that matter most in each family of checks, with their limits. Click a streak or a number to open that check.
 - **Two filters** work together: the family, such as *Drift*, and the result, such as *Failed* or *Skipped*. The numbers on the buttons tell how many checks they lead to. The list, the table of conditions and *Go through the problems* follow the filters.
+- **What needs attention** comes next, with the most serious problem on top. Each line says what was found, which limit it broke, and how far the value is from it. When two checks see the same problem in the same features, such as gaps in a column, they count as one. The second stands below the first, as *same cause*.
+- **Open a widget** for what to do, its conditions, its charts, and a few of the rows behind the problem. The others stay in place. *Go through the problems* opens them one after the other, and the button at the end of each leads to the next.
+- **The list on the left** names the problems by result, those that failed first, and then the other parts of the page. It shows where you are, and a click leads there. On a phone, *All problems* leads back from an open one.
 - **All conditions** is one table with the limits at which each check warns or fails, the value that was found, and the name of the metric to use in `expect()`.
-- **What needs attention** comes next, with the most serious problem on top. Each line says what was found, which limit it broke, and how far the value is from it.
-- **Open a widget** for its conditions, its charts, a few of the rows behind the problem, and what to do. The others stay in place. *Go through the problems* opens them one after the other.
 - **Plots** shows a small copy of every plot in the report, such as the correlation matrix or the ROC curve. Click one to go to it. [CHECKS.md](CHECKS.md#all-plots) lists them.
 - **In a matrix of correlations**, pick a cell to see its two features against each other.
-- **Code to copy** stands under *What to do*: the line that solves the problem when there is a simple one, and the line that moves the limit when you are fine with the result. Values are only replaced when they are wrong for sure. What can be right, such as 'none', a price of 999, or A15 beside A-15, is for you to check first.
+- **Code to copy**: the line that solves the problem stands under *What to do*, when there is a simple one. The line that moves the limit, for when you are fine with the result, stands at the end. Values are only replaced when they are wrong for sure. What can be right, such as 'none', a price of 999, or A15 beside A-15, is for you to check first.
 - **Problems with the same features** are linked, so a new spelling of a category leads to the drift that it causes.
 - **Words with a dotted line**, such as AUC, say what they mean when you point at them.
 - **Features** show their distribution, next to that of the reference. Open one for everything known about it: what the checks found, how the label changes with it, and how it moved over time. Any feature name in a check leads there.
@@ -274,6 +277,7 @@ from validmetrics import rules as r
 
 vm.RowRules({
     "months": r.in_range(0, 600),
+    "signed_up": r.in_range("2015-01-01", "2026-12-31"),
     "plan": r.in_list(["Basic", "Plus", "Pro"]),
     "email": [r.not_null(), r.matches(r".+@.+\..+")],
     "comment": [r.length(1, 2000), r.no_words(["test", "asdf"])],
@@ -310,6 +314,8 @@ history.to_frame()
 ```
 
 The page starts with what changed since the run before: what now fails, what now needs a look, and what is fine again. Beside each check it shows one streak per run, so you see when something started to go wrong.
+
+A second report for the same date takes the place of the first one, so a script can run again. To keep both, such as one for each region, give them `tags={"region": "north"}`.
 
 Each run is a small JSON file of metrics and findings, with the same content as `report.to_json()`. Findings can name columns and categories, but whole rows are never stored. A damaged file is left out, with a warning that says which one and why.
 
@@ -372,7 +378,7 @@ What `measure` can ask `ctx` for:
 
 | Name | Gives |
 |---|---|
-| `ctx.current`, `ctx.reference` | the datasets, with the table in `.df` and the roles in `.label`, `.features` and so on. Without a reference, that one is `None` |
+| `ctx.current`, `ctx.reference` | the datasets, with the table in `.df`, exactly your own one in `.given`, and the roles in `.label`, `.features` and so on. Without a reference, that one is `None` |
 | `ctx.model`, `ctx.task`, `ctx.classes` | the model, what it predicts, and its classes with the positive one last |
 | `ctx.predictions.scored()` | the rows with both a label and a prediction, as `.y` and `.pred`. For the reference: `scored("reference")` |
 | `ctx.predictions.chances()` | the rows with both a label and probabilities, as `.y` and `.proba`, with one column for each of `ctx.classes` |
@@ -392,7 +398,7 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 | The report treats amounts as classes, or the other way round | Say `task="regression"` or `task="classification"` |
 | Precision and recall are about the wrong class | Say which one is positive: `run(..., positive="fraud")` |
 | `Nothing was judged` | No check had what it needs. For drift, pass a second table |
-| A check fails, but you are fine with the result | Move its limit. The report has the line to copy under *What to do* |
+| A check fails, but you are fine with the result | Move its limit. The report has the line to copy under *Fine as it is?* |
 | The report stays hidden in a notebook | Jupyter hides it in a notebook that was run elsewhere. Run it yourself, or trust it |
 
 ## Good to know

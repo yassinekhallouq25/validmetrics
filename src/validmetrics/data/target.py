@@ -67,7 +67,7 @@ class Target:
 
     def _from_model(self) -> Optional[str]:
         """What a model of a known kind predicts. Probabilities in the data are for classes too."""
-        if getattr(self._model, "classes_", None) is not None:
+        if classes_of(self._model) is not None:
             return "classification"
         if hasattr(self._model, "predict_proba") or any(ds.proba_columns for ds in self._sides):
             return "classification"
@@ -99,8 +99,9 @@ class Target:
     def _some_answers(self) -> list:
         """What a model of an unknown kind says about the first rows."""
         ds = self._sides[0]
+        some = ds.given[ds.inputs].head(200)
         try:
-            return [pd.Series(np.ravel(self._model.predict(ds.df[ds.inputs].head(200)))).dropna()]
+            return [pd.Series(np.ravel(self._model.predict(some))).dropna()]
         except Exception:  # each check that needs the model will tell
             return []
 
@@ -152,7 +153,7 @@ class Target:
     @cached_property
     def learned(self) -> list:
         """The classes that the model can predict, if it or its probabilities tell."""
-        own = getattr(self._model, "classes_", None)
+        own = classes_of(self._model)
         if own is not None and np.ndim(own) == 1:
             return list(self.named(own))
         by_name = [c for ds in self._sides if isinstance(ds.proba, dict) for c in ds.proba]
@@ -176,6 +177,13 @@ class Target:
             return [*found] or ["0", "1"]
         pos = self.named([self._positive])[0]
         return [*(found - {pos} or {f"not {pos}"}), pos]
+
+
+def classes_of(model: Any) -> Any:
+    """The classes that a model has learned, or None. One of CatBoost that learned a number has an
+    empty list of them."""
+    own = getattr(model, "classes_", None)
+    return None if own is None or not len(own) else own
 
 
 def _names(columns: list) -> set:

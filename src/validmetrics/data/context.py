@@ -9,6 +9,7 @@ from typing import Any, Optional, Sequence
 import numpy as np
 import pandas as pd
 
+from ..calc.storage import alike, with_columns
 from ..errors import Unavailable
 from ..wording import Names
 from .dataset import Dataset
@@ -40,12 +41,18 @@ class Context:
         threshold: Optional[float] = None,
         examples: bool = True,
     ):
+        self._by_itself = current
+        if reference is not None:
+            current, reference = _stored_alike(current, reference)
         self.current, self.reference, self.model = current, reference, model
         self.seed, self.positive = seed, positive
         self.examples = examples  # whether the report may show rows of the data
         base = reference or current
-        # The reference decides column types, so both sides are always compared alike.
-        self.kinds = {c: base.kind(c) for c in base.features}
+        # The reference decides column types, so both sides are always compared alike. Only your own
+        # choice for the current data comes before what the reference looks like.
+        self.kinds = {
+            c: base.chosen_kind(c) or current.chosen_kind(c) or base.kind(c) for c in base.features
+        }
         for c in current.features:
             self.kinds.setdefault(c, current.kind(c))
         self.target = Target(self.sides, model, positive)
@@ -73,7 +80,7 @@ class Context:
             return self
         if self._alone is None:
             settings = (self.seed, self.positive, self.threshold, self.examples)
-            self._alone = Context(self.current, None, self.model, *settings)
+            self._alone = Context(self._by_itself, None, self.model, *settings)
             self._alone.frames.texts = self.frames.texts
         return self._alone
 
@@ -91,7 +98,7 @@ class Context:
             return ds.with_features(keep)
 
         out = copy.copy(self)
-        out.current = fewer(self.current)
+        out.current, out._by_itself = fewer(self.current), fewer(self._by_itself)
         out.reference = None if self.reference is None else fewer(self.reference)
         kept = {c for ds in out.sides.values() for c in ds.features}
         out.kinds = {c: kind for c, kind in self.kinds.items() if c in kept}
@@ -102,7 +109,7 @@ class Context:
     def with_data(self, current: Dataset, reference: Optional[Dataset]) -> Context:
         """Other rows of the same tables. Column types, the task and the classes stay the same."""
         out = copy.copy(self)
-        out.current, out.reference = current, reference
+        out.current, out.reference, out._by_itself = current, reference, current
         out.predictions = Predictions(out.sides, self.model, self.target, self.threshold)
         out.frames = Frames(out.sides, self.kinds)
         out._alone = None
@@ -181,9 +188,29 @@ class Context:
             raise Unavailable(f"No row{where} has a label{odd}")
         return df
 
+    def inputs(self, which: str = "current", labelled: bool = False) -> pd.DataFrame:
+        """What the model gets for each row of one side, or for each in ``labelled``."""
+        ds = self.side(which)
+        table = ds.given[ds.inputs]
+        return table[self.has_label(which)] if labelled else table
+
     def sample(self, df: pd.DataFrame, n: int) -> pd.DataFrame:
         """At most n random rows, the same ones for tables of the same length."""
         return df if len(df) <= n else df.sample(n, random_state=self.seed)
+
+
+def _stored_alike(current: Dataset, reference: Dataset) -> tuple:
+    """Both datasets, with the same value stored the same way on both sides."""
+    now, old = current.df, reference.df
+    pairs = {c: c for c in now.columns if c in old.columns}
+    roles = ((getattr(ds, role) for ds in (current, reference)) for role in ("label", "prediction"))
+    pairs.update((c, d) for c, d in roles if c is not None and d is not None)
+    ours = {c: alike(now[c], old[d]) for c, d in pairs.items()}
+    theirs = {d: alike(old[d], now[c]) for c, d in pairs.items()}
+    return (
+        current.with_df(with_columns(now, ours), current.given),
+        reference.with_df(with_columns(old, theirs), reference.given),
+    )
 
 
 def _as_dataset(d) -> Optional[Dataset]:

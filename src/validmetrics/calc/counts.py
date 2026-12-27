@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
 
 from .kinds import CAT, NUM
-from .values import categories, finite
+from .values import EXACT, categories, finite
 
 OTHER = "(other)"
 BINS = 24  # bars at most
+MOST = 12  # categories in a chart, before the rest of them
+
+
+def name_of_rest(names: Sequence[str]) -> str:
+    """What to call all others together: "(other)", unless one of the names is that already."""
+    rest = OTHER
+    while rest in names:
+        rest = rest[:-1] + "s)"
+    return rest
 
 
 def counts_of(ref: pd.Series, cur: pd.Series, most: Optional[int] = None) -> tuple:
@@ -25,7 +34,7 @@ def counts_of(ref: pd.Series, cur: pd.Series, most: Optional[int] = None) -> tup
     names = list(share.sort_index().sort_values(ascending=False, kind="stable").index[:most])
     kept = [side.reindex(names, fill_value=0).to_numpy(dtype=float) for side in (a, b)]
     if len(share) > len(names):
-        names = [*names, OTHER]
+        names = [*names, name_of_rest(names)]
         kept = [np.append(k, side.sum() - k.sum()) for k, side in zip(kept, (a, b))]
     return names, *kept
 
@@ -49,7 +58,7 @@ def binned(ref: np.ndarray, cur: np.ndarray, bins: int = 10):
 def histogram(cur: pd.Series, ref: Optional[pd.Series], kind: str) -> Optional[dict]:
     """Shares per bin or category, ready for the ``dist`` block."""
     if kind != NUM:
-        names, a, b = counts_of(cur if ref is None else ref, cur, 12)
+        names, a, b = counts_of(cur if ref is None else ref, cur, MOST)
         before = None if ref is None else a / a.sum()
         return {"kind": CAT, "labels": names, "current": b / b.sum(), "reference": before}
     now, old = finite(cur), None if ref is None else finite(ref)
@@ -67,11 +76,15 @@ def histogram(cur: pd.Series, ref: Optional[pd.Series], kind: str) -> Optional[d
 
 def _edges(v: np.ndarray) -> np.ndarray:
     """Limits of the bars: one bar per value for a few whole numbers, otherwise equal widths."""
-    if np.all(v == np.round(v)) and v.max() - v.min() < BINS:
+    if np.abs(v).max() < EXACT and v.max() - v.min() < BINS and np.all(v == np.round(v)):
         return np.arange(v.min() - 0.5, v.max() + 1)
+    # A quarter of each, because two numbers can be further apart than the largest one there is.
+    v, end = v / 4, np.finfo(float).max / 4
     lo, hi = np.quantile(v, [0.005, 0.995])
     if lo == hi:
         lo, hi = v.min(), v.max()
-    if lo == hi:
-        lo, hi = lo - 0.5, hi + 0.5
-    return np.linspace(lo, hi, BINS + 1)
+    edges = np.linspace(lo, hi, BINS + 1)
+    if not (np.diff(edges) > 0).all():  # all the same, or too close together to tell apart
+        room = max(0.125, abs(lo) * 1e-6)
+        edges = np.linspace(max(-end, lo - room), min(end, hi + room), BINS + 1)
+    return 4 * edges

@@ -6,7 +6,7 @@ import pytest
 
 import validmetrics as vm
 from samples import FORMS, days, ds, frame
-from validmetrics.calc.dates import on_one_clock, seconds, timestamps
+from validmetrics.calc.dates import length_of_time, on_one_clock, seconds, timestamps
 
 
 @pytest.mark.parametrize("form", ["%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%m/%d/%Y", "%d %B %Y"])
@@ -57,3 +57,20 @@ def test_strings_that_are_dates():
     as_dates = old.assign(when=pd.to_datetime(old["when"]))
     res = vm.SchemaMatch().run(ds(new), ds(as_dates))
     assert res.blocks[0]["rows"] == [["when", "type changed", "date to date as text"]]
+
+
+def test_a_length_of_time_has_a_unit():
+    week = pd.Timedelta(7, "D")
+    for given in (
+        "7D",
+        "7 days",
+        "168h",
+        "168:00:00",
+        week,
+        week.to_pytimedelta(),
+        week.to_numpy(),
+    ):
+        assert length_of_time(given) == week, given
+    for wrong in ("7", " 7.0", 7, 7.0, np.int64(7), "", "-7D", "0D", "weekly", None):
+        with pytest.raises(ValueError, match='such as "7D"'):
+            length_of_time(wrong)

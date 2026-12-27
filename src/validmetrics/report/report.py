@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Optional
 
 import pandas as pd
@@ -13,7 +12,7 @@ from ..core.results import CheckResult
 from ..core.status import ERROR, FAIL, INFO, ONE, ORDER, SKIP, WARN, WORDS
 from .export import as_data
 from .one_run import one_run, predicts
-from .page import iframe, render, save_page
+from .page import iframe, render, save_text
 from .story import why_not_judged
 
 
@@ -56,6 +55,11 @@ class Report:
         return sum(r.status not in (SKIP, INFO) for r in self.results)
 
     @property
+    def why_not_judged(self) -> str:
+        """The reason when no check gave a verdict, and empty when one did."""
+        return "" if self.judged else why_not_judged(self.results, self.meta.get("unfit"))
+
+    @property
     def passed(self) -> bool:
         """True when something was judged and nothing failed or crashed. Warnings do not count."""
         return self.judged > 0 and self.status not in (FAIL, ERROR)
@@ -84,7 +88,7 @@ class Report:
         if why:
             raise ValidationFailed("\n".join(why))
         if not self.judged:
-            raise ValidationFailed(f"Nothing was judged. {why_not_judged(self.results)}")
+            raise ValidationFailed(f"Nothing was judged. {self.why_not_judged}")
         return self
 
     def __getitem__(self, name: str) -> CheckResult:
@@ -98,6 +102,7 @@ class Report:
     def __repr__(self) -> str:
         words = ONE if self.counts[WARN] == 1 else WORDS
         said = ", ".join(f"{n} {words[s]}" for s, n in self.counts.items() if n)
+        said = said or self.why_not_judged
         width = max((len(r.name) for r in self.results), default=0)
         lines = [
             f"  {s:<5} {r.name:<{width}}  {r.summary}"
@@ -119,7 +124,7 @@ class Report:
     def to_json(self, path=None, indent: int = 2) -> str:
         text = json.dumps(self.to_dict(), indent=indent, ensure_ascii=False, allow_nan=False)
         if path is not None:
-            Path(path).write_text(text, encoding="utf-8")
+            save_text(text, path)
         return text
 
     def to_frame(self) -> pd.DataFrame:
@@ -136,7 +141,7 @@ class Report:
 
     def save_html(self, path) -> str:
         """Write a self-contained page and return its absolute path."""
-        return save_page(self.to_html(), path)
+        return save_text(self.to_html(), path)
 
     def show(self, full: bool = False, height: int = 820):
         """Display in a notebook.

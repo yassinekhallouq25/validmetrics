@@ -1,7 +1,9 @@
 """Datasets, and the roles of their columns."""
 
 import warnings
+from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -16,6 +18,24 @@ def test_dataset_rejects_bad_input():
         vm.Dataset(frame01().head(0))
     with pytest.raises(TypeError):
         vm.Dataset([1, 2])
+
+
+@pytest.mark.parametrize("form", ["g", pd.Index(["g"]), np.array(["g"]), ("g",), {"g": 1}.keys()])
+def test_columns_can_be_listed_in_any_way(form):
+    """``df.select_dtypes("object").columns`` is an Index, and one name alone is a list of one."""
+    df = frame(100)
+    roles = dict(cat_features=form, text_features=form, features=form, proba=form)
+    for role, given in roles.items():
+        data = vm.Dataset(df, **{role: given})
+        assert (data.proba_columns if role == "proba" else getattr(data, role)) == ["g"], role
+
+
+@pytest.mark.parametrize("role", ["label", "prediction", "proba", "datetime", "index"])
+def test_the_name_of_a_column_and_not_its_values(role):
+    df = frame(100)
+    for values in (df["a"], df["a"].to_numpy(), *([] if role == "proba" else [["a"]])):
+        with pytest.raises(TypeError, match=f"^{role} takes the name of a column"):
+            vm.Dataset(df, **{role: values})
 
 
 def test_a_column_has_one_role():
@@ -43,3 +63,108 @@ def test_the_wrong_way_round_gets_a_warning():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         vm.split_suite().run(test, train)
+
+
+def test_how_a_number_is_stored_makes_no_difference():
+    """A database sends Decimal, and a table with None in place of gaps holds Python objects."""
+    df, before = frame01(800, seed=1), frame01(1500, seed=2)
+    df.loc[:19, "a"], df.loc[20:119, "b"] = 900.0, -999.0
+
+    def found(change):
+        sides = (ds(d.assign(**{c: change(d[c]) for c in ("a", "b")})) for d in (df, before))
+        rep = vm.full_suite().run(*sides)
+        return {r.id: (r.status, r.summary) for r in rep.results}
+
+    plain = found(lambda s: s)
+    assert plain["OutOfRange"][0] == "fail" and plain["HiddenMissing"][0] == "warn"
+    assert found(lambda s: s.astype(object)) == plain
+    assert found(lambda s: s.map(lambda v: Decimal(repr(v)))) == plain
+
+
+def test_a_label_from_a_database_can_be_an_amount():
+    df = frame01(600).assign(y=lambda d: d["a"].map(lambda v: Decimal(f"{v:.2f}")))
+    rep = vm.integrity_suite().run(ds(df))
+    assert rep.meta["task"] == "regression" and rep.counts["error"] == 0
+
+
+def test_a_model_gets_the_table_as_you_gave_it():
+    seen = set()
+
+    class Asks:
+        classes_ = np.array([0, 1])
+
+        def predict(self, X):
+            seen.add((X["c"].dtype, X["d"].dtype, type(X["d"].iloc[0])))
+            return (X["a"] > 0).astype(int)
+
+    df = frame01(300).assign(c=lambda d: d["c"].astype("category"), d=[Decimal("1.5")] * 300)
+    models = vm.ModelComparison({"one": Asks(), "two": Asks()})
+    rep = (vm.performance_suite() + models).run(ds(df), ds(df), Asks())
+    assert rep.counts["error"] == 0 and rep["FeatureImportance"].status == "info"
+    assert seen == {(df["c"].dtype, np.dtype(object), Decimal)}
+
+    def cost(true, said, rows):
+        assert isinstance(rows["d"].iloc[0], Decimal) and rows["c"].dtype == df["c"].dtype
+        return (true != said) * rows["d"].astype(float)
+
+    assert vm.GroupFairness("c", cost=cost).run(ds(df), model=Asks()).status != "error"
+
+
+@pytest.mark.parametrize("side", ["current", "reference"])
+def test_one_gap_in_a_column_of_zeros_and_ones_changes_nothing(side):
+    sides = {
+        k: frame01(800, seed=i).assign(k=lambda d: (d["b"] > 0).astype(int))
+        for i, k in enumerate(("current", "reference"))
+    }
+    before = vm.full_suite().run(*map(ds, sides.values()))
+    sides[side].loc[3, "k"] = None
+    after = vm.full_suite().run(*map(ds, sides.values()))
+    assert [r.status for r in after.results] == [r.status for r in before.results], after
+
+
+def test_true_and_one_are_the_same_on_two_sides():
+    """An older pandas writes 0 and 1 for the columns that a newer one fills with True and False."""
+    df, before = (
+        frame01(800, seed=seed).assign(k=lambda d: (d["b"] > 0).astype(int), p=lambda d: d["y"])
+        for seed in (1, 2)
+    )
+    df.loc[:99, ["a", "b", "c", "k"]] = before.loc[:99, ["a", "b", "c", "k"]]
+    suite = vm.full_suite() + vm.GroupBy(vm.ClassificationQuality(), "k")
+
+    def found(**types):
+        rep = suite.run(ds(df.astype(types), prediction="p"), ds(before, prediction="p"))
+        assert "rarest class" in rep["ClassBalance"].summary  # it names the class as you write it
+        return {r.key: (r.status, r.summary) for r in rep.results if r.id != "ClassBalance"}
+
+    plain = found()
+    assert plain["RowOverlap"] == (
+        "fail",
+        "100 rows appear on both sides, comparing features only.",
+    )
+    assert plain["NewCategories"][0] == plain["NewLabels"][0] == "pass"
+    assert found(k=bool) == found(k="boolean") == plain
+    assert found(y=bool) == found(y=bool, p=bool) == plain
+    assert found(a="float32") == plain
+
+
+def test_a_data_check_does_not_look_at_how_the_reference_is_stored():
+    df = pd.DataFrame({"when": 1.7e9 + np.arange(300.0), "ok": [True, False, True] * 100})
+    alone = vm.integrity_suite().run(df)
+    coarse = df.astype({"when": "float32", "ok": int})  # it can't tell seconds apart
+    beside = vm.full_suite().run(df, coarse)
+    for r in alone.results:
+        assert beside[r.key].summary == r.summary
+
+
+def test_a_kind_can_be_chosen_on_either_side():
+    df = frame01(600).assign(code=lambda d: np.arange(600) % 9, note="a b")
+
+    def kinds(now, old):
+        rep = vm.drift_suite().run(ds(df, **now), ds(df, **old))
+        return {c: rep.features[c]["kind"] for c in ("code", "note")}
+
+    chosen, none = dict(cat_features=["code"], text_features=["note"]), {}
+    assert kinds(none, none) == {"code": "num", "note": "cat"}
+    assert kinds(chosen, none) == kinds(none, chosen) == {"code": "cat", "note": "text"}
+    # When they disagree, the reference decides, as it does for all types.
+    assert kinds(chosen, dict(text_features=["code"]))["code"] == "text"

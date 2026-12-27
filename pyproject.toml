@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]  # the first to know a license by its short name
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,14 +8,15 @@ dynamic = ["version"]  # in src/validmetrics/version.py
 description = "Validate ML data and models before release, then track drift and quality after it, with interactive widget reports."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["machine-learning", "validation", "data-drift", "monitoring", "mlops"]
 dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "scikit-learn>=1.1"]
 
 [project.optional-dependencies]
 sql = ["sqlglot"]  # rules.is_sql
 mlflow = ["mlflow>=2.3"]  # integrations.mlflow, with aliases for model versions
-dev = ["pytest>=7", "ruff", "sqlglot", "xgboost", "lightgbm"]
+dev = ["pytest>=7", "ruff", "sqlglot", "pyarrow", "xgboost", "lightgbm"]
 
 [project.scripts]
 validmetrics = "validmetrics.cli:main"
@@ -27,7 +28,7 @@ version = { attr = "validmetrics.version.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-"validmetrics.report" = ["assets/*.html", "assets/css/*", "assets/js/*"]
+"validmetrics.report" = ["assets/*.html", "assets/*.svg", "assets/css/*", "assets/js/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,10 +1,13 @@
 """Numbers and dates far outside the usual range."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
-from samples import FORMS, days, ds
+from samples import FORMS, days, ds, frame01
 
 
 def test_a_few_absurd_values_are_found():
@@ -48,3 +51,18 @@ def test_the_amounts_of_a_label():
         assert check.run(ds(df)).status == "pass"
     codes = ds(df.assign(y=[0] * 499 + [999]), task="classification")
     assert vm.Outliers().run(codes).status == "pass"  # a class can have any name
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+@pytest.mark.parametrize("largest", [1e39, 1.7976931348623157e308])
+def test_a_placeholder_too_large_for_32_bits(largest, task):
+    """Small trees look for leaks and weak segments, and those calculate in 32 bits."""
+    df, before = (frame01(600, seed=seed).assign(p=lambda d: d["y"]) for seed in (1, 2))
+    if task == "regression":
+        df, before = (d.assign(y=3 * d["a"] + d["b"], p=3 * d["a"]) for d in (df, before))
+    df.loc[[3, 6], "b"], df.loc[[500, 501], "b"], df.loc[5, "b"] = largest, -largest, None
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rep = vm.full_suite().run(ds(df, prediction="p"), ds(before, prediction="p"))
+    assert rep.counts["error"] == 0, rep
+    assert "b" in rep["Outliers"].features
