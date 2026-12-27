@@ -47,7 +47,7 @@ def _facts(m: dict, names: Names) -> list:
         facts.append(["Model", m["model"]])
     if m.get("threshold") is not None:
         facts.append(["Threshold", fmt_value(m["threshold"])])
-    return facts
+    return facts + [[k, v] for k, v in (m.get("about") or {}).items()]
 
 
 def predicts(m: dict) -> str:

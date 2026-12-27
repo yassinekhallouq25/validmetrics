@@ -14,6 +14,7 @@ dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "scikit-learn>=1.1"]
 
 [project.optional-dependencies]
 sql = ["sqlglot"]  # rules.is_sql
+mlflow = ["mlflow>=2.3"]  # integrations.mlflow, with aliases for model versions
 dev = ["pytest>=7", "ruff", "sqlglot", "xgboost", "lightgbm"]
 
 [project.scripts]

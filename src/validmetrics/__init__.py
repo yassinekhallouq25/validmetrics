@@ -33,6 +33,7 @@ from .core import (
 from .data import Context, Dataset
 from .display import blocks
 from .errors import Unavailable
+from .monitoring import Monitor, Reference
 from .report import History, Report, ValidationFailed
 from .suites import (
     Suite,
@@ -41,6 +42,7 @@ from .suites import (
     integrity_suite,
     monitoring_suite,
     performance_suite,
+    release_suite,
     split_suite,
 )
 from .version import __version__
@@ -57,7 +59,9 @@ __all__ = [
     "Dataset",
     "History",
     "Measured",
+    "Monitor",
     "Outcome",
+    "Reference",
     "Report",
     "Shown",
     "Suite",
@@ -78,5 +82,6 @@ __all__ = [
     "integrity_suite",
     "monitoring_suite",
     "performance_suite",
+    "release_suite",
     "split_suite",
 ]

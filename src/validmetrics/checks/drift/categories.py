@@ -43,6 +43,7 @@ class _Gone(NamedTuple):
 class NewCategories(DriftCheck):
     name = "New categories"
     aka = "category mismatch train test, string mismatch comparison"
+    certain = True
     question = "Does the current data contain categories the reference never had?"
     advice = (
         "Decide how the model should treat unseen values, and check the encoder does not fail or "
@@ -203,6 +204,7 @@ class NewLabels(DriftCheck):
     name = "New labels"
     aka = "new label train test"
     weight = 8
+    certain = True
     question = "Are there classes the reference never had?"
     advice = (
         "The model cannot predict a class it has not seen. Retrain with examples of it, or route "

@@ -93,3 +93,15 @@ def test_names_that_look_like_numbered_ones():
     # A name that you gave comes before the usual one of another check.
     both = vm.Suite("Both", [vm.MissingValues(), vm.LabelDrift().named("Missing values")])
     assert both.run(frame01())["Missing values"].id == "LabelDrift"
+
+
+def test_a_release_needs_a_verdict_on_the_model(model):
+    cur, ref = pair01()
+    rep = vm.release_suite().run(cur, ref, model=model, about={"Model version": 3})
+    assert rep.passed and rep.about == {"Model version": "3"}
+    assert {"Drift", "Model", "Split"} <= {r.group for r in rep.results}
+    without = vm.release_suite().run(cur, ref)
+    assert not without.passed and without["BaselineComparison"].status == "fail"
+    amounts = [ds.df.assign(y=ds.df["a"] * 2, p=ds.df["a"] * 2 + 0.1) for ds in (cur, ref)]
+    sides = [vm.Dataset(df, "y", prediction="p") for df in amounts]
+    assert vm.release_suite().run(*sides)["BaselineComparison"].status == "pass"

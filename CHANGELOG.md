@@ -1,5 +1,23 @@
 # Changes
 
+## 0.14.0
+
+**For models in production.** [From release to production](docs/PRODUCTION.md) explains all of it.
+
+- `Monitor` checks one batch after the other, keeps the results, and says what needs someone. Broken data is an alert at once. Everything else has to fail twice in a row.
+- `Reference` keeps a sample of the training data in one file, with what the model said and what it relies on.
+- New checks: `BatchSize` for batches that are empty, too small or too big, and `BatchDates` for old files and missing batches. A batch of 30 rows instead of 20,000 used to pass `monitoring_suite()`.
+- `monitor.overdue()` tells when a batch never came.
+- `release_suite()` has the checks before a model goes live.
+- `about={"Model version": "churn 3"}` in `run()` keeps that with the report, in the page and in the JSON.
+- `FeatureDrift(importance=...)` judges drift by how much the model relies on what drifted. `Monitor` does this by itself.
+
+**With other tools**, in `validmetrics.integrations`: MLflow (reports, the reference, the history, and an alias that only a model that passed gets), Slack and email.
+
+**On the command line:** `validmetrics reference`, `monitor` and `overdue`, and `--about` for `run`.
+
+`SchemaMatch` now says in its summary which columns are missing. `History` takes any object that can keep texts, not only a folder.
+
 ## 0.13.0
 
 **The package is now called `validmetrics`.** It was `mlassay` before. Write `import validmetrics as vm`, and `validmetrics run` on the command line. Nothing else changed: the checks, their results and your saved runs stay the same.

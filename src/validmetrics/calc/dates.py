@@ -48,6 +48,12 @@ def timestamps(s: pd.Series) -> pd.Series:
     return when.dt.tz_localize("UTC") if when.dt.tz is None else when
 
 
+def utc(when) -> pd.Timestamp:
+    """One date, with a time zone. Without one it counts as UTC."""
+    when = pd.Timestamp(when)
+    return when.tz_localize("UTC") if when.tzinfo is None else when
+
+
 def on_one_clock(columns: dict) -> dict:
     """The dates of several columns, all in the time zone of the first."""
     out = {name: timestamps(s) for name, s in columns.items()}

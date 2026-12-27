@@ -16,6 +16,7 @@ class MissingPredictions(ModelCheck):
     name = "Missing predictions"
     aka = "coverage, null predictions, missing probabilities, rows without an answer"
     weight = 8
+    certain = True
     question = "Does every row have a prediction?"
     advice = (
         "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "

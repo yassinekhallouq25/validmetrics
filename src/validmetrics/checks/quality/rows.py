@@ -20,6 +20,7 @@ from .base import DataCheck
 class DuplicateRows(DataCheck):
     name = "Duplicate rows"
     aka = "data duplicates"
+    certain = True
     question = "Are the same rows counted more than once?"
     advice = (
         "Drop the duplicates unless repeated rows are real events. They inflate metrics and can "

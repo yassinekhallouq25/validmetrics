@@ -1,6 +1,6 @@
 # User guide
 
-How to use validmetrics, from the first report to checks of your own. New here? Read the first five parts, and come back for the rest when you need it. [CHECKS.md](CHECKS.md) describes every check.
+How to use validmetrics, from the first report to checks of your own. New here? Read the first five parts, and come back for the rest when you need it. [CHECKS.md](CHECKS.md) describes every check, and [PRODUCTION.md](PRODUCTION.md) is about a model that is live.
 
 - [Install](#install)
 - [Your first report](#your-first-report)
@@ -121,6 +121,7 @@ Of two classes, the last one in order is the positive one, such as "yes" after "
 | `split_suite()` | Is this train/test split fair? | two datasets |
 | `drift_suite()` | Has the data moved? | two datasets |
 | `performance_suite()` | How good is the model, and where does it fail? | labels and predictions |
+| `release_suite()` | Can this model go live? | two datasets, labels and predictions |
 | `monitoring_suite()` | The checks worth running on every batch | two datasets |
 | `full_suite()` | Everything that needs no settings | whatever you have |
 
@@ -298,6 +299,8 @@ vm.GroupFairness("region").expect("selection_gap", vm.lte(0.2))
 `GroupBy` checks the 12 largest groups with at least 50 rows and says which others it left out. `max_groups` and `min_rows` change that.
 
 ## Track results over time
+
+For a model in production, `Monitor` does this for you, and says when someone has to look. See [From release to production](PRODUCTION.md). By hand, it goes like this:
 
 ```python
 history = vm.History("runs")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from samples import frame01
+from samples import frame01, weekly
 from validmetrics.cli import main
 
 
@@ -76,3 +76,27 @@ def test_cli_can_stop_at_warnings(tmp_path):
     assert main(args) == 0  # it only says that stars could be amounts
     assert main([*args, "--fail-on", "warn"]) == 1
     assert main([*args, "--fail-on", "warn", "--task", "classification"]) == 0
+
+
+def test_cli_monitors_batches(tmp_path, capsys):
+    ref, runs, page = (str(tmp_path / name) for name in ("ref.json.gz", "runs", "r.html"))
+
+    def week(w, **settings):
+        path = str(tmp_path / f"{w}.csv")
+        weekly(w, **settings).to_csv(path, index=False)
+        return path
+
+    made = ["reference", "--data", week(0, n=2000), "--label", "y", "--datetime", "when"]
+    assert main([*made, "--out", ref]) == 0
+    watch = ["monitor", "--reference", ref, "--history", runs, "--every", "7D"]
+    for w in (1, 2, 3):
+        assert main([*watch, "--current", week(w), "--about", "Model version=churn 3"]) == 0
+    assert "no alerts\nModel version: churn 3" in capsys.readouterr().out
+    assert main([*watch, "--current", week(4, n=20), "--html", page, "--trends", page]) == 1
+    assert "1 alert\n- Batch size: 20 rows" in capsys.readouterr().out and Path(page).exists()
+    assert main(["overdue", "--history", runs, "--every", "7D"]) == 1
+    assert "The next one was due" in capsys.readouterr().out
+    assert main(["overdue", "--history", runs, "--every", "20000D"]) == 0
+    assert main([*watch, "--current", week(5), "--about", "churn"]) == 2
+    assert main(["monitor", "--reference", week(6), "--history", runs, "--current", week(6)]) == 2
+    assert "is no saved reference" in capsys.readouterr().err

@@ -10,7 +10,7 @@ from ...calc.kinds import DATE, KIND_WORDS, NUM
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
 from ...errors import Unavailable
-from ...wording import says
+from ...wording import says, some
 from .base import DriftCheck
 
 
@@ -23,6 +23,7 @@ class _Retyped(NamedTuple):
 class SchemaMatch(DriftCheck):
     name = "Schema"
     weight = 10
+    certain = True
     question = "Does the current data have the columns and types the reference had?"
     advice = (
         "Fix this before reading any other result. Missing or retyped columns make the "
@@ -66,7 +67,9 @@ class SchemaMatch(DriftCheck):
         if not rows:
             return Shown(f"All {found.expected} columns match the reference.")
         cols = [("Column", "feature"), ("Problem", "str"), ("Detail", "str")]
-        summary = f"{says(len(rows), 'column', 'differ')} from the reference."
+        summary = [f"{says(len(rows), 'column', 'differ')} from the reference."]
+        if found.lost:
+            summary.append(f"Missing: {some(found.lost, 3)}.")
         return Shown(summary, [B.table("Differences", cols, rows)])
 
     @staticmethod

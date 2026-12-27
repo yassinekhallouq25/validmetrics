@@ -7,6 +7,7 @@ from ..wording import Names, fmt_value
 
 # The numbers that stand for an area in the overview, and how the sentence goes on after each.
 FIGURES = {
+    "BatchSize": {"share_of_usual": "of the usual number of rows"},
     "MissingValues": {"max_missing": "of values are missing in the worst column"},
     "DuplicateRows": {"duplicate_share": "of rows repeat an earlier one"},
     "Outliers": {"max_outlier_share": "of values are extreme in the worst column"},

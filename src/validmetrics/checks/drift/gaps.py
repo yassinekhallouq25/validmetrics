@@ -17,6 +17,7 @@ class NewMissingValues(DriftCheck):
     name = "New missing values"
     aka = "nulls, NaN, gaps"
     weight = 7
+    certain = True
     question = "Do any columns have more missing values than before?"
     advice = (
         "Look for what broke on the way, such as a join, an export or a form field. A model that "

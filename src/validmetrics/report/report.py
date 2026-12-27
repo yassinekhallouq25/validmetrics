@@ -65,6 +65,11 @@ class Report:
         """What looks odd about your data or settings, as sentences. The page starts with them."""
         return self.meta.get("doubts") or []
 
+    @property
+    def about(self) -> dict:
+        """What you said about this run, such as the version of the model. You can add to it."""
+        return self.meta.setdefault("about", {})
+
     def raise_if_failed(self, warnings: bool = False) -> Report:
         """Stop a pipeline when a check failed, or when nothing was judged.
 

@@ -41,23 +41,27 @@ class FeatureDrift(DriftCheck):
     labels = {
         "drifted_share": ("Share of drifted features", "pct"),
         "drifted_features": ("Drifted features", "int"),
+        "drifted_importance": ("Drifted part of what the model relies on", "pct"),
     }
 
-    def __init__(self, method="auto", threshold=None, columns=None):
+    def __init__(self, method="auto", threshold=None, columns=None, importance=None):
         """method: 'auto', a name from ``calc.drift.METHODS``, a function of (reference, current),
         or a dict such as {'num': 'psi', 'cat': 'js'}.
 
         columns: the features to look at, the same as ``.only(*columns)``.
+
+        importance: {feature: how much the model relies on it}. Then the check fails when what
+        drifted matters to the model, and no longer by the number of features. ``Reference`` works
+        it out.
         """
         super().__init__()
+        self.importance = {str(c): max(float(v), 0.0) for c, v in (importance or {}).items()}
         self.method, self.threshold = method, threshold
         self.only(*columns or ())
 
     def default_conditions(self, found):
-        return [
-            Condition("drifted_features", eq(0), WARN),
-            Condition("drifted_share", lt(0.3), FAIL),
-        ]
+        judged = "drifted_importance" if "drifted_importance" in found.metrics else "drifted_share"
+        return [Condition("drifted_features", eq(0), WARN), Condition(judged, lt(0.3), FAIL)]
 
     def measure(self, ctx):
         frames, columns = ctx.frames, []
@@ -84,6 +88,9 @@ class FeatureDrift(DriftCheck):
             "drifted_features": len(drifted),
             "tested_features": len(tested),
         }
+        known = sum(v for c, v in self.importance.items() if c in tested)
+        if known:
+            metrics["drifted_importance"] = sum(self.importance.get(c, 0) for c in drifted) / known
         return Measured(metrics, coverage=coverage, columns=columns)
 
     def show(self, found):
@@ -91,6 +98,9 @@ class FeatureDrift(DriftCheck):
         summary = f"{n} of {plural(metrics['tested_features'], 'feature')} drifted."
         if n:
             summary += f" The strongest is {found.columns[0].column}."
+        if n and "drifted_importance" in metrics:
+            part = fmt_value(metrics["drifted_importance"], "pct")
+            summary += f" That is {part} of what the model relies on."
         chart = B.explorer(
             "Distributions, strongest drift first",
             [self._entry(c) for c in found.columns[:60]],

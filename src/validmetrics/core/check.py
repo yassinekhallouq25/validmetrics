@@ -47,6 +47,7 @@ class Check:
     labels: dict = {}  # metric: (readable label, format)
     finds_rows = False  # whether it can say which rows are behind what it found
     compares = True  # False when it is about one dataset, so that it never sees a reference
+    certain = False  # True when a failure is never chance, so that an alert needn't wait
     goal: tuple = ()  # (metric, lte or gte): how good is good enough, which only you can say
 
     def __init__(self):
@@ -173,6 +174,7 @@ class Check:
             weight=self.weight,
             aka=self.aka,
             key=self._key or self.id,
+            certain=self.certain,
         )
         start = time.perf_counter()
         try:

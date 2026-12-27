@@ -1,0 +1,232 @@
+"""One batch after the other, against the same reference."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, List, Optional
+
+import pandas as pd
+
+from ..calc.dates import timestamps, utc
+from ..checks import BatchDates, BatchSize, FeatureDrift
+from ..core import FAIL
+from ..data import Dataset
+from ..report import History, Report
+from ..report.export import as_run
+from ..suites import Suite, monitoring_suite
+from ..wording import plural, some
+from .alerts import Alert, active, cleared
+from .reference import Reference
+
+REMEMBERED = 20  # earlier batches, to know the usual size
+LATE = 1.5  # periods without a new batch
+
+
+class Monitor:
+    """Watches a model in production.
+
+    monitor = vm.Monitor(train, model=model, history="runs", every="7D")
+    result = monitor.check(this_week)
+    result.report    # what a suite returns
+    result.alerts    # what needs someone now
+    monitor.overdue()  # a sentence when the next batch should be here by now
+    """
+
+    def __init__(
+        self,
+        reference,
+        model: Any = None,
+        history="runs",
+        *,
+        every: Optional[str] = None,
+        after: int = 2,
+        suite: Optional[Suite] = None,
+        positive=None,
+        threshold: Optional[float] = None,
+        examples: bool = True,
+    ):
+        """reference: a ``Reference``, the file of a saved one, or the training data
+        model:     the model. Not needed when the batches hold its predictions
+        history:   where to keep the results: a folder, or a ``History``
+        every:     how often a batch comes, such as "7D" or "12h"
+        after:     how many times in a row a check has to fail before there is an alert
+        suite:     the checks (default: ``monitoring_suite()``)
+        positive, threshold, examples: as in ``Suite.run``. A ``Reference`` has the first two
+        """
+        if isinstance(reference, (pd.DataFrame, Dataset)):
+            settings = dict(positive=positive, threshold=threshold)
+            reference = Reference(reference, model, rows=None, **settings)
+        elif not isinstance(reference, Reference):
+            reference = Reference.load(reference)
+        if after < 1:
+            raise ValueError("after must be 1 or more")
+        self.reference, self.model, self.after = reference, model, after
+        self.history = history if isinstance(history, History) else History(history)
+        self.every = None if every is None else _period(every)
+        self.suite = monitoring_suite() if suite is None else suite
+        self.positive = reference.positive if positive is None else positive
+        self.threshold = reference.threshold if threshold is None else threshold
+        self.examples = examples
+
+    def check(self, batch, at=None, about: Optional[dict] = None) -> Watched:
+        """Judge a batch, keep the result, and say what needs someone.
+
+        batch: a table with the same columns as the reference, or a ``Dataset``
+        at:    the date the batch is for (default: its newest date, or now). Checking a batch for
+               the same date again takes the place of the first time
+        about: what to remember about this run, such as the version of the model
+        """
+        if isinstance(batch, pd.DataFrame) and batch.empty:
+            now = self.reference.dataset.with_df(self.reference.dataset.df.iloc[:0])
+        else:
+            now = self.reference.like(batch)
+        newest = _newest(now)
+        when = utc(at) if at is not None else newest or utc(datetime.now(timezone.utc))
+        runs = self._runs(before=when)
+        suite = self._for(runs, at)
+        if len(now):
+            report = suite.run(
+                now,
+                self.reference.dataset,
+                self.model,
+                positive=self.positive,
+                threshold=self.threshold,
+                examples=self.examples,
+                about=about,
+            )
+        else:  # nothing in it to compare, and one thing to say
+            sized = [c for c in suite.checks if isinstance(c, BatchSize)] or [BatchSize()]
+            report = Suite(suite.name, sized).run(now, about=about)
+        report.meta["newest"] = newest.isoformat() if newest is not None else None
+        self.history.add(report, at=when.to_pydatetime())
+        runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
+        return Watched(report, active(runs, self.after), cleared(runs, self.after))
+
+    def overdue(self, now=None) -> str:
+        """A sentence when the next batch should be here by now, and empty when all is well. Run
+        it on a schedule of its own: a batch that never comes can't report itself."""
+        if self.every is None:
+            raise ValueError('Say how often a batch comes, such as Monitor(..., every="7D")')
+        return overdue(self.history, self.every, now, self.suite.name)
+
+    def save_html(self, path) -> str:
+        """The page with all batches over time."""
+        return self.history.save_html(path, self.suite.name)
+
+    # ---- what is known from earlier batches ----
+
+    def _runs(self, before: pd.Timestamp) -> List[dict]:
+        """The runs for earlier dates, the oldest first."""
+        return [r for r in latest_runs(self.history, self.suite.name) if utc(r["at"]) < before]
+
+    def _for(self, runs: List[dict], at) -> Suite:
+        """The suite, with what its checks need to know about earlier batches."""
+        suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
+        for c in suite.checks:
+            if isinstance(c, BatchSize) and not c.usual:
+                c.usual = _sizes(runs)
+            elif isinstance(c, BatchDates):
+                c.previous = c.previous or _last_date(runs)
+                c.every, c.at = c.every or self.every, at
+            elif isinstance(c, FeatureDrift) and not c.importance:
+                c.importance = self.reference.importance
+        return suite
+
+
+@dataclass
+class Watched:
+    """What ``Monitor.check`` found.
+
+    report:  every check, as from ``Suite.run``
+    alerts:  what needs someone now, the most serious first
+    cleared: the names of checks that had an alert in the batch before, and are fine again
+    """
+
+    report: Report
+    alerts: List[Alert] = field(default_factory=list)
+    cleared: List[str] = field(default_factory=list)
+
+    @property
+    def is_news(self) -> bool:
+        """Whether something changed since the batch before, so that a message says something."""
+        return bool(self.cleared) or any(a.is_new for a in self.alerts)
+
+    def message(self, link: str = "") -> str:
+        """The alerts as a short text, for a chat or an email."""
+        many = plural(len(self.alerts), "alert") if self.alerts else "no alerts"
+        lines = [f"{self.report.name}: {many}"]
+        lines += [f"{k}: {v}" for k, v in self.report.about.items()]
+        lines += [f"- {'' if a.is_new else 'Still: '}{a}" for a in self.alerts]
+        lines += [f"Fine again: {some(self.cleared)}"] if self.cleared else []
+        return "\n".join([*lines, *([link] if link else [])])
+
+    def raise_if_alert(self) -> Watched:
+        """Stop a pipeline when something needs someone."""
+        if self.alerts:
+            raise AlertRaised(self.message())
+        return self
+
+    def __repr__(self) -> str:
+        return self.message()
+
+
+class AlertRaised(AssertionError):
+    """Raised by ``Watched.raise_if_alert``."""
+
+
+def latest_runs(history: History, name: Optional[str] = None) -> List[dict]:
+    """One run per date, the oldest first. When a job ran twice for a date, the last one counts."""
+    by_date = {}
+    for r in sorted(history.runs(name), key=lambda r: r.get("created", "")):
+        by_date[r["at"]] = r
+    return sorted(by_date.values(), key=lambda r: r["at"])
+
+
+def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
+    """See ``Monitor.overdue``."""
+    runs, every = latest_runs(history, name), _period(every)
+    if not runs:
+        return "No batch has come yet."
+    last, now = utc(runs[-1]["at"]), utc(now or datetime.now(timezone.utc))
+    if (now - last) <= LATE * every:
+        return ""
+    form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
+    due = (last + every).strftime(form)
+    return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
+
+
+def _period(every) -> pd.Timedelta:
+    try:
+        period = pd.Timedelta(every)
+    except ValueError:
+        period = None
+    if period is None or not period > pd.Timedelta(0):
+        raise ValueError(f'every must be a length of time, such as "7D" or "12h", not {every!r}')
+    return period
+
+
+def _newest(ds: Dataset) -> Optional[pd.Timestamp]:
+    """The newest date in a batch. One in the future is a slip, and doesn't count."""
+    if ds.datetime is None or not len(ds):
+        return None
+    when = timestamps(ds.df[ds.datetime]).dt.tz_convert("UTC")
+    when = when[when <= utc(datetime.now(timezone.utc)) + pd.Timedelta("1D")]
+    return when.max() if when.notna().any() else None
+
+
+def _sizes(runs: List[dict]) -> List[int]:
+    """How many rows the last batches had, without those whose size was a problem."""
+    sizes = []
+    for r in runs:
+        status = {c["id"]: c["status"] for c in r["checks"]}.get("BatchSize")
+        rows = (r.get("meta") or {}).get("current_rows")
+        if rows and status != FAIL:
+            sizes.append(rows)
+    return sizes[-REMEMBERED:]
+
+
+def _last_date(runs: List[dict]):
+    dates = [(r.get("meta") or {}).get("newest") for r in runs]
+    return next((d for d in reversed(dates) if d), None)

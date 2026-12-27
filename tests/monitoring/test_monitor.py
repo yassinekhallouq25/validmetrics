@@ -1,0 +1,137 @@
+"""Batch after batch."""
+
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import weekly
+from validmetrics.monitoring.monitor import AlertRaised
+
+
+@pytest.fixture
+def monitor(tmp_path, model):
+    train = vm.Dataset(weekly(0, 3000), "y", datetime="when", name="Train")
+    return vm.Monitor(train, model=model, history=tmp_path / "runs", every="7D")
+
+
+def names(result):
+    return [a.key for a in result.alerts]
+
+
+def after(monitor, weeks=4):
+    """A monitor that has seen a few normal weeks."""
+    for w in range(1, weeks + 1):
+        assert monitor.check(weekly(w)).alerts == []
+    return monitor
+
+
+def test_a_normal_week_is_no_news(monitor):
+    result = after(monitor).check(weekly(5), about={"Model version": "churn 3"})
+    assert not result.is_news and result.raise_if_alert() is result
+    assert result.message() == "Monitoring: no alerts\nModel version: churn 3"
+    assert result.report["BatchSize"].metrics["usual_rows"] == 600
+    assert result.report["BatchDates"].metrics["since_last"] == pytest.approx(1, abs=0.1)
+    assert "drifted_importance" in result.report["FeatureDrift"].metrics
+    assert ["Model version", "churn 3"] in result.report._payload()["facts"]
+    assert monitor.history.runs()[-1]["meta"]["about"] == {"Model version": "churn 3"}
+
+
+@pytest.mark.parametrize(
+    "broken, key",
+    [
+        (lambda df: df.iloc[:0], "BatchSize"),
+        (lambda df: df.head(40), "BatchSize"),
+        (lambda df: df.drop(columns="b"), "SchemaMatch"),
+        (lambda df: df.assign(b=df["b"].where(df.index % 2 == 0)), "NewMissingValues"),
+        (lambda df: df.assign(b=df["b"] * 100), "OutOfRange"),
+        (lambda df: df.assign(c=df["c"].str.upper()), "NewCategories"),
+    ],
+)
+def test_a_broken_batch_is_an_alert_at_once(monitor, broken, key):
+    result = after(monitor).check(broken(weekly(5)), at="2026-02-16")
+    assert key in names(result) and result.is_news
+    with pytest.raises(AlertRaised, match=result.alerts[0].name):
+        result.raise_if_alert()
+
+
+def test_drift_waits_for_a_second_time(monitor):
+    after(monitor)
+    first = monitor.check(weekly(5, shift=1))
+    assert first.report["FeatureDrift"].status == "fail" and first.alerts == []
+    second = monitor.check(weekly(6, shift=1))
+    assert "FeatureDrift" in names(second) and second.is_news
+    assert "of what the model relies on" in second.message("https://example.com/r")
+    third = monitor.check(weekly(7, shift=1))
+    assert "Still: Feature drift (3 times in a row" in third.message()
+    fourth = monitor.check(weekly(8))
+    assert fourth.alerts == [] and "Feature drift" in fourth.cleared and fourth.is_news
+
+
+def test_a_job_that_runs_twice_counts_once(monitor):
+    after(monitor)
+    for _ in range(3):
+        assert monitor.check(weekly(5, shift=1)).alerts == []
+    assert len(monitor.history) == 7
+    # And an older week does not know about later ones.
+    assert monitor.check(weekly(3)).report["BatchDates"].metrics["since_last"] > 0
+
+
+def test_a_broken_batch_does_not_become_usual(monitor):
+    after(monitor)
+    for w in range(5, 9):
+        assert "BatchSize" in names(monitor.check(weekly(w, 60)))
+
+
+def test_the_same_file_again(monitor):
+    after(monitor)
+    result = monitor.check(weekly(4), at="2026-02-15")
+    assert names(result) == ["BatchDates"] and "nothing here is new" in result.message()
+
+
+def test_labels_can_come_later_and_new_columns_do_not_disturb_the_model(monitor):
+    result = after(monitor).check(weekly(5, extra=1).drop(columns="y"))
+    assert result.alerts == [] and result.report["ClassificationQuality"].status == "skip"
+    assert result.report["PredictionDrift"].status == "pass"
+
+
+def test_stored_predictions_need_no_model(tmp_path, model):
+    train = vm.Dataset(weekly(0, 3000), "y", datetime="when")
+    path = vm.Reference(train, model, threshold=0.4).save(tmp_path / "ref.json.gz")
+    df = weekly(1)
+    p = model.predict_proba(df)[:, 1]
+    result = vm.Monitor(path, history=tmp_path / "runs").check(df.assign(proba=p))
+    quality = result.report["ClassificationQuality"]
+    assert quality.status == "pass" and quality.metrics["reference_f1"] is not None
+    assert result.report.meta["threshold"] == 0.4
+
+
+def test_overdue(monitor):
+    assert monitor.overdue() == "No batch has come yet."
+    after(monitor, 1)
+    assert monitor.overdue("2026-01-25") == ""
+    assert "The next one was due on 25 Jan 2026" in monitor.overdue("2026-01-31")
+    monitor.every = None
+    with pytest.raises(ValueError, match="how often"):
+        monitor.overdue()
+
+
+def test_a_date_in_the_future_is_a_slip(monitor):
+    df = weekly(1)
+    df.loc[0, "when"] = pd.Timestamp("2204-01-01")
+    monitor.check(df)
+    assert monitor.history.runs()[0]["at"].startswith("2026-01")
+
+
+def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
+    suite = vm.Suite("Mine", [vm.FeatureDrift(), vm.BatchSize()])
+    suite["BatchSize"].expect("rows", vm.gte(1000))
+    monitor = vm.Monitor(weekly(0), history=tmp_path, suite=suite, after=1)
+    assert names(monitor.check(weekly(1))) == ["BatchSize"]
+    assert suite["BatchSize"].usual == [] and suite["FeatureDrift"].importance == {}
+    assert (tmp_path / "t.html").samefile(monitor.save_html(tmp_path / "t.html"))
+
+
+@pytest.mark.parametrize("bad", [dict(every="weekly"), dict(every="-1D"), dict(after=0)])
+def test_settings_that_make_no_sense(tmp_path, bad):
+    with pytest.raises(ValueError):
+        vm.Monitor(weekly(0), history=tmp_path, **bad)

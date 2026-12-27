@@ -1,6 +1,6 @@
 # Checks
 
-56 checks for tables: 51 in four groups, and 5 that need settings from you. The limits are defaults; change them with `.expect(...)`. "Reference" is the data you compare with, usually the training set or an earlier batch.
+58 checks for tables: 53 in five groups, and 5 that need settings from you. The limits are defaults; change them with `.expect(...)`. "Reference" is the data you compare with, usually the training set or an earlier batch.
 
 - [All checks](#all-checks)
 - [What a pass covers](#what-a-pass-covers)
@@ -73,7 +73,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | Check | Question | Default limits |
 |---|---|---|
 | `SchemaMatch` | Does the current data have the columns and types the reference had? | Missing columns: fails if it is not 0; Columns with a changed type: warns if it is not 0; Unexpected columns: warns if it is not 0 |
-| `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30% |
+| `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30%. In a `Monitor`, it is the share of what the model relies on |
 | `MultivariateDrift` | Can a model tell the two datasets apart, even when single features look fine? | Separation score (AUC): warns at or above 0.600, fails at or above 0.750 |
 | `NewMissingValues` | Do any columns have more missing values than before? | Biggest rise in missing values: warns above 1%, fails above 10% |
 | `CorrelationChange` | Do features still move together the way they did? | Changed correlations: warns if it is not 0 |
@@ -111,6 +111,15 @@ These limits compare with the reference, with a simple model or with chance. Whe
 F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.
 
 ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class.
+
+### Batch
+
+These look at a batch as a whole, and at the batches before it. Only `monitoring_suite()` has them, and [`Monitor`](PRODUCTION.md#check-every-batch) tells them what is known about earlier ones.
+
+| Check | Question | Default limits |
+|---|---|---|
+| `BatchSize` | Is this batch as big as the ones before? | Size compared with the usual batch: warns below 50% or above 200%, fails below 20%. Sizes that came before are fine. An empty batch fails. With fewer than three earlier batches, it warns below 100 rows |
+| `BatchDates` | Does this batch go on where the last one ended? | Time since the last batch: warns above 1.5 periods, and fails when nothing is new; Age of the newest row: warns above 1 period, fails above 2 |
 
 ### Checks that need settings
 

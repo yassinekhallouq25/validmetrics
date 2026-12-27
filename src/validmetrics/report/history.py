@@ -1,4 +1,4 @@
-"""Keep the results of many runs, one file for each."""
+"""Keep the results of many runs, one text for each."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import re
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Iterator, List, Optional, Tuple
 
 import pandas as pd
 
@@ -17,40 +17,22 @@ from .report import Report
 from .trends import over_time
 
 
-class History:
-    """A folder of run summaries, one small JSON file each. Holds no raw data.
-
-    history = vm.History("runs")
-    history.add(report)
-    history.save_html("trends.html")
-    """
+class Folder:
+    """Keeps texts as files. Anything else with these two methods can take its place in a
+    ``History``, such as ``integrations.mlflow.MlflowRuns``."""
 
     def __init__(self, path):
         self.path = Path(path)
 
-    # ---- storing ----
+    def __str__(self) -> str:
+        return str(self.path)
 
-    def add(
-        self, report: Report, at: Optional[datetime] = None, tags: Optional[dict] = None
-    ) -> Path:
-        """Store a report. ``at`` is the time the batch belongs to (default: when it ran)."""
-        when = at or report.created
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=timezone.utc)
-        when = when.astimezone(timezone.utc)
-        entry = report.to_dict()
-        entry["at"], entry["tags"] = when.isoformat(), tags or {}
-        return self._write(entry, when, report.name)
-
-    def _write(self, entry: dict, when: datetime, name: str) -> Path:
-        """One new file per run, also when two runs share a time and a name."""
+    def write(self, name: str, text: str) -> Path:
+        """One new file, also when two runs share a name."""
         self.path.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(entry, ensure_ascii=False, allow_nan=False)  # before a file is there
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "run"
-        base = f"{when.strftime('%Y%m%dT%H%M%S%f')}-{slug}"
         n = 0
         while True:
-            target = self.path / (f"{base}.json" if n == 0 else f"{base}-{n}.json")
+            target = self.path / (f"{name}.json" if n == 0 else f"{name}-{n}.json")
             try:
                 with open(target, "x", encoding="utf-8") as f:
                     f.write(text)
@@ -58,22 +40,54 @@ class History:
             except FileExistsError:
                 n += 1
 
+    def read(self) -> Iterator[Tuple[str, str]]:
+        """(where it is, the text) of each."""
+        for p in sorted(self.path.glob("*.json")):
+            yield str(p), p.read_text(encoding="utf-8", errors="replace")
+
+
+class History:
+    """Summaries of many runs, one small JSON text each. Holds no raw data.
+
+    history = vm.History("runs")
+    history.add(report)
+    history.save_html("trends.html")
+    """
+
+    def __init__(self, store):
+        """store: a folder, or something else that keeps texts (see ``Folder``)"""
+        self.store = store if hasattr(store, "write") and hasattr(store, "read") else Folder(store)
+
+    # ---- storing ----
+
+    def add(self, report: Report, at: Optional[datetime] = None, tags: Optional[dict] = None):
+        """Store a report. ``at`` is the time the batch belongs to (default: when it ran)."""
+        when = at or report.created
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        when = when.astimezone(timezone.utc)
+        entry = report.to_dict()
+        entry["at"], entry["tags"] = when.isoformat(), tags or {}
+        text = json.dumps(entry, ensure_ascii=False, allow_nan=False)
+        slug = re.sub(r"[^a-z0-9]+", "-", report.name.lower()).strip("-") or "run"
+        return self.store.write(f"{when.strftime('%Y%m%dT%H%M%S%f')}-{slug}", text)
+
     # ---- reading ----
 
     def runs(self, name: Optional[str] = None) -> List[dict]:
         """Stored runs, oldest first. ``name`` keeps only runs of that suite."""
         out = []
-        for p in sorted(self.path.glob("*.json")):
+        for place, text in self.store.read():
             try:
-                out.append(as_run(json.loads(p.read_text(encoding="utf-8"))))
+                out.append(as_run(json.loads(text)))
             except (ValueError, KeyError, TypeError, AttributeError) as e:
                 # One bad file must not hide all others.
                 why = f"{type(e).__name__}: {e}"
-                warnings.warn(f"Left out {p}, which can't be read ({why})", stacklevel=2)
+                warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
         return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
 
     def __len__(self) -> int:
-        return len(list(self.path.glob("*.json")))
+        return sum(1 for _ in self.store.read())
 
     def to_frame(self, name: Optional[str] = None) -> pd.DataFrame:
         """One row per run, check and numeric metric."""
@@ -100,5 +114,5 @@ class History:
     def _payload(self, name: Optional[str], compact: bool = False) -> dict:
         runs = self.runs(name)
         if not runs:
-            raise ValueError(f"No runs stored in {self.path}")
+            raise ValueError(f"No runs stored in {self.store}")
         return over_time(runs, compact)

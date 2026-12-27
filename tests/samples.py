@@ -69,3 +69,11 @@ def days(n, start="2024-01-01", within=400, form=None, seed=0):
     when = np.random.default_rng(seed).integers(0, within, n)
     out = pd.Series(pd.Timestamp(start) + pd.to_timedelta(when, unit="D"))
     return out if form is None else out.dt.strftime(form)
+
+
+def weekly(week, n=600, shift=0.0, **changes):
+    """The rows of one week, with their dates. ``changes`` are columns to replace or add."""
+    df = frame01(n, seed=100 + week, shift=shift)
+    start = pd.Timestamp("2026-01-05") + pd.Timedelta(7 * week, "D")
+    hours = np.random.default_rng(week).integers(0, 7 * 24, n)
+    return df.assign(when=start + pd.to_timedelta(hours, unit="h"), **changes)

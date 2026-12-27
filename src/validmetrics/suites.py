@@ -65,6 +65,7 @@ class Suite:
         positive=None,
         threshold: Optional[float] = None,
         examples: bool = True,
+        about: Optional[dict] = None,
     ):
         """Run every check.
 
@@ -76,6 +77,7 @@ class Suite:
         positive:  the positive class for binary problems (default: the last one)
         threshold: call a row positive from this probability on (default: what the model says)
         examples:  False leaves rows of your data out of the report
+        about:     what you want to find in the report later, such as {"Model version": "churn 3"}
         """
         if not any(c.compares for c in self.checks):  # then the report is about one dataset too
             reference = None
@@ -95,6 +97,7 @@ class Suite:
             "model": type(model).__name__ if model is not None else None,
             "threshold": threshold,
             "positive": ctx.classes[1] if two and ctx.predictions.known() else None,
+            "about": {str(k): str(v) for k, v in (about or {}).items()},
         }
         return Report(self.name, results, meta, features=feature_profiles(ctx))
 
@@ -144,12 +147,23 @@ def performance_suite() -> Suite:
     return _build("Model quality", C.PERFORMANCE)
 
 
+def release_suite() -> Suite:
+    """Can this model go live? Current is the test set, reference the training set.
+
+    It needs the labels and a model or its predictions, and fails without them.
+    """
+    leaks = [C.LabelLeakage, C.IdentifierLeakage, *C.SPLIT, C.SchemaMatch]
+    quality = [C.MissingPredictions, C.ClassificationQuality, C.RegressionQuality]
+    quality += [C.BaselineComparison, C.WeakSegments, C.Calibration, C.RegressionErrors]
+    return _build("Release", leaks, quality).require(C.BaselineComparison)
+
+
 def monitoring_suite() -> Suite:
-    """The checks worth repeating on every production batch."""
+    """The checks worth repeating on every production batch. ``Monitor`` runs them."""
     data = [C.HiddenMissing, C.DuplicateRows, C.MixedTypes]
     drift = [c for c in C.DRIFT if c is not C.StatisticsChange]
     quality = [C.MissingPredictions, C.ClassificationQuality, C.RegressionQuality, C.WeakSegments]
-    return _build("Monitoring", data, drift, quality)
+    return _build("Monitoring", C.BATCH, data, drift, quality)
 
 
 def full_suite() -> Suite:
@@ -162,6 +176,7 @@ SUITES = {
     "split": split_suite,
     "drift": drift_suite,
     "performance": performance_suite,
+    "release": release_suite,
     "monitoring": monitoring_suite,
     "full": full_suite,
 }

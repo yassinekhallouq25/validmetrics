@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Find what is wrong with your data and your model before your users do.</b><br>
-  56 checks for tables, in one report that you can click through.
+  58 checks for tables, in one report that you can click through.
 </p>
 
 <p align="center">
@@ -30,6 +30,7 @@
 | **Split** | Is the test fair? | rows, IDs and dates that are in both train and test |
 | **Drift** | Has the data moved? | features, labels and predictions that no longer look like the training data |
 | **Model** | How good is it, and where does it fail? | scores that dropped, groups it gets wrong, probabilities you can't trust, simple models that do just as well |
+| **Batch** | Did new data arrive as it should? | batches that are empty, far too small, old or missing |
 
 ## Get started
 
@@ -73,19 +74,25 @@ The [user guide](docs/GUIDE.md) goes on from here, starting with an example that
 3. **The report** puts the most serious problem on top. Open a check to see its limits, its charts, some of the rows behind the problem, and what to do about it.
 4. **Your code gets the same verdict.** `report.raise_if_failed()` stops a pipeline when a check fails.
 
-## Watch a model over time
+## Watch a model in production
 
-Keep the result of every run, and see when something started to go wrong:
+Check every batch against the data that the model was trained on:
 
 ```python
-history = vm.History("runs")
-history.add(report)
-history.save_html("trends.html")
+monitor = vm.Monitor(train, model=model, history="runs", every="7D")
+result = monitor.check(batch_df)
+
+result.alerts                       # what needs someone now. Often empty
+monitor.save_html("trends.html")    # all batches over time
 ```
+
+Broken data is an alert at once. Drift and lower scores have to show up twice in a row, so that chance wakes nobody up.
 
 <p align="center">
   <a href="https://yassinekhallouq25.github.io/validmetrics/examples/trends.html"><img alt="Eight weeks of the same model: which checks fail now, since when, and how the scores moved" src="docs/images/monitoring.gif" width="100%"></a>
 </p>
+
+It works with the tools you have: only models that pass become the champion in **MLflow**, alerts go to **Slack** or **email**, and any scheduler can run it. [From release to production](docs/PRODUCTION.md) shows how.
 
 ## Without Python code
 
@@ -98,6 +105,7 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 | | |
 |---|---|
 | [User guide](docs/GUIDE.md) | how to use it, step by step, and what to do when something doesn't work |
+| [From release to production](docs/PRODUCTION.md) | releases, batches, alerts and MLflow |
 | [All checks](docs/CHECKS.md) | what each one finds, its limits, and how it compares with Deepchecks and Evidently |
 | [Examples](examples) | a [script](examples/quickstart.py), and a [notebook](examples/validation_demo.ipynb) with its results |
 | [Changes](CHANGELOG.md) | what is new in each version |

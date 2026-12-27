@@ -28,6 +28,7 @@ def as_data(report) -> dict:
             "labels": {k: list(label) for k, label in r.labels.items()},
             "conditions": [vars(c) for c in r.conditions],
             "weight": r.weight,
+            "certain": r.certain,
             "seconds": r.seconds,
         }
         for r in report.results

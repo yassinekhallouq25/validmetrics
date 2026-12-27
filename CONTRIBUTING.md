@@ -15,7 +15,9 @@ Everything is in `src/validmetrics/`. Each part may only use itself and those ab
 | `checks/` | the checks, by family | see below |
 | `report/` | what comes of the results | `report.py`, `export.py` and `history.py` for files<br>`one_run.py` and `trends.py` for the two pages, with `story.py`, `profiles.py`, `gauges.py` and `terms.py` for what is on them<br>`page.py` and `assets/` for how they look |
 | `suites.py` | what a suite is, and the ready-made ones | |
+| `monitoring/` | watching a model after its release | `monitor.py` for one batch after the other, `reference.py` for what they are compared with, `alerts.py` for what needs someone |
 | `cli.py` | the command line | |
+| `integrations/` | links to other tools. Nothing else may use them | `mlflow.py`, `messages.py` for Slack and email |
 
 In `checks/`, the families don't use each other. Each has a `base.py` with what all of its checks build on, and what several families need is in `shared/`:
 
@@ -25,6 +27,7 @@ In `checks/`, the families don't use each other. Each has a `base.py` with what 
 | `split.py` | Is a train/test split fair? | |
 | `drift/` | Has the data moved? | `schema.py`, `distributions.py`, `multivariate.py`, `categories.py`, `ranges.py`, `gaps.py`, `links.py` for correlations and predictive power |
 | `model/` | How good is the model? | `classification.py`, `probabilities.py`, `regression.py`, `multilabel.py`, `gaps.py` for missing predictions, `segments.py`, `groups.py`, `over_time.py`, `rivals.py` for other models, `inside.py` for the model itself<br>`scoring.py` and `per_row.py` with what several of them need |
+| `batch.py` | Did a batch arrive as it should? | |
 | `rules.py`, `by_group.py` | Your own rules, and any check once per group | |
 | `shared/` | | `links.py`, `outside.py`, `statistics.py` |
 

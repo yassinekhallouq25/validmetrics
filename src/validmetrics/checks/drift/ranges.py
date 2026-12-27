@@ -18,6 +18,7 @@ from .base import DriftCheck
 
 class OutOfRange(DriftCheck):
     name = "Out-of-range values"
+    certain = True
     question = "Do numbers fall outside the range the reference had?"
     advice = (
         "The model has never seen such values, so its answers there are guesses. Check units and "

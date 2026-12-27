@@ -4,7 +4,7 @@ Run it:  python examples/quickstart.py
 It writes report.html and trends.html next to where you run it.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -15,9 +15,11 @@ from sklearn.preprocessing import OneHotEncoder
 
 import validmetrics as vm
 
+START = datetime(2026, 5, 4)  # of the time in production
 
-def make_customers(n, start, seed, shift=0.0):
-    """Made-up customers. ``shift`` moves the population away from the training data."""
+
+def make_customers(n, start, seed, shift=0.0, days=90):
+    """Made-up customers of so many days. ``shift`` moves them away from the training data."""
     rng = np.random.default_rng(seed)
     tenure = rng.gamma(2.2, 14, n).round()
     monthly = rng.normal(62 + 22 * shift, 18, n).clip(9).round(2)
@@ -28,7 +30,7 @@ def make_customers(n, start, seed, shift=0.0):
     pocket = (region == "West") & (tenure < 20)  # customers the model will struggle with
     logit = np.where(pocket, -logit, logit)
     churned = rng.random(n) < 1 / (1 + np.exp(-logit))
-    hours = pd.to_timedelta(rng.integers(0, 90 * 24, n), unit="h")
+    hours = pd.to_timedelta(rng.integers(0, days * 24, n), unit="h")
     return pd.DataFrame(
         {
             "signup": pd.Timestamp(start) + hours,
@@ -79,16 +81,15 @@ def main():
     twice = test_df[report["DuplicateRows"].rows]  # the rows behind a finding
     print(f"{len(twice)} rows are there twice, such as:\n{twice.head(3).to_string()}")
 
-    history = vm.History("runs")
-    week = datetime(2026, 5, 4, tzinfo=timezone.utc)
+    print("\nEight weeks in production, in which the customers slowly change:")
+    monitor = vm.Monitor(train, model=model, history="runs", every="7D", positive="yes")
     for i in range(8):
-        batch = make_customers(900, week.date(), seed=10 + i, shift=0.09 * i)
-        run = vm.monitoring_suite().run(
-            vm.Dataset(batch, **roles), train, model=model, positive="yes"
-        )
-        history.add(run, at=week)
-        week += timedelta(days=7)
-    print("Saved", history.save_html("trends.html"))
+        week = START + timedelta(days=7 * i)
+        batch = make_customers(900, week, seed=10 + i, shift=0.09 * i, days=7)
+        result = monitor.check(batch)
+        found = ", ".join(a.name for a in result.alerts) or "no alerts"
+        print(f"  week of {week:%d %b}: {found}")
+    print("Saved", monitor.save_html("trends.html"))
 
 
 if __name__ == "__main__":

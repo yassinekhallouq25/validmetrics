@@ -3,7 +3,10 @@
 import ast
 import importlib
 import inspect
+import os
 import re
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -26,10 +29,11 @@ def read(path):
 
 def test_every_check_is_reachable_and_described():
     grouped = C.INTEGRITY + C.SPLIT + C.DRIFT + C.PERFORMANCE
-    assert len(grouped) == len(set(grouped)) and not set(grouped) & set(C.CONFIGURED)
+    every = [*grouped, *C.BATCH, *C.CONFIGURED]
+    assert len(every) == len(set(every)) == len(C.__all__)
     in_full = {c.id for c in vm.full_suite().checks}
     assert in_full == {c.__name__ for c in grouped}
-    for c in grouped:
+    for c in [*grouped, *C.BATCH]:
         assert c.name and c.group and c.question.endswith("?"), c
 
 
@@ -41,7 +45,7 @@ def test_documentation_lists_every_check_and_example_works():
         if isinstance(check, type):
             assert f"`{c}" in listed, c
             assert (f"`{c}`" in with_rows) == (check.finds_rows or check is C.GroupBy), c
-    guide = read("docs/GUIDE.md")
+    guide = read("docs/GUIDE.md") + read("docs/PRODUCTION.md")
     used = set(re.findall(r"\bvm\.([A-Za-z_]+)", guide + read("README.md") + listed))
     assert len(used) > 30 and all(hasattr(vm, name) for name in used), used
     for name in set(re.findall(r"\br\.([a-z_]+)\(", guide)):
@@ -72,6 +76,7 @@ def python_in(path):
 
 def test_links_between_the_documents_lead_somewhere():
     pages = ("README.md", "CONTRIBUTING.md", "CHANGELOG.md", "docs/GUIDE.md", "docs/CHECKS.md")
+    pages += ("docs/PRODUCTION.md",)
     for page in pages:
         found = re.findall(r"\]\((?!http)([^)\s]+)\)", read(page))
         for link in found + re.findall(r'(?:src|href)="(?!http)([^"]+)"', read(page)):
@@ -111,11 +116,17 @@ def test_the_examples_in_the_documents_run(tmp_path, monkeypatch):
         )
         tables["old_df" if name == "train" else "batch_df"] = stored
     names.update(tables, model=model, new_model=model)
-    for block in others + python_in("README.md"):
+    production = python_in("docs/PRODUCTION.md")
+    offline = [b for b in production if "to_slack" not in b and "mlflow" not in b]
+    assert len(offline) == 4
+    for block in others + python_in("README.md") + offline:
         try:
             exec(block, names)
-        except vm.report.ValidationFailed:  # what the example is about
-            assert "raise_if_failed" in block
+        except AssertionError as stop:  # what the example is about
+            assert "raise_if_" in block and type(stop).__name__ in (
+                "ValidationFailed",
+                "AlertRaised",
+            )
 
 
 def test_the_checks_in_the_guide_work():
@@ -132,9 +143,10 @@ def test_the_checks_in_the_guide_work():
 # ---- how the code is organised ----
 
 ROOT = Path(vm.__file__).parent
+ENV = {**os.environ, "PYTHONPATH": str(ROOT.parent)}
 # A part may only use itself and those before it.
 PARTS = ("errors", "wording", "snippets", "version", "calc", "data", "display", "core", "rules")
-PARTS += ("checks", "report", "suites", "cli")
+PARTS += ("checks", "report", "suites", "monitoring", "cli", "integrations")
 LATE = {("core/results.py", "report")}  # to show a single result as a page, inside a function
 # A folder or file of ``checks``: the group of its checks in a report.
 FAMILIES = {
@@ -142,6 +154,7 @@ FAMILIES = {
     "split": "Split",
     "drift": "Drift",
     "model": "Model",
+    "batch": "Batch",
     "rules": "Rules",
 }
 
@@ -179,6 +192,15 @@ def test_each_part_only_uses_those_before_it():
         part, other = file.split("/")[0].replace(".py", ""), used.split(".")[0]
         if part != "__init__" and (file, other) not in LATE:
             assert PARTS.index(other) <= PARTS.index(part), f"{file} uses {used}"
+
+
+def test_the_package_works_without_other_tools():
+    """Nothing outside ``integrations`` loads them, or what they need."""
+    code = "import sys, validmetrics, validmetrics.cli; print(*sys.modules)"
+    loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=ENV)
+    names = loaded.stdout.split()
+    assert "validmetrics.monitoring" in names, loaded.stderr
+    assert not {"mlflow", "smtplib", "validmetrics.integrations"} & set(names)
 
 
 def test_families_of_checks_do_not_use_each_other():

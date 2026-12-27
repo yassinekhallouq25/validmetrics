@@ -1,0 +1,171 @@
+# From release to production
+
+How to let only good models go live, and how to notice when one stops working. The [user guide](GUIDE.md) explains the rest.
+
+- [The idea](#the-idea)
+- [Before a release](#before-a-release)
+- [Save the reference](#save-the-reference)
+- [Check every batch](#check-every-batch)
+- [When there is an alert](#when-there-is-an-alert)
+- [Notice what never came](#notice-what-never-came)
+- [Send alerts to people](#send-alerts-to-people)
+- [With MLflow](#with-mlflow)
+- [From the command line](#from-the-command-line)
+- [Good to know](#good-to-know)
+
+## The idea
+
+| When | You run | It answers |
+|---|---|---|
+| before a release | `release_suite()` | Can this model go live? |
+| once per model | `Reference(...).save(...)` | What will every batch be compared with? |
+| for every batch | `Monitor(...).check(batch)` | Does someone have to look? |
+| on a schedule | `Monitor(...).overdue()` | Is a batch missing? |
+
+The package runs inside the jobs that you have, such as Airflow, GitHub Actions or cron. It needs no server.
+
+## Before a release
+
+```python
+report = vm.release_suite().run(test, train, model=model, about={"Model version": "churn 3"})
+report.passed                      # True or False
+report.to_json("churn-3.json")     # what was checked, with which result, and when
+```
+
+`release_suite()` has the checks that say whether the model works on data it hasn't seen: leaks, a fair split, its scores, its weak spots, and whether it beats a simple model. It fails when there are no labels or predictions to judge it by. `about` is what you want to find in the report later.
+
+The limits compare the model with its training data and with a simple model. How good is good enough for you is something only you can say, so [set a limit on the score](GUIDE.md#set-your-own-limits).
+
+## Save the reference
+
+```python
+reference = vm.Reference(train, model)
+reference.save("reference.json.gz")
+```
+
+The file holds 10,000 random rows of your training data (`rows=` changes that), what the model said about them, and how much it relies on each feature. Keep it with the model. Then nobody can compare a batch with the wrong data.
+
+**These are real rows.** Treat the file like the data itself. Columns that are no feature and have no role are left out.
+
+If the model knows its training rows by heart, its scores there are too good, and every batch looks worse. Take the test data as the reference then.
+
+## Check every batch
+
+```python
+monitor = vm.Monitor("reference.json.gz", model=model, history="runs", every="7D")
+result = monitor.check(batch_df)
+
+result.alerts                      # what needs someone now. Often empty
+result.report.save_html("report.html")
+monitor.save_html("trends.html")   # all batches over time
+result.raise_if_alert()            # stops the job
+```
+
+- **`batch_df`** is a table with the same columns as the training data. The label may be missing, because it often comes weeks later. Has the batch the columns `prediction` and `proba`? Then you can leave out `model`.
+- **`history`** is where the results are kept: numbers and findings, never rows.
+- **`every`** is how often a batch comes, such as `"7D"` or `"12h"`.
+- **The date of a batch** is its newest date. If it has none, say it: `monitor.check(batch_df, at="2026-06-01")`. A second check for the same date takes the place of the first one, so a job can safely run twice.
+
+You can use your own checks and limits: `Monitor(..., suite=my_suite)`. Without them, it runs `monitoring_suite()`.
+
+## When there is an alert
+
+With this many checks, one of them fails by chance now and then. So not every failure is an alert:
+
+- **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance.
+- **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
+- **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
+
+`result.is_news` is True when an alert is new, or when one is over. `result.cleared` names those.
+
+Tested on made-up data: 600 weeks in which nothing changed, half of them with about 1,000 rows and half with about 200, gave no alert. Broken batches gave one at once, and real drift in the second week. Your data will differ, so look at the first few weeks yourself.
+
+## Notice what never came
+
+A batch that never arrives can't report itself. Ask on a schedule of its own, such as every morning:
+
+```python
+monitor.overdue()     # "The last batch is for 11 Jan 2026. The next one was due on 18 Jan 2026."
+```
+
+It returns an empty text when all is well.
+
+## Send alerts to people
+
+```python
+from validmetrics.integrations.messages import to_email, to_slack
+
+to_slack(result, os.environ["SLACK_WEBHOOK"], link="https://example.com/report.html")
+to_email(result, "team@example.com", sender="ml@example.com", host="smtp.example.com",
+         user="ml", password=os.environ["MAIL_PASSWORD"])
+```
+
+They only send when there is news, so nobody learns to ignore them. A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
+
+For another tool, `result.message()` is the text.
+
+## With MLflow
+
+```bash
+pip install "validmetrics[mlflow] @ git+https://github.com/yassinekhallouq25/validmetrics.git"
+```
+
+**Let only a model that passed go live.** `release` gives the version the alias `champion` when its report passed. If not, the alias stays where it was, so the old model stays live.
+
+```python
+from validmetrics.integrations.mlflow import MlflowRuns, load_reference, log_reference, release
+
+with mlflow.start_run() as run:
+    made = mlflow.sklearn.log_model(model, name="model", registered_model_name="churn",
+                                    serialization_format="cloudpickle")
+    log_reference(vm.Reference(train, model))     # only if people who see the run may see rows
+
+report = vm.release_suite().run(test, train, model=model)
+release(report, "churn", made.registered_model_version)     # True when it is the champion now
+```
+
+`serialization_format` is there because new versions of MLflow refuse forests and other trees without it. Only load such a model when you trust where it comes from.
+
+The report goes to the run of the model. The tags of the version say whether it passed, and when it was checked.
+
+**Then watch the champion**, with the reference that belongs to it:
+
+```python
+champion = mlflow.sklearn.load_model("models:/churn@champion")
+monitor = vm.Monitor(load_reference("churn"), model=champion, every="7D",
+                     history=MlflowRuns("churn monitoring"))
+```
+
+`MlflowRuns` keeps the results in an experiment instead of a folder. That is what you want when the job runs on another machine each time.
+
+To only log a report, use `log_report(report)`. It logs the numbers that have a limit, and not the hundreds of others.
+
+## From the command line
+
+No Python code, and any scheduler can run it. The exit code is 1 when there is an alert.
+
+```bash
+validmetrics reference --data train.csv --label churned --datetime signup --out reference.json.gz
+validmetrics monitor --reference reference.json.gz --current week.csv --history runs --every 7D --html report.html
+validmetrics overdue --history runs --every 7D
+```
+
+Here the predictions come from columns: `--prediction` and `--proba` when you save the reference. Every batch needs the same ones.
+
+As a step in GitHub Actions:
+
+```yaml
+- run: validmetrics monitor --reference reference.json.gz --current week.csv --history runs --html report.html
+- uses: actions/upload-artifact@v4
+  if: always()     # also when there is an alert
+  with: {name: report, path: report.html}
+```
+
+In Airflow, the same command fits in a `BashOperator`, which fails when there is an alert. The folder `runs` has to be on a disk that stays.
+
+## Good to know
+
+- It checks batches, not single requests. For a live service, save the requests and check them every hour or day.
+- `release` compares a model with its training data and with simple models, and not yet with the champion of today. Use `ModelComparison` for that.
+- Without labels, it sees drift but not the quality of the model.
+- A model that was trained again needs a new reference.
