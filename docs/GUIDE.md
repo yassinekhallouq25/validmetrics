@@ -146,12 +146,13 @@ The report starts with an overview. Below it, every check and every feature is a
 
 - **The overview** has one streak per check. Taller means more serious. Below the streaks are the numbers that matter most in each family of checks, with their limits. Click a streak or a number to open that check.
 - **Two filters** work together: the family, such as *Drift*, and the result, such as *Failed* or *Skipped*. The numbers on the buttons tell how many checks they lead to. The list, the table of conditions and *Go through the problems* follow the filters.
+- **What needs attention** comes next, with the most serious problem on top. Each line says what was found, which limit it broke, and how far the value is from it. When two checks see the same problem in the same features, such as gaps in a column, they count as one. The second stands below the first, as *same cause*.
+- **Open a widget** for what to do, its conditions, its charts, and a few of the rows behind the problem. The others stay in place. *Go through the problems* opens them one after the other, and the button at the end of each leads to the next.
+- **The list on the left** has everything on the page, in the same order, and shows where you are. On a phone, *All problems* leads back from an open one.
 - **All conditions** is one table with the limits at which each check warns or fails, the value that was found, and the name of the metric to use in `expect()`.
-- **What needs attention** comes next, with the most serious problem on top. Each line says what was found, which limit it broke, and how far the value is from it.
-- **Open a widget** for its conditions, its charts, a few of the rows behind the problem, and what to do. The others stay in place. *Go through the problems* opens them one after the other.
 - **Plots** shows a small copy of every plot in the report, such as the correlation matrix or the ROC curve. Click one to go to it. [CHECKS.md](CHECKS.md#all-plots) lists them.
 - **In a matrix of correlations**, pick a cell to see its two features against each other.
-- **Code to copy** stands under *What to do*: the line that solves the problem when there is a simple one, and the line that moves the limit when you are fine with the result. Values are only replaced when they are wrong for sure. What can be right, such as 'none', a price of 999, or A15 beside A-15, is for you to check first.
+- **Code to copy**: the line that solves the problem stands under *What to do*, when there is a simple one. The line that moves the limit, for when you are fine with the result, stands at the end. Values are only replaced when they are wrong for sure. What can be right, such as 'none', a price of 999, or A15 beside A-15, is for you to check first.
 - **Problems with the same features** are linked, so a new spelling of a category leads to the drift that it causes.
 - **Words with a dotted line**, such as AUC, say what they mean when you point at them.
 - **Features** show their distribution, next to that of the reference. Open one for everything known about it: what the checks found, how the label changes with it, and how it moved over time. Any feature name in a check leads there.
@@ -392,7 +393,7 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 | The report treats amounts as classes, or the other way round | Say `task="regression"` or `task="classification"` |
 | Precision and recall are about the wrong class | Say which one is positive: `run(..., positive="fraud")` |
 | `Nothing was judged` | No check had what it needs. For drift, pass a second table |
-| A check fails, but you are fine with the result | Move its limit. The report has the line to copy under *What to do* |
+| A check fails, but you are fine with the result | Move its limit. The report has the line to copy under *Fine as it is?* |
 | The report stays hidden in a notebook | Jupyter hides it in a notebook that was run elsewhere. Run it yourself, or trust it |
 
 ## Good to know
