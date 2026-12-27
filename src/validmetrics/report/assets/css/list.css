@@ -73,29 +73,56 @@ main > .find {
 .filters button:focus-visible {
   outline-color: var(--slab-ink);
 }
+/* The scrollbar has its place between the list and the sheet, so that the list keeps its width. */
 .list {
-  overflow-y: auto;
-  margin: 0 -6px;
-  padding: 0 6px 6px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  margin: 0 -20px 0 -6px;
+  padding: 0 20px 6px 6px;
   position: relative;
 }
+.list > * {
+  width: 280px;
+}
 .list h2 {
-  font-size: 13.5px;
-  font-weight: 700;
-  margin: 13px 4px 3px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 10px;
+  padding: 4px 10px;
 }
 .to-list {
   display: none;
 }
 .item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 4px;
   position: relative;
   z-index: 1;
+}
+/* The pictures, the names, and the sign that something folds. */
+.item,
+.kind {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.item > span,
+.kind > span {
+  grid-column: 2;
+}
+.item > .picture,
+.kind > .picture {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+.icon {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--ink2);
+  stroke-width: 1.6;
 }
 .item:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -106,34 +133,27 @@ main > .find {
 .item > .chevron {
   display: none;
 }
-/* A section of the sheet, and below it its checks. One with the cause of another stands to the right. */
+/* A section of the sheet. */
 .part {
-  margin-top: 7px;
+  margin-top: 6px;
   font-weight: 600;
 }
-.part > small {
+.part small {
+  margin-left: 4px;
   font-size: 13px;
   font-weight: 400;
   color: var(--ink2);
 }
 .folds > .chevron {
   display: block;
-  margin-left: auto;
   color: var(--ink2);
 }
 .folds[aria-expanded="true"] > .chevron {
   transform: rotate(-90deg);
 }
-.item.follower {
-  padding-left: 36px;
-}
-.item[aria-current="true"]:hover {
-  background: none;
-}
 .thumb {
   position: absolute;
   left: 6px;
-  right: 6px;
   top: 0;
   border-radius: 4px;
   background: var(--sheet);
@@ -196,6 +216,14 @@ main > .find {
   background: var(--cur-soft);
   color: var(--ink);
   font-weight: 600;
+}
+/* All three on one line, also when the chosen one is bold. */
+.side > .tabs {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.side > .tabs button {
+  padding-inline: 10px;
 }
 .block .tabs {
   margin: 8px 0 0 -4px;

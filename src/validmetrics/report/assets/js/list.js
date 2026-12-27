@@ -1,41 +1,63 @@
-// The list beside the sheet has what the sheet has, in the same order, and leads to each of it.
+// The list beside the sheet has what the sheet has, in the same order, and leads to each of it. The
+// pictures stand in one column and all names in another, so that you can read down in one line.
 
 const list = h("nav", { class: "list", "aria-label": "Results" }),
   thumb = h("div", { class: "thumb", "aria-hidden": "true" }),
   items = new Map(), // the button for each address, plot or section, and "" for the overview
-  listed = new Set(); // sections with their checks below them. The problems always have them
+  listed = new Set(); // sections with their checks below them
 let listing = "checks"; // or "features", or "plots"
 
 function addItem(key, onclick, ...inside) {
   items.set(key, h("button", { class: "item", type: "button", onclick }, inside));
 }
-function addSection(q) {
-  addItem(q, (e) => visit(q, e.isTrusted), h("span", {}, q.title), h("small", {}), chevron("down"));
+const picture = (drawn) => h("span", { class: "picture", "aria-hidden": "true" }, drawn);
+function addPart(key, onclick, drawn, name) {
+  addItem(key, onclick, picture(drawn), h("span", {}, name, " ", h("small")), chevron("down"));
+  items.get(key).classList.add("part");
 }
+function addSection(q) {
+  const { check } = q.all[0],
+    drawn = q.cards ? plotsIcon() : check ? mark(check.status) : columnsIcon();
+  addPart(q, (e) => visit(q, e.isTrusted), drawn, q.title);
+}
+const icon = (d) => s("svg", { class: "icon", viewBox: "0 0 17 17" }, s("path", { d }));
+const streaksIcon = () => icon("M3 15V8M6.7 15V2M10.3 15V5M14 15v-4");
+const plotsIcon = () => chartIcon({ type: "dist" });
+const columnsIcon = () => icon("M2 2.5h13v12H2zM2 6.5h13M6.3 6.5v8M10.7 6.5v8");
 
 // Whether you can fold the checks of a section away. Those of the features are on their own tab.
-const folds = (q) => folding && !narrowed() && !q.inTurn && Boolean(q.all[0].check);
-const unfolds = (q) =>
-  q.inTurn || narrowed() || (Boolean(q.all[0].check) && (!folding || listed.has(q)));
+const folds = (q) => folding && !narrowed() && Boolean(q.all[0].check);
+const unfolds = (q) => narrowed() || (Boolean(q.all[0].check) && (!folding || listed.has(q)));
+
+// The problems by result. Only a search names those that have the cause of another one, too.
+function linesOfProblems(q) {
+  const all = byCause(q.all.filter(fits)),
+    named = view.query ? all : leaders(all);
+  return RESULTS.filter(([kind]) => ["fail", "warn"].includes(kind)).flatMap(
+    ([kind, word, statuses]) => {
+      const mine = named.filter((w) => statuses.includes(w.check.status));
+      const head = h("h2", { class: "kind" }, picture(mark(kind)), h("span", {}, word));
+      return mine.length ? [head, ...mine.map(itemOf)] : [];
+    },
+  );
+}
+function itemOf(w) {
+  if (w.block) return items.get(w);
+  return items.get(w.leader && !view.query ? w.leader.key : w.key);
+}
 
 // The button of a section, and those of its checks.
 function linesOf(q) {
-  const fitting = q.cards ? (view.query ? plotsHere() : []) : q.all.filter(fits),
-    all = q.inTurn ? byCause(fitting) : fitting,
+  if (q.inTurn) return linesOfProblems(q);
+  const all = q.cards ? (view.query ? plotsHere() : []) : q.all.filter(fits),
     head = items.get(q),
     open = unfolds(q);
   if (!all.length) return [];
-  head.classList.add("part");
   head.classList.toggle("folds", folds(q));
   if (folds(q)) head.setAttribute("aria-expanded", open);
   else head.removeAttribute("aria-expanded");
-  head.querySelector("small").textContent = leaders(all).length;
-  const line = (w) => {
-    const item = items.get(w.block ? w : w.key);
-    item.classList.toggle("follower", Boolean(w.leader));
-    return item;
-  };
-  return [head, ...(open ? all.map(line) : [])];
+  head.querySelector("small").textContent = all.length;
+  return [head, ...(open ? all.map(itemOf) : [])];
 }
 
 function fillList() {
@@ -95,21 +117,22 @@ const inSight = (w) => {
   const { top, bottom } = w.el.getBoundingClientRect();
   return bottom > 120 && top < innerHeight - 60;
 };
-// The last one that has begun above the upper part of the window. At the end of the page, where
-// nothing can come up there any more, it is the last one of all.
-function sectionInSight() {
+// The section, or among the problems the one, that has begun last above the upper part of the
+// window. At the end of the page, where nothing can come up there any more, it is the last of all.
+function itemInSight() {
   const atEnd = scrollY + innerHeight >= root.scrollHeight - 2,
     line = scrollY < 10 ? 0 : atEnd ? innerHeight : 120;
-  const begun = (q) => q.el?.isConnected && q.el.getBoundingClientRect().top < line;
-  return SECTIONS.filter((q) => !q.cards && begun(q)).pop();
+  const begun = ({ el }) => el?.isConnected && el.getBoundingClientRect().top < line;
+  const q = SECTIONS.filter((o) => !o.cards && begun(o)).pop();
+  if (!q) return items.get("");
+  return q.inTurn ? itemOf(q.all.filter(begun).pop() || leaders(q.all)[0]) : items.get(q);
 }
 
 function here() {
-  if (roaming && !view.plots && !(current && inSight(current)))
-    return items.get(sectionInSight() || "");
+  if (roaming && !view.plots && !(current && inSight(current))) return itemInSight();
   const plot = plotShown && items.get(plotShown);
   if (plot && (listing === "plots" || plot.isConnected)) return plot;
-  return items.get(current ? current.key : view.plots ? ALL_PLOTS : visited || "");
+  return current ? itemOf(current) : items.get(view.plots ? ALL_PLOTS : visited || "");
 }
 let marked = null;
 function moveThumb(jump) {
@@ -118,7 +141,10 @@ function moveThumb(jump) {
   marked = el;
   items.forEach((item) => item.setAttribute("aria-current", item === el));
   thumb.style.visibility = el.isConnected ? "visible" : "hidden";
-  if (!el.isConnected) return;
+  if (!el.isConnected) {
+    thumb.style.transform = "none"; // where it can't make the list longer
+    return;
+  }
   if (jump) thumb.style.transition = "none";
   thumb.style.height = el.offsetHeight + "px";
   thumb.style.transform = `translateY(${el.offsetTop}px)`;

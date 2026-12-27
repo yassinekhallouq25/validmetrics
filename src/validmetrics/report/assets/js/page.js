@@ -64,17 +64,21 @@ const logo = () =>
 
 function buildPage() {
   const to = (key) => () => go(key, "list");
-  addItem("", to(""), h("span", {}, "Overview"));
-  addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
-  if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
-  for (const key of ["", "conditions"]) items.get(key)?.classList.add("part");
-  SECTIONS.forEach(addSection);
-  for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
+  addPart("", to(""), streaksIcon(), "Overview");
+  addPart(ALL_PLOTS, to(ALL_PLOTS), plotsIcon(), "All plots");
+  if (conditions) addPart(conditions.key, to(conditions.key), limitsSign(), conditions.name);
+  SECTIONS.filter((q) => !q.inTurn).forEach(addSection);
+  for (const c of checks) addItem(c.key, to(c.key), h("span", {}, c.name));
   for (const p of plots)
-    addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));
+    addItem(p, p.el.click.bind(p.el), picture(chartIcon(p.block)), h("span", {}, p.name));
   for (const { name } of features) {
     const f = widgets.get("feature=" + name);
-    addItem(f.key, to(f.key), tally(f.feature), h("span", { class: "clip", title: name }, name));
+    addItem(
+      f.key,
+      to(f.key),
+      picture(tally(f.feature)),
+      h("span", { class: "clip", title: name }, name),
+    );
   }
   list.addEventListener(
     "keydown",

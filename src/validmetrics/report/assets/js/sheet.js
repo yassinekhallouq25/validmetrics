@@ -90,7 +90,7 @@ function everythingElse() {
         "aria-expanded": String(Boolean(q.unfolded)),
         onclick: () => unfold(q),
       },
-      q.cards ? chartIcon({ type: "dist" }) : mark(q.all[0].check?.status || "info", q.title),
+      q.cards ? plotsIcon() : mark(q.all[0].check?.status || "info", q.title),
       h("strong", {}, `${q.all.length} ${q.title.toLowerCase()}`),
       q.unfolded ? q.key?.() : h("span", { class: "clip" }, q.all.map((w) => w.name).join(", ")),
       chevron(q.unfolded ? "up" : "down"),
