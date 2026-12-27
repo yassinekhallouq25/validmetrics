@@ -33,12 +33,12 @@ def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarra
     """The value of each row with a label and a prediction.
 
     A cost is a function of (true, predicted, rows) that returns one number per row: 0 for no harm,
-    and more for worse. ``rows`` is the table with all columns, such as the amount at stake.
+    and more for worse. ``rows`` is your table with all columns, such as the amount at stake.
     """
     s, classify = ctx.predictions.scored(which), ctx.task == "classification"
     if cost is None:
         return (s.y == s.pred).astype(float) if classify else np.abs(s.pred - s.y)
-    table = ctx.side(which).df[ctx.predictions.kept(which)]
+    table = ctx.side(which).given[ctx.predictions.kept(which)]
     true, said = (_as_labelled(ctx, v) if classify else v for v in (s.y, s.pred))
     each = np.asarray(cost(true, said, table), dtype=float)
     if each.shape != true.shape or not (each >= 0).all():

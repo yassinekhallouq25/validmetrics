@@ -103,6 +103,12 @@ def test_a_model_gets_the_table_as_you_gave_it():
     assert rep.counts["error"] == 0 and rep["FeatureImportance"].status == "info"
     assert seen == {(df["c"].dtype, np.dtype(object), Decimal)}
 
+    def cost(true, said, rows):
+        assert isinstance(rows["d"].iloc[0], Decimal) and rows["c"].dtype == df["c"].dtype
+        return (true != said) * rows["d"].astype(float)
+
+    assert vm.GroupFairness("c", cost=cost).run(ds(df), model=Asks()).status != "error"
+
 
 @pytest.mark.parametrize("side", ["current", "reference"])
 def test_one_gap_in_a_column_of_zeros_and_ones_changes_nothing(side):
