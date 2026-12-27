@@ -29,6 +29,11 @@ def is_number(s: pd.Series) -> bool:
     return pt.is_numeric_dtype(s) and not pt.is_bool_dtype(s)
 
 
+def is_yes_or_no(s: pd.Series) -> bool:
+    """Whether the column holds True and False. One gap makes Python objects of them."""
+    return pt.is_bool_dtype(s) or s.dtype == object and pt.infer_dtype(s, skipna=True) == "boolean"
+
+
 def stored_as_numbers(s: pd.Series) -> pd.Series:
     """True for each value that is a number and no text. A column can hold both, when its parts were
     read one by one."""

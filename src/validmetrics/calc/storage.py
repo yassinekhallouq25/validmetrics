@@ -15,7 +15,7 @@ import pandas as pd
 from pandas.api import types as pt
 
 from .damage import mended
-from .values import EXACT, is_number, stored_as_numbers
+from .values import EXACT, is_number, is_yes_or_no, stored_as_numbers
 
 _NUMBERS = ("integer", "floating", "mixed-integer-float", "decimal")
 _DATES = ("date", "datetime", "datetime64")
@@ -117,17 +117,13 @@ def alike(s: pd.Series, other: pd.Series) -> Optional[pd.Series]:
     """
     if not is_number(other) or not other.notna().any():
         return None
-    if _is_yes_or_no(s):
+    if is_yes_or_no(s):
         return pd.Series(s.astype("boolean").to_numpy(dtype=float, na_value=np.nan), index=s.index)
     if is_number(s) and _size(s) > _size(other):
         with np.errstate(over="ignore"):
             v = s.to_numpy(dtype=float, na_value=np.nan).astype(f"f{_size(other)}")
         return pd.Series(v, index=s.index)
     return None
-
-
-def _is_yes_or_no(s: pd.Series) -> bool:
-    return pt.is_bool_dtype(s) or s.dtype == object and pt.infer_dtype(s, skipna=True) == "boolean"
 
 
 def _size(s: pd.Series) -> int:
