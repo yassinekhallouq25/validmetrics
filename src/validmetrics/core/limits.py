@@ -262,6 +262,8 @@ def moved_limits(judged: Sequence[tuple]) -> List[tuple]:
 
     judged: (condition, its result) for every limit on the metric
     """
+    if any(isinstance(r.value, Real) and not math.isfinite(r.value) for _, r in judged):
+        return []  # no limit is that far away
     failed = any(r.status == FAIL for _, r in judged)
     held = [r for _, r in judged if r.status == PASS and r.severity == FAIL]
     out = []

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from numbers import Integral, Number
 from typing import Any, List, Optional, Union
 
+import numpy as np
 import pandas as pd
 
 from ..display.blocks import reworded
@@ -38,7 +41,8 @@ class Measured:
         weak: str = "",
         **data,
     ):
-        self.metrics, self.rows, self.data = dict(metrics), rows, data
+        self.metrics = {str(name): _as_metric(name, v) for name, v in metrics.items()}
+        self.rows, self.data = rows, data
         self.coverage, self.no_value = coverage, no_value or {}
         self.basis, self.weak = basis, weak
         self.names = Names()
@@ -50,6 +54,23 @@ class Measured:
         if name not in data:
             raise AttributeError(f"Nothing called {name!r} was measured")
         return data[name]
+
+
+def _as_metric(name: Any, v: Any) -> Any:
+    """A number, a text or None. A check of your own can hand in any type of these."""
+    if isinstance(v, (np.generic, np.ndarray)) and np.ndim(v) == 0:
+        v = v.item()
+    if v is None or v is pd.NA or v is pd.NaT:
+        return None
+    if isinstance(v, (str, bool)):
+        return v
+    if not isinstance(v, Number) or isinstance(v, complex):
+        raise TypeError(f"The metric {name!r} is a {type(v).__name__}, not a number or a text")
+    try:
+        as_float = float(v)
+    except OverflowError:
+        return math.inf if v > 0 else -math.inf
+    return int(v) if isinstance(v, Integral) else as_float
 
 
 @dataclass

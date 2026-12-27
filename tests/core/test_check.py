@@ -1,6 +1,7 @@
 """Checks: your settings, and your own ones."""
 
 import pickle
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -78,6 +79,45 @@ def test_your_own_check_without_the_init_of_the_base():
         assert [r.status for r in each.run(frame01(100)).results] == ["pass", "fail"]
     with pytest.raises(TypeError):
         vm.DuplicateRows("nonsense")
+
+
+@pytest.mark.parametrize(
+    "value,kept,status",
+    [
+        (np.float32(3), 3.0, "pass"),
+        (np.int64(3), 3, "pass"),
+        (Decimal("3.5"), 3.5, "pass"),
+        (np.float32("nan"), None, "warn"),  # the limit could not be tested
+        (pd.NA, None, "warn"),
+        (np.inf, np.inf, "fail"),
+        (10**400, np.inf, "fail"),
+    ],
+    ids=str,
+)
+def test_your_own_check_can_return_any_number(value, kept, status, tmp_path):
+    @vm.check("Odd")
+    def odd(ctx):
+        return {"n": value}
+
+    rep = vm.Suite("Mine", [odd().expect("n", vm.lt(5))]).run(frame01(100))
+    assert rep["odd"].status == status, rep
+    assert (
+        rep["odd"].metrics["n"] == kept
+        or kept is None
+        and pd.isna(rep["odd"].metrics["n"] or np.nan)
+    )
+    rep.save_html(tmp_path / "r.html")
+    rep.to_json(tmp_path / "r.json")
+
+
+def test_your_own_check_that_returns_something_else():
+    @vm.check("Odd")
+    def odd(ctx):
+        return {"rows": [1, 2]}
+
+    rep = vm.Suite("Mine", [odd(), vm.DuplicateRows()]).run(frame01(100))
+    assert rep["odd"].status == "error" and "'rows' is a list, not a number" in rep["odd"].summary
+    assert rep["DuplicateRows"].status == "pass" and rep.to_html()
 
 
 def test_a_result_prints_in_one_line():
