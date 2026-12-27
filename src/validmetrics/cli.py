@@ -18,6 +18,8 @@ from .monitoring.monitor import overdue
 from .report import History, ValidationFailed
 from .suites import SUITES
 
+SEPARATORS = {",": "a comma", ";": "a semicolon", "\t": "a tab", "|": "a vertical bar"}
+
 
 def main(argv=None) -> int:
     a = _parser().parse_args(argv)
@@ -256,7 +258,7 @@ def _datasets(a) -> tuple:
 def _read(path: str) -> pd.DataFrame:
     ext = Path(path).suffix.lower()
     if ext in (".csv", ".tsv", ".txt"):
-        return pd.read_csv(path, sep="\t" if ext == ".tsv" else ",")
+        return _read_text(path, "\t" if ext == ".tsv" else ",")
     if ext in (".parquet", ".pq"):
         try:
             return pd.read_parquet(path)
@@ -265,6 +267,15 @@ def _read(path: str) -> pd.DataFrame:
     if ext in (".json", ".jsonl"):
         return pd.read_json(path, lines=ext == ".jsonl")
     raise ValueError(f"Can't read {path}: use CSV, TSV, Parquet, JSON or JSONL")
+
+
+def _read_text(path: str, sep: str) -> pd.DataFrame:
+    head = pd.read_csv(path, sep=sep, nrows=0).columns
+    other = next((char for char in SEPARATORS if char in str(head[0])), None)
+    if len(head) == 1 and other:  # Excel writes a semicolon where 1.5 is 1,5
+        found, wanted = SEPARATORS[other], SEPARATORS[sep]
+        raise ValueError(f"{path} has {found} between its columns. Save it with {wanted}")
+    return pd.read_csv(path, sep=sep)
 
 
 COMMANDS = {
