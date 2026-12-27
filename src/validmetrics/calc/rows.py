@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .dates import seconds
-from .values import categories, is_number
+from .values import EXACT, categories, is_number
 
 
 def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
@@ -16,7 +16,7 @@ def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
 
     dates: the columns to read as dates, so that it doesn't matter how each one is written
     """
-    plain = {}
+    plain, rest = {}, {}
     for i, c in enumerate(df.columns):
         s = df[c]
         if c in dates:
@@ -26,11 +26,24 @@ def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
                 categories(s, missing="\0").where(when.isna(), ""),
             )
         elif is_number(s):
-            values = pd.to_numeric(s).to_numpy(dtype=float, na_value=np.nan)
-            plain[i] = pd.Series(values, index=s.index)
+            plain[i] = pd.Series(s.to_numpy(dtype=float, na_value=np.nan), index=s.index)
+            if s.dtype.kind in "iu" and np.abs(plain[i]).max() > EXACT:
+                rest[i] = _lost_by_float(s.fillna(0), plain[i].fillna(0).to_numpy())
         else:
             plain[i] = categories(s, missing="\0")
-    return pd.util.hash_pandas_object(pd.DataFrame(plain, index=df.index), index=False)
+    keys = pd.util.hash_pandas_object(pd.DataFrame(plain, index=df.index), index=False)
+    for i, lost in rest.items():  # nothing changes for a number that a float holds exactly
+        more = pd.util.hash_pandas_object(pd.DataFrame({0: lost, 1: i}), index=False).to_numpy()
+        keys = keys.where(lost == 0, keys ^ more)
+    return keys
+
+
+def _lost_by_float(s: pd.Series, rounded: np.ndarray) -> np.ndarray:
+    """What is missing in each whole number after it became a float, such as a long ID."""
+    v, half = s.to_numpy(dtype="uint64" if s.dtype.kind == "u" else "int64"), 2.0**32
+    high, low = (v >> 32).astype(float), (v & 0xFFFFFFFF).astype(float)
+    known = np.floor(rounded / half)
+    return (high - known) * half + (low - (rounded - known * half))
 
 
 def mixed_up(df: pd.DataFrame, seed: int) -> pd.DataFrame:
