@@ -55,6 +55,14 @@ def test_groups_with_nothing_to_judge_them_by():
     assert "f1.z" in res.metrics  # its numbers are there all the same
 
 
+def test_a_column_that_is_not_there():
+    df = frame(200)
+    both = [ds(df), ds(df.drop(columns="g"))]
+    for sides, where in ((both, "the reference"), (both[::-1], "the current data")):
+        res = vm.GroupBy(vm.FeatureDrift(), "g").run(*sides)
+        assert res.status == "error" and f"{where} has no column 'g'" in res.summary
+
+
 def test_a_group_that_the_reference_never_had():
     cur, ref = frame(900, seed=1), frame(900, seed=2)
     old = ds(ref[ref["g"] != "z"], label=None)

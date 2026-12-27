@@ -96,6 +96,24 @@ def test_a_copy_of_a_suite_has_its_own_limits(another):
     assert share == [0.3, 0.9] and suite.run(cur)["FeatureDrift"].status == "skip"
 
 
+def test_what_is_not_a_check_is_named():
+    @vm.check("Mine")
+    def mine(ctx):
+        """Counts something."""
+
+    for wrong, name in ((vm.FeatureDrift, "FeatureDrift"), ("Drift", "'Drift'"), (mine, "mine")):
+        for make in (
+            lambda c: vm.Suite("Own", [c]),
+            lambda c: vm.drift_suite() + c,
+            lambda c: vm.GroupBy(c, "g"),
+        ):
+            with pytest.raises(TypeError, match=f"{name}.* is not a check. Did you forget"):
+                make(wrong)
+    assert mine.__doc__ == "Counts something."
+    alone = vm.Suite("Own", vm.FeatureDrift())  # one check needs no list
+    assert [c.id for c in alone.checks] == ["FeatureDrift"]
+
+
 def test_checks_can_be_named_one_by_one_or_in_a_list():
     names = ["LabelDrift", "Feature drift"]
     for given in (names, [names], [[vm.LabelDrift, vm.FeatureDrift]]):

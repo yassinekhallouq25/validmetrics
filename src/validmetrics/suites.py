@@ -8,7 +8,7 @@ from typing import Any, List, Optional, Sequence, Union
 
 from . import checks as C
 from .core import NOT_APPLICABLE, Check
-from .core.check import unpacked
+from .core.check import as_check, unpacked
 from .data import Context
 from .report import Report, feature_profiles
 from .snippets import source
@@ -18,14 +18,12 @@ from .wording import numbered
 class Suite:
     """A named list of checks that produce one report."""
 
-    def __init__(self, name: str, checks: Sequence[Union[Check, Suite]]):
+    def __init__(self, name: str, checks: Union[Check, Suite, Sequence[Union[Check, Suite]]]):
         self.name = name
         self.checks: List[Check] = []
-        for c in checks:  # copies, so that a limit for this suite changes no other one
-            self.checks += map(copy.copy, c.checks) if isinstance(c, Suite) else [c]
-        for c in self.checks:
-            if not isinstance(c, Check) or isinstance(c, type):
-                raise TypeError(f"{c!r} is not a check. Did you forget the parentheses?")
+        for c in [checks] if isinstance(checks, (Check, Suite)) else checks:
+            # Copies, so that a limit for this suite changes no other one.
+            self.checks += map(copy.copy, c.checks) if isinstance(c, Suite) else [as_check(c)]
 
     def __add__(self, other: Union[Suite, Check]) -> Suite:
         return Suite(self.name, [self, other])

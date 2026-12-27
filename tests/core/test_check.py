@@ -122,13 +122,23 @@ def test_your_own_check_can_return_any_number(value, kept, status, tmp_path):
     rep.to_json(tmp_path / "r.json")
 
 
-def test_your_own_check_that_returns_something_else():
+@pytest.mark.parametrize(
+    "returned,said",
+    [
+        ({"rows": [1, 2]}, "The metric 'rows' is a list, not a number"),
+        (None, "odd has to return a dict of metrics or an Outcome, not nothing"),
+        (3, "odd has to return a dict of metrics or an Outcome, not a int"),
+        (vm.Measured({"rows": 3}), "odd has to return a dict of metrics or an Outcome"),
+    ],
+    ids=lambda v: type(v).__name__,
+)
+def test_your_own_check_that_returns_something_else(returned, said):
     @vm.check("Odd")
     def odd(ctx):
-        return {"rows": [1, 2]}
+        return returned
 
     rep = vm.Suite("Mine", [odd(), vm.DuplicateRows()]).run(frame01(100))
-    assert rep["odd"].status == "error" and "'rows' is a list, not a number" in rep["odd"].summary
+    assert rep["odd"].status == "error" and said in rep["odd"].summary
     assert rep["DuplicateRows"].status == "pass" and rep.to_html()
 
 

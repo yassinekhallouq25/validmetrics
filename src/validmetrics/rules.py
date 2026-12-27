@@ -388,6 +388,8 @@ class Listed(NamedTuple):
 
 def listed(rules: dict) -> List[Listed]:
     """What ``apply`` takes, as one list."""
+    if not isinstance(rules, dict):
+        raise TypeError('Say which column each rule is for: {"age": [rules.in_range(0, 120)]}')
     pairs = [(column, rule) for column, group in rules.items() for rule in _as_list(group)]
     names = numbered([f"{column} {rule.name}" for column, rule in pairs])
     return [Listed(name, *pair) for name, pair in zip(names, pairs)]

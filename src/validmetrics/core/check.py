@@ -38,6 +38,13 @@ def unpacked(names: Sequence) -> tuple:
     return tuple(names[0] if in_a_list else names)
 
 
+def as_check(c: Any) -> Check:
+    """The same one, or an error for a class or a name in its place."""
+    if isinstance(c, Check):
+        return c
+    raise TypeError(f"{c!r} is not a check. Did you forget the parentheses?")
+
+
 class Check:
     """Base class. A subclass sets the texts below and has up to three methods.
 

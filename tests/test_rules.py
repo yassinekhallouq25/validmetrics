@@ -159,6 +159,8 @@ def test_rules_of_the_same_kind():
     assert r.not_in_list(list("abcde")).name == "is none of 'a', 'b', 'c' and 2 more"
     with pytest.raises(TypeError, match="is not a rule"):
         vm.RowRules({"x": [r.unique]})
+    with pytest.raises(TypeError, match="which column each rule is for"):
+        vm.RowRules([r.unique()])
 
 
 def test_a_rule_that_cannot_run_is_named():
