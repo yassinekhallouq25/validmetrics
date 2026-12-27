@@ -1,42 +1,58 @@
-// The list beside the sheet leads to each widget, and shows where you are.
+// The list beside the sheet has what the sheet has, in the same order, and leads to each of it.
 
 const list = h("nav", { class: "list", "aria-label": "Results" }),
   thumb = h("div", { class: "thumb", "aria-hidden": "true" }),
-  items = new Map(), // the button for each address or plot, and "" for the overview
-  unfolded = new Set(); // groups that show all of their checks
+  items = new Map(), // the button for each address, plot or section, and "" for the overview
+  listed = new Set(); // sections with their checks below them. The problems always have them
 let listing = "checks"; // or "features", or "plots"
 
 function addItem(key, onclick, ...inside) {
   items.set(key, h("button", { class: "item", type: "button", onclick }, inside));
 }
+function addSection(q) {
+  addItem(q, (e) => visit(q, e.isTrusted), h("span", {}, q.title), h("small", {}), chevron("down"));
+}
+
+// Whether you can fold the checks of a section away. Those of the features are on their own tab.
+const folds = (q) => folding && !narrowed() && !q.inTurn && Boolean(q.all[0].check);
+const unfolds = (q) =>
+  q.inTurn || narrowed() || (Boolean(q.all[0].check) && (!folding || listed.has(q)));
+
+// The button of a section, and those of its checks.
+function linesOf(q) {
+  const fitting = q.cards ? (view.query ? plotsHere() : []) : q.all.filter(fits),
+    all = q.inTurn ? byCause(fitting) : fitting,
+    head = items.get(q),
+    open = unfolds(q);
+  if (!all.length) return [];
+  head.classList.add("part");
+  head.classList.toggle("folds", folds(q));
+  if (folds(q)) head.setAttribute("aria-expanded", open);
+  else head.removeAttribute("aria-expanded");
+  head.querySelector("small").textContent = leaders(all).length;
+  const line = (w) => {
+    const item = items.get(w.block ? w : w.key);
+    item.classList.toggle("follower", Boolean(w.leader));
+    return item;
+  };
+  return [head, ...(open ? all.map(line) : [])];
+}
 
 function fillList() {
   const searching = view.query !== "",
-    shown = searching || listing === "checks" ? ranked.filter((c) => fits(widgets.get(c.key))) : [],
-    named = searching || listing === "features" ? features : [],
-    found = named.filter((f) => has(widgets.get("feature=" + f.name).words)),
-    drawn = searching || listing === "plots" ? plotsHere() : [];
-  const parts = [thumb];
+    parts = [thumb];
   if (listing === "checks" && !narrowed()) parts.push(items.get(""));
-  if (listing === "plots" && !searching) parts.push(items.get(ALL_PLOTS));
-  if (conditions && (searching || listing === "checks") && fits(conditions))
-    parts.push(items.get(conditions.key));
-  for (const g of groups) {
-    const mine = shown.filter((c) => c.group === g);
-    if (!mine.length) continue;
-    const quiet = folding && !narrowed() ? mine.filter((c) => !isProblem(c)) : [];
-    const open = unfolded.has(g),
-      seen = open ? mine : mine.filter((c) => !quiet.includes(c));
-    parts.push(h("h2", {}, g), ...seen.map((c) => items.get(c.key)));
-    if (quiet.length) parts.push(foldButton(g, quiet, open));
-  }
-  for (const g of searching ? ["Plots"] : groups) {
-    const mine = searching ? drawn : drawn.filter((p) => p.check.group === g);
-    if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
-  }
-  if (found.length) {
-    parts.push(searching ? h("h2", {}, "Features") : h("div", { class: "gap" }));
-    parts.push(...found.map((f) => items.get("feature=" + f.name)));
+  if (searching || listing === "checks") {
+    parts.push(...SECTIONS.flatMap(linesOf));
+    if (conditions && fits(conditions)) parts.push(items.get(conditions.key));
+  } else if (listing === "features") {
+    parts.push(h("div", { class: "gap" }), ...features.map((f) => items.get("feature=" + f.name)));
+  } else {
+    parts.push(items.get(ALL_PLOTS));
+    for (const g of groups) {
+      const mine = plotsHere().filter((p) => p.check.group === g);
+      if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
+    }
   }
   if (parts.length === 1) parts.push(h("p", { class: "empty" }, "Nothing matches."));
   list.replaceChildren(...parts);
@@ -48,38 +64,25 @@ function fillList() {
   moveThumb(true);
 }
 
-function foldButton(g, quiet, open) {
-  const count = (status) => quiet.filter((c) => c.status === status).length,
-    [passed, info, skipped] = ["pass", "info", "skip"].map(count);
-  const what = [
-    passed && `${passed} passed`,
-    info && `${info} for information`,
-    skipped && `${skipped} skipped`,
-  ].filter(Boolean);
-  const inOnePiece = (part) => part.replaceAll(" ", "\u00a0"); // a line only ends between them
-  return h(
-    "button",
-    {
-      class: "foldline",
-      type: "button",
-      "data-of": g,
-      "aria-expanded": String(open),
-      onclick: () => {
-        if (open) unfolded.delete(g);
-        else unfolded.add(g);
-        fillList();
-        list.querySelector(`.foldline[data-of="${CSS.escape(g)}"]`).focus();
-      },
-    },
-    chevron(open ? "up" : "down"),
-    open ? "Show less" : what.map(inOnePiece).join(", "),
-  );
+// Go to a section. A second click takes its checks out of the list again.
+function visit(q, clicked) {
+  if (clicked && folds(q)) {
+    if (listed.delete(q)) return fillList();
+    listed.add(q);
+  }
+  if (!q.first && !q.unfolded && !narrowed()) {
+    q.unfolded = true;
+    fillSheet();
+  }
+  fillList();
+  foldAll(q.el, q);
 }
 
+let visited = null; // the one that you went to
 function here() {
   const plot = plotShown && items.get(plotShown);
   if (plot && (listing === "plots" || plot.isConnected)) return plot;
-  return items.get(current ? current.key : view.plots ? ALL_PLOTS : "");
+  return items.get(current ? current.key : view.plots ? ALL_PLOTS : visited || "");
 }
 function moveThumb(jump) {
   const el = here();
@@ -97,9 +100,11 @@ function moveThumb(jump) {
 
 // ---- where you are ----
 
-// Mark the widget opened last in the strip and in the list, which unfolds for it.
-function showPlace() {
+// Mark the widget opened last in the strip and in the list, which unfolds for it. Or ``q``, the
+// section that you went to.
+function showPlace(q = null) {
   if (!multi) return;
+  visited = q;
   const check = current && current.check;
   opened().forEach(showWays);
   streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
@@ -107,7 +112,7 @@ function showPlace() {
   say(check);
   if (!here().isConnected) {
     listing = current && current.feature ? "features" : "checks";
-    if (check && !isProblem(check)) unfolded.add(check.group);
+    if (check && !isProblem(check)) listed.add(SECTIONS.find((q) => q.all.includes(current)));
     fillList();
   }
   moveThumb(false);

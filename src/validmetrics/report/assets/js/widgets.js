@@ -252,6 +252,17 @@ function go(key, from, plot = null) {
   showPlace();
 }
 
+// Fold everything, with ``el`` in sight: where section ``q`` begins, or the widget you were at.
+function foldAll(el, q) {
+  const closing = opened(),
+    left = current;
+  closing.forEach((o) => setOpen(o, false));
+  current = plotShown = null;
+  move([], closing, { el }, Boolean(q));
+  if (left) remember("push");
+  showPlace(q);
+}
+
 const backLink = (w) =>
   w.from &&
   h(

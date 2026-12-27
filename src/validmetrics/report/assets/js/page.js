@@ -67,6 +67,8 @@ function buildPage() {
   addItem("", to(""), h("span", {}, "Overview"));
   addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
   if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
+  for (const key of ["", "conditions"]) items.get(key)?.classList.add("part");
+  SECTIONS.forEach(addSection);
   for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
   for (const p of plots)
     addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));

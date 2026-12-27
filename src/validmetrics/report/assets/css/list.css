@@ -84,24 +84,6 @@ main > .find {
   font-weight: 700;
   margin: 13px 4px 3px;
 }
-.foldline {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-  color: var(--ink2);
-}
-.foldline .chevron {
-  width: 16px;
-  height: 16px;
-}
-.foldline:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
 .item {
   display: flex;
   align-items: center;
@@ -117,6 +99,30 @@ main > .find {
 }
 .item[aria-current="true"] {
   font-weight: 600;
+}
+.item > .chevron {
+  display: none;
+}
+/* A section of the sheet, and below it its checks. One with the cause of another stands to the right. */
+.part {
+  margin-top: 7px;
+  font-weight: 600;
+}
+.part > small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.folds > .chevron {
+  display: block;
+  margin-left: auto;
+  color: var(--ink2);
+}
+.folds[aria-expanded="true"] > .chevron {
+  transform: rotate(-90deg);
+}
+.item.follower {
+  padding-left: 36px;
 }
 .item[aria-current="true"]:hover {
   background: none;

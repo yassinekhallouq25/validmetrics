@@ -53,7 +53,7 @@ function section(q) {
     { class: q.cards ? "cards" : "stack" },
     shown.map((w) => w.el),
   );
-  return h(
+  q.el = h(
     "section",
     { class: "section" },
     h(
@@ -72,6 +72,7 @@ function section(q) {
     ),
     q.stack,
   );
+  return q.el;
 }
 
 // One line for each section that is folded. It unfolds like a widget. The conditions come last.
@@ -94,6 +95,7 @@ function everythingElse() {
       q.unfolded ? q.key?.() : h("span", { class: "clip" }, q.all.map((w) => w.name).join(", ")),
       chevron(q.unfolded ? "up" : "down"),
     );
+    q.el = q.button;
     const content = q.unfolded ? q.all.map((w) => w.el) : [];
     stack.append(
       q.button,
