@@ -7,6 +7,7 @@ import time
 import traceback
 from typing import Any, List, Optional, Sequence
 
+import numpy as np
 import pandas as pd
 
 from ..data import Context, Dataset
@@ -194,7 +195,9 @@ class Check:
             if self._only or self._ignored:
                 ctx = ctx.narrowed(self._only, self._ignored)
             look_for(self.requires, ctx)
-            self._fill_in(res, ctx)
+            # The spread of values up to 1.8e308 is infinite, and their average can be unknown.
+            with np.errstate(over="ignore", invalid="ignore"):
+                self._fill_in(res, ctx)
         except NotApplicable as e:
             res.status, res.summary = NOT_APPLICABLE, str(e)
         except Unavailable as e:

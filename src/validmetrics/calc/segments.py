@@ -11,8 +11,9 @@ from scipy import stats as sps
 from sklearn.tree import DecisionTreeRegressor
 
 from ..wording import fmt_ends
+from .encode import for_trees
 from .kinds import NUM
-from .values import categories, numbers
+from .values import categories
 
 
 @dataclass
@@ -86,7 +87,7 @@ class _Table:
 
     def _number(self, c, s: pd.Series) -> np.ndarray:
         """Missing values get a place below all others, so 'is missing' can be a segment too."""
-        v = numbers(s)
+        v = for_trees(s)
         known = v[np.isfinite(v)]
         if not len(known):
             return np.zeros(len(v))
