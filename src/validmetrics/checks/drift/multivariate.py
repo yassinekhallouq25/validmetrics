@@ -8,11 +8,13 @@ from contextlib import redirect_stderr
 
 import numpy as np
 import pandas as pd
-from joblib import cpu_count  # comes with scikit-learn
+from joblib import cpu_count  # comes with scikit-learn, like threadpoolctl
+from sklearn.base import clone
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import train_test_split
+from threadpoolctl import threadpool_limits
 
 from ...calc.encode import encode
 from ...core import FAIL, WARN, Condition, Measured, Shown, lt
@@ -71,18 +73,16 @@ class MultivariateDrift(DriftCheck):
         # Two halves that test each other, so that every row counts.
         Xa, Xb, ya, yb = train_test_split(X, y, test_size=0.5, stratify=y, random_state=ctx.seed)
         _count_cores_in_silence()
-        first, second = (
-            HistGradientBoostingClassifier(max_iter=60, max_depth=4, random_state=ctx.seed).fit(
-                u, v
+        model = HistGradientBoostingClassifier(max_iter=60, max_depth=4, random_state=ctx.seed)
+        # One thread: more save little here, and wait for each other when the machine is busy.
+        with threadpool_limits(1, "openmp"):
+            first, second = clone(model).fit(Xa, ya), clone(model).fit(Xb, yb)
+            scores = (
+                roc_auc_score(yb, first.predict_proba(Xb)[:, 1]),
+                roc_auc_score(ya, second.predict_proba(Xa)[:, 1]),
             )
-            for u, v in ((Xa, ya), (Xb, yb))
-        )
-        scores = (
-            roc_auc_score(yb, first.predict_proba(Xb)[:, 1]),
-            roc_auc_score(ya, second.predict_proba(Xa)[:, 1]),
-        )
-        auc = max(0.5, float(sum(scores)) / 2)
-        clues = self._clues(first, Xb, yb, cols, ctx.seed) if auc >= 0.55 else []
+            auc = max(0.5, float(sum(scores)) / 2)
+            clues = self._clues(first, Xb, yb, cols, ctx.seed) if auc >= 0.55 else []
         return Measured({"domain_auc": auc}, clues=dict(clues), rows_each=n)
 
     @staticmethod
