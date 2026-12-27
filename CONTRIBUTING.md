@@ -1,5 +1,57 @@
 # Working on the code
 
+## Branches
+
+| Branch | Holds |
+|---|---|
+| `main` | what is released. Nothing is changed here directly |
+| `dev` | what comes next. All work starts from here |
+
+```bash
+git switch dev
+git pull
+# change something, then
+git add -A
+git commit -m "fix(alerts): say since when a check fails"
+git push
+```
+
+A bigger change gets a branch of its own from `dev`, such as `feat/deployment-check`, and a pull request back to `dev`.
+
+## Commits
+
+One change for each commit, with its code, its tests and its documentation. The first line follows [Conventional Commits](https://www.conventionalcommits.org): what kind of change it is, where, and what it does.
+
+| Start | For |
+|---|---|
+| `feat` | something new |
+| `fix` | something that was wrong |
+| `docs` | documentation and examples |
+| `refactor` | the same behaviour with better code |
+| `test` | tests only |
+| `ci` | the automatic tests and releases |
+| `chore` | upkeep, such as a new version |
+
+A `!` before the colon, such as `feat(batch)!:`, says that people have to change their code. Below the first line goes the reason, when it isn't obvious.
+
+## Versions and releases
+
+Every release has a tag such as `v0.14.1`. The numbers follow [Semantic Versioning](https://semver.org). Until 1.0, the middle one goes up for something new or for a change that breaks code, and the last one for fixes.
+
+1. On `dev`, change the number in `src/validmetrics/version.py` and describe the version at the top of `CHANGELOG.md`. Commit both as `chore(release): 0.15.0`.
+2. Open a pull request from `dev` to `main`, and wait for the tests.
+3. Merge it with **Create a merge commit**. The other two ways rewrite the commits, and then `dev` and `main` no longer share them.
+
+The rest happens by itself: when the tests pass on `main`, the tag and the release are made, with the text from the changelog and the package to download. A version that has a tag already is left alone. So never add a tag by hand.
+
+Afterwards, bring `dev` up to date:
+
+```bash
+git switch dev
+git pull origin main
+git push
+```
+
 ## How the code is organised
 
 Everything is in `src/validmetrics/`. Each part may only use itself and those above it in this table, and a test makes sure of that. The one exception is that a single result can show itself as a page.
@@ -47,6 +99,8 @@ pytest
 ruff check      # long lines, unused names, functions that do too much
 ruff format     # one style for all code
 ```
+
+GitHub runs the same on every push, on Linux and Windows, with the oldest and the newest versions: `.github/workflows/ci.yml`.
 
 The folders in `tests/` are those of the package, and each file of checks has its own file there. `samples.py` has the made-up data that several tests use, and `runs/` one real export of each version that stored something else than this one.
 
