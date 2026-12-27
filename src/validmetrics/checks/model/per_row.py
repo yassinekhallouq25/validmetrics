@@ -7,6 +7,7 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
+from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
 from ...calc.values import MISSING, as_str, categories
 from ...wording import fmt_ends
@@ -79,5 +80,5 @@ def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
     top = list(t.value_counts().index[:limit])
     if kind == NUM:
         top.sort(key=lambda name: (name == MISSING, name if name == MISSING else float(name)))
-    t = t.where(t.isin(top), "(other)")
-    return pd.Series(pd.Categorical(t, [*top, "(other)"]), index=s.index)
+    names = [*top, name_of_rest(top)]
+    return pd.Series(pd.Categorical(t.where(t.isin(top), names[-1]), names), index=s.index)

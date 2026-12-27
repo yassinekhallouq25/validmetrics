@@ -184,7 +184,9 @@ function commonOf(values, most) {
   const top = [...seen].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   if (top.length <= most) return { names: top, fold: (v) => v };
   const kept = top.slice(0, most - 1);
-  return { names: [...kept, "(other)"], fold: (v) => (kept.includes(v) ? v : "(other)") };
+  let rest = "(other)";
+  while (kept.includes(rest)) rest = rest.slice(0, -1) + "s)";
+  return { names: [...kept, rest], fold: (v) => (kept.includes(v) ? v : rest) };
 }
 
 function pairWithBoxes(pairs, sides, y, x) {

@@ -8,6 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame01
+from validmetrics.calc.counts import name_of_rest
 
 
 def test_weak_segment_is_found_and_noise_is_not():
@@ -46,6 +47,21 @@ def test_a_segment_in_a_narrow_range():
     assert float(start) == pytest.approx(48.875, abs=0.003)
     names = {item["label"] for item in rep["GroupFairness.lat"].blocks[0]["items"]}
     assert len(names) == 10 and all(len({*name.split(" to ")}) == 2 for name in names), names
+
+
+def test_a_category_can_have_the_name_of_the_rest():
+    rng = np.random.default_rng(0)
+    kinds = [*"abcdefghijklmnop", "(other)", "(other)", "(missing)"]
+    df = frame01(3000, seed=1).assign(kind=rng.choice(kinds, 3000))
+    df["pred"] = np.where(df["kind"] == "(other)", rng.integers(0, 2, 3000), df["y"])
+    rep = vm.Suite("Where", [vm.WeakSegments(), vm.SegmentHeatmap(), vm.GroupFairness("kind")])
+    rep = rep.run(ds(df, prediction="pred"))
+    assert rep.counts["error"] == 0, rep
+    assert "where kind is (other)" in rep["WeakSegments"].summary
+    page = rep.features["kind"]
+    assert page["data"]["labels"][-1] == "(others)" and "(others)" not in page["label"]["labels"]
+    assert "(other)" in page["label"]["labels"]
+    assert name_of_rest(["a"]) == "(other)" and name_of_rest(["(other)"]) == "(others)"
 
 
 def test_cost_replaces_the_score():

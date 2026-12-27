@@ -8,7 +8,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from ..calc.counts import OTHER, histogram
+from ..calc.counts import MOST, histogram
 from ..calc.dates import name_of_period, on_one_clock
 from ..calc.kinds import CAT, NUM, TEXT
 from ..calc.values import as_str, categories, finite, numbers
@@ -71,7 +71,7 @@ def _label_by_value(columns: dict, targets: dict, kind: str, chart: dict) -> Opt
     """Average label within ranges or categories of a feature, for each side that has both."""
     columns = {k: s for k, s in columns.items() if k in targets}
     if kind == CAT:
-        names = [v for v in chart["labels"] if v != OTHER]
+        names = chart["labels"][:MOST]
         out = {k: _mean_by_category(s, targets[k], names) for k, s in columns.items()}
         some = any(v is not None for v in out.get("current", []))
         return {"kind": CAT, "labels": names, **out} if some else None
