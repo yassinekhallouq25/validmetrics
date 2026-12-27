@@ -5,6 +5,7 @@ import pandas as pd
 
 import validmetrics as vm
 from samples import ds, frame
+from validmetrics.checks.quality import links
 
 
 def test_correlation_matrix():
@@ -62,6 +63,41 @@ def test_duplicate_columns():
     pairs = {tuple(row[:2]) for row in res.blocks[0]["rows"]}
     assert pairs == {("a", "copy"), ("g", "renamed"), ("b", "almost")}
     assert res.metrics["duplicate_columns"] == 2
+
+
+def test_a_copy_can_be_saved_in_another_way(recwarn):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"id": rng.permutation(500), "x": rng.normal(size=500)})
+    df["id_text"], df["id_float"], df["x_text"] = (
+        df["id"].map(str),
+        df["id"] * 1.0,
+        df["x"].map(str),
+    )
+    df.loc[3, ["x", "x_text"]] = None
+    df["code"] = df["id"].map("{:03}".format).where(df.index < 499, "?")  # no numbers
+    long = 2**60 + rng.permutation(500)
+    df["long"], df["long_text"] = long, pd.Series(long + 1).map(str)  # equal once they are floats
+    df["empty"] = None
+    res = vm.DuplicateColumns().run(vm.Dataset(df))
+    assert not recwarn.list
+    pairs = {tuple(row[:2]) for row in res.blocks[0]["rows"]}
+    assert pairs == {("id", "id_text"), ("id", "id_float"), ("x", "x_text")}
+
+
+def test_a_wide_table_is_searched_in_one_go(monkeypatch):
+    """A look at every two of 300 columns took 28 s."""
+    rng, looks, same_as = np.random.default_rng(0), [], links._Coded.same_as
+    monkeypatch.setattr(links._Coded, "same_as", lambda *two: looks.append(two) or same_as(*two))
+    columns = {}
+    for i in range(50):
+        columns[f"number {i}"] = rng.normal(size=500)
+        columns[f"rare {i}"] = (rng.random(500) < 0.04).astype(int)
+        columns[f"mostly 0 {i}"] = columns[f"number {i}"] * (rng.random(500) > 0.9)
+    df = pd.DataFrame(columns)
+    df["copy"], df["other names"] = df["number 7"], df["rare 7"].map({0: "no", 1: "yes"})
+    df["almost"] = df["mostly 0 7"].where(rng.random(500) > 0.004, 5)
+    res = vm.DuplicateColumns().run(vm.Dataset(df))
+    assert res.metrics == {"duplicate_columns": 2, "almost_duplicate_columns": 1} and len(looks) < 9
 
 
 def test_copies_are_looked_for_in_all_rows():
