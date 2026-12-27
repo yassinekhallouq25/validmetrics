@@ -31,3 +31,11 @@ def test_dates_and_gaps_can_give_the_label_away():
             res = vm.LabelLeakage().run(ds(df.assign(**{name: one})))
             assert res.status == "fail" and res.summary.startswith(f"{name} alone explains 100%")
             assert res.fix == f'df = df.drop(columns=["{name}"])'
+
+
+def test_rows_that_are_sorted_by_date_have_no_position_of_their_own():
+    df = frame(600)
+    df = df.sort_values("y", kind="stable").assign(when=pd.date_range("2026-01-01", periods=600))
+    res = vm.IdentifierLeakage().run(ds(df, datetime="when"))
+    assert res.summary.startswith("The column when predicts")
+    assert [i["label"] for i in res.blocks[0]["items"]] == ["when"]

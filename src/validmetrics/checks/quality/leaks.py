@@ -93,6 +93,9 @@ class LabelLeakage(DataCheck):
         )
 
 
+POSITION = "row position"
+
+
 class IdentifierLeakage(DataCheck):
     name = "ID or date leakage"
     aka = "identifier label correlation"
@@ -128,19 +131,22 @@ class IdentifierLeakage(DataCheck):
         best, strength = table.index[0], found.metrics["max_id_power"]
         summary = "IDs, dates and position say nothing about the label."
         if strength >= 0.05:
-            summary = f"The {best} predicts {fmt_value(strength, 'pct')} of the label."
+            what = "The row position" if best == POSITION else f"The column {best}"
+            summary = f"{what} predicts {fmt_value(strength, 'pct')} of the label."
         items = [B.item(c, v, flag=sure >= 0.2) for c, v, sure in table.itertuples()]
         return Shown(summary, [B.bars("Predictive power of IDs, dates and position", items, "pct")])
 
     @staticmethod
     def _as_numbers(ds: Dataset) -> pd.DataFrame:
         """The position, ID and date of every row."""
-        out = pd.DataFrame({"row position": np.arange(len(ds), dtype=float)}, index=ds.df.index)
+        out = pd.DataFrame({POSITION: np.arange(len(ds), dtype=float)}, index=ds.df.index)
         if ds.index is not None:
             s = ds.df[ds.index]
             if not pt.is_numeric_dtype(s):
                 s = s.astype(object).map(lambda v: re.sub(r"\D", "", str(v))[-15:])
             out[str(ds.index)] = pd.to_numeric(s, errors="coerce").astype(float)
         if ds.datetime is not None:
-            out[str(ds.datetime)] = seconds(ds.df[ds.datetime])
+            when = out[str(ds.datetime)] = seconds(ds.df[ds.datetime])
+            if abs(when.corr(out[POSITION], method="spearman")) > 0.99:
+                del out[POSITION]  # the rows are sorted by date, so this is the same once more
         return out.loc[:, out.notna().any()]
