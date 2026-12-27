@@ -31,6 +31,12 @@ def test_story_and_feature_pages():
     assert "away" in told(page["story"])
 
 
+def test_page_has_its_icon():
+    page = vm.integrity_suite().run(ds(frame(200, 1))).to_html()
+    icon = re.search(r"data:image/svg\+xml,([^&\"]+)", page)
+    assert icon and "%3Csvg" in icon[1] and "</svg>" not in icon[1]
+
+
 def test_overview_numbers():
     for check, wanted in FIGURES.items():
         assert set(wanted) <= set(getattr(vm, check).labels), check

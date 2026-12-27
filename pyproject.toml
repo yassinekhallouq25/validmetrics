@@ -27,7 +27,7 @@ version = { attr = "validmetrics.version.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-"validmetrics.report" = ["assets/*.html", "assets/css/*", "assets/js/*"]
+"validmetrics.report" = ["assets/*.html", "assets/*.svg", "assets/css/*", "assets/js/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

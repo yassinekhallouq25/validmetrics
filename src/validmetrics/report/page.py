@@ -6,6 +6,7 @@ import html
 import json
 from importlib import resources
 from pathlib import Path
+from urllib.parse import quote
 
 from ..core.status import WORDS
 from ..display.blocks import clean
@@ -41,6 +42,7 @@ def render(payload: dict) -> str:
     page = _asset("report.html")
     parts = {
         "{{title}}": html.escape(payload["title"]),
+        "{{icon}}": quote(_asset("icon.svg")),
         "{{css}}": _joined("css", STYLES),
         "{{js}}": _joined("js", SCRIPTS),
         "{{fallback}}": _fallback(payload),
