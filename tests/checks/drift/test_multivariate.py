@@ -44,3 +44,15 @@ def test_the_feature_that_gives_it_away_knows():
     assert not vm.MultivariateDrift().run(cur, ref).features
     res = vm.MultivariateDrift().run(ds(frame01(seed=1, shift=2)), ref)
     assert "a gives it away most" in res.summary and list(res.features) == ["a"]
+
+
+def test_it_also_knows_under_a_number_or_as_a_text():
+    old, new = (frame01(600, seed=s).assign(note="all is fine") for s in (1, 2))
+    numbered = {"a": 0, "b": 1}
+    moved = [df.rename(columns=numbered) for df in (new.assign(a=new["a"] + 2), old)]
+    res = vm.MultivariateDrift().run(*map(ds, moved))
+    assert "0 gives it away most" in res.summary and list(res.features) == ["0"]
+    texts = [ds(df, text_features="note") for df in (new.assign(note="all is very fine"), old)]
+    res = vm.MultivariateDrift().run(*texts)
+    assert "note: length gives it away most" in res.summary
+    assert res.features["note"][0][0].startswith("Length: Tells the two datasets apart")

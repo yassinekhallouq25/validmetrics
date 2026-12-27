@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import warnings
 from contextlib import redirect_stderr
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,13 @@ def _count_cores_in_silence():
     with warnings.catch_warnings(), redirect_stderr(io.StringIO()):
         warnings.simplefilter("ignore")
         cpu_count(only_physical_cores=True)
+
+
+class _Clue(NamedTuple):
+    column: str
+    feature: str  # what the column belongs to: a text has several, one per property
+    aspect: str
+    drop: float  # of the separation score, when the column is shuffled
 
 
 class MultivariateDrift(DriftCheck):
@@ -82,24 +90,26 @@ class MultivariateDrift(DriftCheck):
                 roc_auc_score(ya, second.predict_proba(Xa)[:, 1]),
             )
             auc = max(0.5, float(sum(scores)) / 2)
-            clues = self._clues(first, Xb, yb, cols, ctx.seed) if auc >= 0.55 else []
-        return Measured({"domain_auc": auc}, clues=dict(clues), rows_each=n)
+            drops = self._drops(first, Xb, yb, ctx.seed) if auc >= 0.55 else []
+        clues = [
+            _Clue(str(c), str(frames.base(c)), frames.aspect(c), float(v))
+            for c, v in sorted(zip(cols, drops), key=lambda t: -t[1])[:12]
+            if v > 0.002
+        ]
+        return Measured({"domain_auc": auc}, clues=clues, rows_each=n)
 
     @staticmethod
-    def _clues(model, X, y, cols, seed) -> list:
-        """(feature, how much the score drops when it is shuffled), the most telling ones first."""
+    def _drops(model, X, y, seed) -> np.ndarray:
+        """How much the score drops when a column is shuffled, for each of them."""
         m = min(len(X), 2000)
-        found = permutation_importance(
-            model, X.iloc[:m], y[:m], scoring="roc_auc", n_repeats=3, random_state=seed
-        )
-        top = sorted(zip(cols, found.importances_mean), key=lambda t: -t[1])[:12]
-        return [(c, float(v)) for c, v in top if v > 0.002]
+        settings = dict(scoring="roc_auc", n_repeats=3, random_state=seed)
+        return permutation_importance(model, X.iloc[:m], y[:m], **settings).importances_mean
 
     def show(self, found):
         auc, blocks = found.metrics["domain_auc"], []
         word = "cannot" if auc < 0.6 else "can partly" if auc < 0.75 else "can clearly"
         if found.clues:
-            items = [B.item(str(c), v) for c, v in found.clues.items()]
+            items = [B.item(c.column, c.drop) for c in found.clues]
             note = "Drop in separation score when the feature is shuffled."
             title = "Features that tell the datasets apart"
             blocks = [B.bars(title, items, "num", note=note, features=True)]
@@ -107,7 +117,8 @@ class MultivariateDrift(DriftCheck):
         said += f"(AUC {fmt_value(auc)}, where 0.5 is a coin flip)."
         notes = {}
         if auc >= 0.6 and found.clues:
-            first = next(iter(found.clues))
-            said += f" {first} gives it away most."
-            notes = {first: [("Tells the two datasets apart best of all features", True)]}
+            first = found.clues[0]
+            said += f" {first.column} gives it away most."
+            text = f"{first.aspect}Tells the two datasets apart best of all features"
+            notes = {first.feature: [(text, True)]}
         return Shown(said, blocks, notes)
