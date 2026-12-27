@@ -103,8 +103,8 @@ class MultivariateDrift(DriftCheck):
             note = "Drop in separation score when the feature is shuffled."
             title = "Features that tell the datasets apart"
             blocks = [B.bars(title, items, "num", note=note, features=True)]
-        return Shown(
-            f"A model {word} tell the two datasets apart "
-            f"(AUC {fmt_value(auc)}, where 0.5 is a coin flip).",
-            blocks,
-        )
+        said = f"A model {word} tell the two datasets apart "
+        said += f"(AUC {fmt_value(auc)}, where 0.5 is a coin flip)."
+        if auc >= 0.6 and found.clues:
+            said += f" {next(iter(found.clues))} gives it away most."
+        return Shown(said, blocks)
