@@ -93,6 +93,7 @@ class Monitor:
             now = self.reference.like(batch)
         newest = _newest(now)
         when = utc(at) if at is not None else newest or utc(datetime.now(timezone.utc))
+        when = when.floor("us")  # Python knows nothing smaller
         runs = self._runs(before=when)
         suite = self._for(runs, at)
         if len(now):

@@ -53,6 +53,20 @@ def test_any_kind_of_column_survives(tmp_path):
     assert [type(v) for v in back["mixed"][:2]] == [int, str]
 
 
+@pytest.mark.parametrize("zone", [None, "Europe/Paris"])
+@pytest.mark.parametrize("step", ["250ms", "333333us", "333333333ns"])
+def test_dates_with_parts_of_a_second_survive(tmp_path, step, zone):
+    """Most of them have some, and a few fall on a whole second."""
+    when = pd.Series(pd.date_range("2026-03-29", periods=200, freq=step, tz=zone))
+    when[7] = None
+    df = frame01(200).assign(when=when)
+    path = vm.Reference(vm.Dataset(df, "y", datetime="when")).save(tmp_path / "r")
+    back = vm.Reference.load(path).dataset.df["when"]
+    assert back.isna().equals(when.isna()) and (back == when)[when.notna()].all()
+    assert str(back.dt.tz) == str(when.dt.tz)
+    assert vm.Monitor(path, history=tmp_path / "runs").check(df).report.counts["error"] == 0
+
+
 def test_reference_says_what_it_cannot_do(tmp_path, model):
     with pytest.raises(ValueError, match="can't keep"):
         vm.Reference(pd.DataFrame({"a": [[1], [2]]})).save(tmp_path / "r")

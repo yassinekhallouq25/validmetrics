@@ -42,11 +42,18 @@ def timestamps(s: pd.Series) -> pd.Series:
         when = _from_numbers(s)
     else:
         t = strings(with_places(s))
-        when = _read(_year_first(t))
+        when = from_iso(_year_first(t), errors="coerce")
         if when.notna().mean() < 0.5:  # such as "1 March 2024"
             when = pd.to_datetime(t, errors="coerce", utc=True)
         when = when.reindex(range(len(s))).set_axis(s.index)
     return when.dt.tz_localize("UTC") if when.dt.tz is None else when
+
+
+def from_iso(t: pd.Series, errors: str = "raise") -> pd.Series:
+    """Texts that start with the year as dates in UTC. Some can have a time, or parts of a second,
+    and others not."""
+    mixed = {} if pd.__version__.startswith("1.") else {"format": "ISO8601"}
+    return pd.to_datetime(t, errors=errors, utc=True, **mixed)
 
 
 def date_of(v: Any) -> Optional[pd.Timestamp]:
@@ -88,12 +95,6 @@ def seconds(s: pd.Series) -> pd.Series:
     """The dates as numbers that grow with time, and NaN for what can't be read."""
     when = timestamps(s).dt.tz_convert("UTC")
     return (when - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds()
-
-
-def _read(t: pd.Series) -> pd.Series:
-    """Strings that start with the year, some with a time and some without."""
-    mixed = {} if pd.__version__.startswith("1.") else {"format": "ISO8601"}
-    return pd.to_datetime(t, errors="coerce", utc=True, **mixed)
 
 
 def _from_numbers(s: pd.Series) -> pd.Series:

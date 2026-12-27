@@ -16,6 +16,7 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
+from ..calc.dates import from_iso
 from ..checks import FeatureImportance
 from ..core import SKIP
 from ..data import Context, Dataset
@@ -213,9 +214,8 @@ def _packed(name, s: pd.Series) -> dict:
 def _unpacked(column: dict) -> tuple:
     values, kind = column["values"], column["type"]
     if kind.startswith("datetime64"):
-        when = pd.to_datetime(pd.Series(values, dtype=object), utc="," in kind)
-        zone = kind.partition(", ")[2].rstrip("]")
-        return column["name"], when.dt.tz_convert(zone) if zone else when
+        when, zone = from_iso(pd.Series(values, dtype=object)), kind.partition(", ")[2].rstrip("]")
+        return column["name"], when.dt.tz_convert(zone or None)
     s = pd.Series(values, dtype=object)
     if kind != "object":
         s = s.astype("float64" if kind.startswith("float") else kind)
