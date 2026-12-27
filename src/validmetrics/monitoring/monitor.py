@@ -89,8 +89,8 @@ class Monitor:
         else:
             now = self.reference.like(batch)
         newest = _newest(now)
-        when = utc(at) if at is not None else newest or utc(datetime.now(timezone.utc))
-        when = when.floor("us")  # Python knows nothing smaller
+        when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
+        when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         runs = self._runs(before=when)
         suite = self._for(runs, at)
         if len(now):
@@ -205,7 +205,7 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     runs, every = history.latest(name), length_of_time(every)
     if not runs:
         return "No batch has come yet."
-    last, now = utc(runs[-1]["at"]), utc(now or datetime.now(timezone.utc))
+    last, now = utc(runs[-1]["local"]), utc(now or datetime.now(timezone.utc))
     if (now - last) <= LATE * every:
         return ""
     form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
@@ -217,7 +217,7 @@ def _newest(ds: Dataset) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    when = timestamps(ds.df[ds.datetime]).dt.tz_convert("UTC")
+    when = timestamps(ds.df[ds.datetime])
     when = when[when <= utc(datetime.now(timezone.utc)) + pd.Timedelta("1D")]
     return when.max() if when.notna().any() else None
 

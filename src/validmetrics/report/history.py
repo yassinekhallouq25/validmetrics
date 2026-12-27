@@ -61,13 +61,14 @@ class History:
     # ---- storing ----
 
     def add(self, report: Report, at: Optional[datetime] = None, tags: Optional[dict] = None):
-        """Store a report. ``at`` is the time the batch belongs to (default: when it ran)."""
-        when = at or report.created
+        """Store a report. ``at`` is the time the batch belongs to (default: when it ran). The pages
+        show it in its own time zone."""
+        when = at or report.created.astimezone()
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
-        when = when.astimezone(timezone.utc)
         entry = report.to_dict()
         entry["at"], entry["tags"] = when.isoformat(), tags or {}
+        when = when.astimezone(timezone.utc)
         text = json.dumps(entry, ensure_ascii=False, allow_nan=False)
         slug = re.sub(r"[^a-z0-9]+", "-", report.name.lower()).strip("-") or "run"
         return self.store.write(f"{when.strftime('%Y%m%dT%H%M%S%f')}-{slug}", text)

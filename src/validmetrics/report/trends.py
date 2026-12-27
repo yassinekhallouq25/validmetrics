@@ -19,7 +19,7 @@ def over_time(runs: List[dict], compact: bool = False) -> dict:
     suites = sorted({r["name"] for r in runs})
     if len(suites) > 1:
         raise ValueError(f"Several suites are stored here; pass name= one of {suites}")
-    stamps = [datetime.fromisoformat(r["at"]) for r in runs]
+    stamps = [datetime.fromisoformat(r["local"]) for r in runs]
     daily = len({s.date() for s in stamps}) == len(stamps)
     ticks = [s.strftime("%d %b" if daily else "%d %b %H:%M") for s in stamps]
     # Every run judges another batch, but often against the same reference.
