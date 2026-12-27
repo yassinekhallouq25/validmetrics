@@ -97,6 +97,8 @@ Everything that you don't name is a feature. So name the columns that aren't, ab
 
 A model gets the features as a table, in the order of your columns. If it was trained on fewer of them, list those in `features`. If you prepare the data before it reaches the model, pass the whole scikit-learn pipeline as `model`, or store the predictions.
 
+It makes no difference how a column is stored. Numbers and dates are read as such, also when they come from a database as `Decimal` or as Python objects, and 1, 1.0 and `True` are the same value on two sides. Your model, your own rules and your own costs still get the table exactly as you passed it.
+
 ### Without a model
 
 Point to the predictions that you stored:
@@ -376,7 +378,7 @@ What `measure` can ask `ctx` for:
 
 | Name | Gives |
 |---|---|
-| `ctx.current`, `ctx.reference` | the datasets, with the table in `.df` and the roles in `.label`, `.features` and so on. Without a reference, that one is `None` |
+| `ctx.current`, `ctx.reference` | the datasets, with the table in `.df`, exactly your own one in `.given`, and the roles in `.label`, `.features` and so on. Without a reference, that one is `None` |
 | `ctx.model`, `ctx.task`, `ctx.classes` | the model, what it predicts, and its classes with the positive one last |
 | `ctx.predictions.scored()` | the rows with both a label and a prediction, as `.y` and `.pred`. For the reference: `scored("reference")` |
 | `ctx.predictions.chances()` | the rows with both a label and probabilities, as `.y` and `.proba`, with one column for each of `ctx.classes` |
