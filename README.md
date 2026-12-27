@@ -6,6 +6,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/yassinekhallouq25/validmetrics/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/yassinekhallouq25/validmetrics/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/yassinekhallouq25/validmetrics/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/yassinekhallouq25/validmetrics?color=8250df"></a>
   <img alt="Python 3.9 or newer" src="https://img.shields.io/badge/python-3.9%2B-3b55e6">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1f9d6b"></a>
   <img alt="Works with pandas and scikit-learn" src="https://img.shields.io/badge/works%20with-pandas%20%7C%20scikit--learn-d99a1c">

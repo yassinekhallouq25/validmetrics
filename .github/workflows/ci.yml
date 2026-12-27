@@ -1,0 +1,151 @@
+# Tests every push, and turns each new version on main into a release.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same place stops the tests of the one before. On main, each one finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  style:
+    name: Style
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      # Fixed versions, so that a new one can't fail code that nobody touched.
+      - run: pip install ruff==0.16.9
+      - run: ruff check
+      - run: ruff format --check
+      - run: npx --yes prettier@3.10.2 --print-width 100 --check "src/**/*.{js,css}"
+
+  tests:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # one failure should not hide the others
+      matrix:
+        include:
+          # Newer versions of Ubuntu have no Python 3.9 any more.
+          - {os: ubuntu-24.04, python: "3.9"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.14"}
+          - {os: windows-latest, python: "3.9"}
+          - {os: windows-latest, python: "3.14"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest
+
+  oldest:
+    name: Oldest libraries
+    runs-on: ubuntu-24.04 # the last one with Python 3.9
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.9"
+      # The lowest versions that pyproject.toml allows.
+      - run: pip install -e . pytest "numpy==1.22.*" "pandas==1.5.*" "scipy==1.8.*" "scikit-learn==1.1.*"
+      - run: pytest
+
+  mlflow:
+    name: With MLflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[mlflow]" pytest
+      - run: pytest tests/integrations
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install build
+      - run: python -m build
+      - name: Install it as anyone would, and make a report
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cp examples/quickstart.py /tmp
+          cd /tmp
+          clean/bin/python quickstart.py
+          clean/bin/validmetrics --help
+          test -s report.html
+          test -s trends.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [style, tests, oldest, mlflow, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to add the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is this version new?
+        id: version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/validmetrics/version.py)
+          test -n "$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "v$version is out already, so there is nothing to release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            # Its part of the changelog becomes the text of the release, with links that work there.
+            awk -v title="## $version" '$0 == title {on = 1; next} /^## / {on = 0} on' \
+              CHANGELOG.md | sed -E "s#\]\(([^):]+)\)#](https://github.com/$GITHUB_REPOSITORY/blob/v$version/\1)#g" \
+              > notes.md
+            test -s notes.md
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: dist
+          path: dist
+      - name: Add the tag and the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
