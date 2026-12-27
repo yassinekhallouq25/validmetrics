@@ -190,6 +190,19 @@ def test_html_is_safe_and_json_is_strict(tmp_path):
     json.loads(rep.to_json(tmp_path / "r.json"), parse_constant=lambda c: pytest.fail(c))
 
 
+def test_a_report_without_results_says_why(tmp_path):
+    """Checks for another kind of data are left out, and sometimes that is all of them."""
+    amounts = vm.Suite("Errors", [vm.RegressionQuality(), vm.RegressionErrors()])
+    rep = amounts.run(ds(frame01().assign(p=lambda d: d["y"]), prediction="p"))
+    assert rep.results == [] and not rep.passed
+    why = "No check fits these data. Prediction quality only applies to regression."
+    assert repr(rep).startswith(f"Errors: {why}") and rep._payload()["story"][0].startswith(why)
+    with pytest.raises(vm.ValidationFailed, match="Nothing was judged. No check fits"):
+        rep.raise_if_failed()
+    assert "No check fits" in rep.to_html()
+    assert repr(vm.Suite("Empty", []).run(frame01())) == "Empty: There are no checks."
+
+
 def test_every_suite_gives_strict_json():
     cur, ref = frame(300, 1), frame(300, 2)
     cur["when"] = ref["when"] = pd.date_range("2026-01-01", periods=300)

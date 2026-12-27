@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import permutations
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 from ..core import FAIL, INFO, PASS, SKIP, WARN, CheckResult, no_worse_than_reference
 from ..wording import listed, says, small
@@ -26,11 +26,14 @@ QUALITY = {
 }
 
 
-def story(results: list, pages: dict) -> list:
+def story(results: list, pages: dict, unfit: Optional[dict] = None) -> list:
     """In parts: a text, or a pair of a name and the address of its widget.
 
     pages: what is known about each feature, by name
+    unfit: see ``why_not_judged``
     """
+    if not results:
+        return [why_not_judged(results, unfit)]
     main, weak = _main_point(results, pages), [r for r in results if r.weak]
     if not weak:
         return main
@@ -109,8 +112,16 @@ def _below_the_limit(poor: list, moved: bool) -> str:
     return "Quality misses your limit."
 
 
-def why_not_judged(results: list) -> str:
-    """The reason when no check gave a verdict."""
+def why_not_judged(results: list, unfit: Optional[dict] = None) -> str:
+    """The reason when no check gave a verdict.
+
+    unfit: {check that is for another kind of data: why}
+    """
+    if not results:
+        if not unfit:
+            return "There are no checks."
+        whys = [f"{name} {small(why)}." for name, why in unfit.items()]
+        return " ".join(["No check fits these data.", *whys[:3]])
     reasons = Counter(r.summary for r in results if r.status == SKIP)
     skipped, every = sum(reasons.values()), len(results)
     if not skipped:

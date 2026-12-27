@@ -62,6 +62,9 @@ const logo = () =>
     ].map(([kind, x, width]) => s("rect", { class: kind, x, y: 49, width, height: 10, rx: 2 })),
   );
 
+const top = () =>
+  h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton));
+
 function buildPage() {
   const to = (key) => () => go(key, "list");
   addPart("", to(""), streaksIcon(), "Overview");
@@ -86,12 +89,7 @@ function buildPage() {
   );
   const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
     side = h("div", { class: "side" }, kinds, list, KEYS);
-  app.append(
-    h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton)),
-    strip(),
-    h("div", { class: "panes" }, side, results),
-    toList,
-  );
+  app.append(top(), strip(), h("div", { class: "panes" }, side, results), toList);
   // Where there is no room for the list, the search stands above the results.
   const slim = matchMedia("(max-width: 980px)");
   const placeSearch = () => (compact || slim.matches ? results.prepend(find) : list.before(find));
@@ -113,6 +111,8 @@ function buildPage() {
 
 root.classList.toggle("compact", compact);
 if (multi) buildPage();
+else if (!checks.length)
+  app.append(top()); // no check fits the data, and the heading says why
 else {
   // A report of one check is one open widget.
   const [w] = widgets.values();

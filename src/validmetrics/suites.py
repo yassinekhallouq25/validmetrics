@@ -7,7 +7,7 @@ from collections import Counter
 from typing import Any, List, Optional, Sequence, Union
 
 from . import checks as C
-from .core import NOT_APPLICABLE, Check, CheckResult
+from .core import NOT_APPLICABLE, Check
 from .data import Context
 from .report import Report, feature_profiles
 from .snippets import source
@@ -82,7 +82,7 @@ class Suite:
         if not any(c.compares for c in self.checks):  # then the report is about one dataset too
             reference = None
         ctx = Context.of(current, reference, model, seed, positive, threshold, examples)
-        results = self._results(ctx)
+        results, unfit = self._results(ctx)
         two = ctx.task == "classification" and len(ctx.classes) == 2
         meta = {
             "current_rows": len(ctx.current),
@@ -98,13 +98,16 @@ class Suite:
             "threshold": threshold,
             "positive": ctx.classes[1] if two and ctx.predictions.known() else None,
             "about": {str(k): str(v) for k, v in (about or {}).items()},
+            "unfit": unfit,
         }
         return Report(self.name, results, meta, features=feature_profiles(ctx))
 
-    def _results(self, ctx: Context) -> List[CheckResult]:
-        """What every check found, with code that works for this suite and its report."""
-        found = [(i, c.evaluate(ctx)) for i, c in enumerate(self.checks)]
-        found = [(i, r) for i, r in found if r.status != NOT_APPLICABLE]
+    def _results(self, ctx: Context) -> tuple:
+        """(what every check found, with code that works for this suite and its report, and the name
+        of each check that is for another kind of data: why)."""
+        every = [(i, c.evaluate(ctx)) for i, c in enumerate(self.checks)]
+        unfit = {r.name: r.summary for _, r in every if r.status == NOT_APPLICABLE}
+        found = [(i, r) for i, r in every if r.status != NOT_APPLICABLE]
         ids, keys = (Counter(getattr(r, k) for _, r in found) for k in ("id", "key"))
         for k, (i, r) in enumerate(found):
             called = r.id if ids[r.id] == 1 else r.key
@@ -116,7 +119,7 @@ class Suite:
         both = (numbered([getattr(r, k) for r in out]) for k in ("key", "name"))
         for r, key, name in zip(out, *both):
             r.key, r.name = key, name
-        return out
+        return out, unfit
 
 
 # ---- ready-made ----

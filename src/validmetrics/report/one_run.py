@@ -17,7 +17,7 @@ def one_run(report, compact: bool = False) -> dict:
     meta, pages = report.meta, _feature_pages(report)
     names = Names(meta.get("current_name"), meta.get("reference_name"))
     related, causes = same_features(pages), same_cause(pages)
-    said = story(report.results, pages)
+    said = story(report.results, pages, meta.get("unfit"))
     return {
         "title": report.name,
         "facts": [*_facts(meta, names), ["Run", report.created.astimezone().strftime(TIME)]],

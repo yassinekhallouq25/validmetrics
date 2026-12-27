@@ -16,7 +16,6 @@ from .data import Dataset
 from .monitoring import Monitor, Reference
 from .monitoring.monitor import overdue
 from .report import History, ValidationFailed
-from .report.story import why_not_judged
 from .suites import SUITES
 
 
@@ -212,7 +211,7 @@ def _run(a) -> int:
     if a.fail_on == "never":
         return 0
     if not report.judged:
-        return _cant(f"Nothing was judged. {why_not_judged(report.results)}")
+        return _cant(f"Nothing was judged. {report.why_not_judged}")
     try:
         report.raise_if_failed(warnings=a.fail_on == "warn")
     except ValidationFailed:

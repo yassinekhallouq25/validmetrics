@@ -56,6 +56,11 @@ class Report:
         return sum(r.status not in (SKIP, INFO) for r in self.results)
 
     @property
+    def why_not_judged(self) -> str:
+        """The reason when no check gave a verdict, and empty when one did."""
+        return "" if self.judged else why_not_judged(self.results, self.meta.get("unfit"))
+
+    @property
     def passed(self) -> bool:
         """True when something was judged and nothing failed or crashed. Warnings do not count."""
         return self.judged > 0 and self.status not in (FAIL, ERROR)
@@ -84,7 +89,7 @@ class Report:
         if why:
             raise ValidationFailed("\n".join(why))
         if not self.judged:
-            raise ValidationFailed(f"Nothing was judged. {why_not_judged(self.results)}")
+            raise ValidationFailed(f"Nothing was judged. {self.why_not_judged}")
         return self
 
     def __getitem__(self, name: str) -> CheckResult:
@@ -98,6 +103,7 @@ class Report:
     def __repr__(self) -> str:
         words = ONE if self.counts[WARN] == 1 else WORDS
         said = ", ".join(f"{n} {words[s]}" for s, n in self.counts.items() if n)
+        said = said or self.why_not_judged
         width = max((len(r.name) for r in self.results), default=0)
         lines = [
             f"  {s:<5} {r.name:<{width}}  {r.summary}"
