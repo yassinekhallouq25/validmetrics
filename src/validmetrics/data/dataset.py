@@ -14,6 +14,13 @@ from ..calc.storage import plain, with_columns
 from . import mixups
 
 
+def _names(columns) -> list:
+    """The names of columns, from any kind of list. One name alone counts as a list of one."""
+    if columns is None:
+        return []
+    return list(columns) if is_list_like(columns) else [columns]
+
+
 class Dataset:
     """A DataFrame plus the role each column plays.
 
@@ -53,11 +60,14 @@ class Dataset:
             raise ValueError("Column names must be unique")
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
+        mixups.reject_values(
+            label=label, prediction=prediction, proba=proba, datetime=datetime, index=index
+        )
 
         self.df, self.given = with_columns(df, {c: plain(df[c]) for c in df.columns}), df
         self.label = label
-        self.cat_features = list(cat_features or [])
-        self.text_features = list(text_features or [])
+        self.cat_features = _names(cat_features)
+        self.text_features = _names(text_features)
         self.datetime = datetime
         self.index = index
         self.prediction = prediction
@@ -67,7 +77,7 @@ class Dataset:
 
         roles = [c for _, c in self._roles()]
         self.features = (
-            [c for c in df.columns if c not in roles] if features is None else list(features)
+            [c for c in df.columns if c not in roles] if features is None else _names(features)
         )
         self.inputs = self.features  # what the model gets, also when a check looks at fewer
         wanted = [*roles, *self.features, *self.cat_features, *self.text_features]
@@ -79,11 +89,7 @@ class Dataset:
     @property
     def proba_columns(self) -> list:
         """The columns with probabilities, however ``proba`` names them."""
-        if self.proba is None:
-            return []
-        if isinstance(self.proba, dict):
-            return list(self.proba.values())
-        return list(self.proba) if is_list_like(self.proba) else [self.proba]
+        return _names(self.proba.values() if isinstance(self.proba, dict) else self.proba)
 
     def _roles(self) -> list:
         """(role, column) for each column that is no feature. The answers come first."""

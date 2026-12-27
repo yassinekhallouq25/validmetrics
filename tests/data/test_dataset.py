@@ -20,6 +20,24 @@ def test_dataset_rejects_bad_input():
         vm.Dataset([1, 2])
 
 
+@pytest.mark.parametrize("form", ["g", pd.Index(["g"]), np.array(["g"]), ("g",), {"g": 1}.keys()])
+def test_columns_can_be_listed_in_any_way(form):
+    """``df.select_dtypes("object").columns`` is an Index, and one name alone is a list of one."""
+    df = frame(100)
+    roles = dict(cat_features=form, text_features=form, features=form, proba=form)
+    for role, given in roles.items():
+        data = vm.Dataset(df, **{role: given})
+        assert (data.proba_columns if role == "proba" else getattr(data, role)) == ["g"], role
+
+
+@pytest.mark.parametrize("role", ["label", "prediction", "proba", "datetime", "index"])
+def test_the_name_of_a_column_and_not_its_values(role):
+    df = frame(100)
+    for values in (df["a"], df["a"].to_numpy(), *([] if role == "proba" else [["a"]])):
+        with pytest.raises(TypeError, match=f"^{role} takes the name of a column"):
+            vm.Dataset(df, **{role: values})
+
+
 def test_a_column_has_one_role():
     """A model that is compared with itself, or that is given the answer, looks perfect."""
     df = frame01().assign(p=0.5, q=0.5, when=pd.Timestamp("2026-01-01"))
