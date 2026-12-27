@@ -207,7 +207,10 @@ def _packed(name, s: pd.Series) -> dict:
     kind = {"type": str(s.dtype)}
     if isinstance(s.dtype, pd.CategoricalDtype):
         kind = {"type": "category", "of": str(s.dtype.categories.dtype)}
-    values = [None if gap else _plain(v) for v, gap in zip(s.astype(object), s.isna())]
+    try:
+        values = [None if gap else _plain(v) for v, gap in zip(s.astype(object), s.isna())]
+    except ValueError as e:
+        raise ValueError(f"{e}: {source(name)}") from None
     return {"name": _plain(name), **kind, "values": values}
 
 

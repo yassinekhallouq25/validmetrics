@@ -81,7 +81,7 @@ def test_a_type_that_only_a_newer_pandas_knows(tmp_path, kind):
 
 
 def test_reference_says_what_it_cannot_do(tmp_path, model):
-    with pytest.raises(ValueError, match="can't keep"):
+    with pytest.raises(ValueError, match=r"can't keep \[1\]. Leave its column out .*: \"a\""):
         vm.Reference(pd.DataFrame({"a": [[1], [2]]})).save(tmp_path / "r")
     taken = vm.Dataset(frame01(300).assign(prediction=1.0), "y")
     with pytest.raises(ValueError, match="already"):
