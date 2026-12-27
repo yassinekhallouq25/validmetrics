@@ -11,7 +11,7 @@ from sklearn.linear_model import LogisticRegression
 import validmetrics as vm
 from samples import REPO, ds, frame, frame01, told
 from validmetrics.report.gauges import FIGURES, zones
-from validmetrics.report.story import QUALITY
+from validmetrics.report.story import QUALITY, SAME_PROBLEM, same_cause
 from validmetrics.report.terms import TERMS
 
 
@@ -61,6 +61,26 @@ def test_problems_lead_to_each_other():
     assert related["NewCategories"]["SpellingVariants"] == ["g"]
     assert all(one in related[other] for one, found in related.items() for other in found)
     assert related["DuplicateRows"] == {}
+
+
+def test_problems_with_the_same_cause():
+    def notes(*checks):
+        return {"notes": [{"check": c, "bad": True} for c in checks]}
+
+    gaps = ("MissingValues", "NewMissingValues")
+    one = {"a": notes(*gaps, "FeatureDrift")}
+    assert same_cause(one) == dict.fromkeys(gaps, "MissingValues")
+    more = {**one, "b": notes("NewMissingValues")}
+    assert len(same_cause(more)) == 2  # one has all features of the other
+    assert same_cause({**more, "c": notes("MissingValues")}) == {}
+    assert same_cause({"a": {"notes": [{"check": c, "bad": False} for c in gaps]}}) == {}
+    assert all(hasattr(vm, name) for pair in SAME_PROBLEM for name in pair)
+    cur, ref = frame(1500, 1), frame(1500, 2)
+    cur.loc[:200, "g"] = "X "
+    page = vm.full_suite().run(ds(cur), ds(ref))._payload()
+    causes = {c["id"]: c["cause"] for c in page["checks"]}
+    assert causes["SpellingVariants"] == causes["NewCategories"] == "SpellingVariants"
+    assert causes["DuplicateRows"] is None
 
 
 def words_of(found):

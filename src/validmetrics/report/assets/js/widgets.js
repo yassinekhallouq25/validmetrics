@@ -18,6 +18,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     sign,
     h("span", {}, name),
     tag && h("small", {}, tag),
+    about.check?.cause && h("small", { class: "same" }, "same cause"),
   );
   // A step folds this widget. Its click must not go on and open it again.
   w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
@@ -266,15 +267,32 @@ const backLink = (w) =>
 // ---- one by one: the neighbors of a widget ----
 
 const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
-const beside = (w) =>
-  w === conditions
-    ? []
-    : [...w.el.parentElement.children].map(widgetOf).filter((o) => o && o !== conditions);
+
+// Problems with the same cause stand together: the most serious one leads, the others follow it.
+function byCause(list) {
+  const first = new Map(); // by cause
+  for (const w of list) {
+    const { cause } = w.check;
+    w.leader = (cause && first.get(cause)) || null;
+    if (cause && !w.leader) first.set(cause, w);
+    w.el.classList.toggle("follower", Boolean(w.leader));
+  }
+  return leaders(list).flatMap((w) => [w, ...list.filter((o) => o.leader === w)]);
+}
+const leaders = (list) => list.filter((w) => !w.leader);
+
+// Where a widget stands, and what comes before and after it. Followers are part of their leader.
+function neighbors(w) {
+  if (w === conditions) return { of: 1 };
+  const there = [...w.el.parentElement.children].map(widgetOf),
+    all = leaders(there.filter((o) => o && o !== conditions)),
+    at = all.indexOf(w.leader || w);
+  return { before: w.leader || all[at - 1], after: all[at + 1], at: at + 1, of: all.length };
+}
 
 function pagerOf(w) {
-  const all = beside(w),
-    i = all.indexOf(w);
-  if (all.length < 2) return [];
+  const { before, after, at, of } = neighbors(w);
+  if (of < 2) return [];
   const step = (to, way, word, key) =>
     h(
       "button",
@@ -289,8 +307,8 @@ function pagerOf(w) {
       chevron(way),
     );
   return [
-    step(all[i - 1], "left", "Previous", "←"),
-    h("span", {}, `${i + 1} of ${all.length}`),
-    step(all[i + 1], "right", "Next", "→"),
+    step(before, "left", "Previous", "←"),
+    h("span", {}, `${at} of ${of}`),
+    step(after, "right", "Next", "→"),
   ];
 }

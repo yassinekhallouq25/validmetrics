@@ -144,6 +144,33 @@ def _shared_cause(results: list, drifted: list) -> list:
     return [" The model relies on ", *links, f", which {verb} among the drifted features."]
 
 
+# Checks that see one and the same problem from two sides.
+SAME_PROBLEM = (
+    ("MissingValues", "NewMissingValues"),
+    ("SpellingVariants", "NewCategories"),
+    ("FeatureDrift", "MultivariateDrift"),
+    ("Outliers", "OutOfRange"),
+)
+
+
+def same_cause(pages: dict) -> dict:
+    """{check: a name that it shares with the check that found the same problem}.
+
+    Both have to be about the same features: all of those in one are in the other as well.
+    """
+    found: dict = {}
+    for name, page in pages.items():
+        for n in page["notes"]:
+            if n["bad"]:
+                found.setdefault(n["check"], set()).add(name)
+    out = {}
+    for one, other in SAME_PROBLEM:
+        a, b = found.get(one, set()), found.get(other, set())
+        if a and b and (a <= b or b <= a):
+            out[one] = out[other] = one
+    return out
+
+
 def same_features(pages: dict) -> dict:
     """{check: {another one that found a problem in the same features: those features}}."""
     out: dict = {}

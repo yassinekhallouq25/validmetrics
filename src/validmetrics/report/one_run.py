@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from ..core import CheckResult
 from ..wording import Names, fmt_value, plural
 from .gauges import figures, gauges
-from .story import same_features, story
+from .story import same_cause, same_features, story
 
 TIME = "%d %b %Y, %H:%M"
 
@@ -14,11 +16,12 @@ def one_run(report, compact: bool = False) -> dict:
     """What the page needs to show one run. ``compact`` is the layout for a notebook."""
     meta, pages = report.meta, _feature_pages(report)
     names = Names(meta.get("current_name"), meta.get("reference_name"))
-    related, said = same_features(pages), story(report.results, pages)
+    related, causes = same_features(pages), same_cause(pages)
+    said = story(report.results, pages)
     return {
         "title": report.name,
         "facts": [*_facts(meta, names), ["Run", report.created.astimezone().strftime(TIME)]],
-        "checks": [_check_page(r, related.get(r.id, {})) for r in report.results],
+        "checks": [_check_page(r, related.get(r.id, {}), causes.get(r.id)) for r in report.results],
         "mode": "report",
         "alone": not meta.get("reference_rows"),  # one dataset, compared with nothing
         "features": pages,
@@ -78,7 +81,7 @@ def _feature_pages(report) -> dict:
     return pages
 
 
-def _check_page(r: CheckResult, related: dict) -> dict:
+def _check_page(r: CheckResult, related: dict, cause: Optional[str]) -> dict:
     metrics, judged = [], gauges(r)
     for k, v in r.metrics.items():
         label, fmt = r.labels.get(k, (k, "num"))
@@ -99,6 +102,7 @@ def _check_page(r: CheckResult, related: dict) -> dict:
         "fix": r.fix,
         "accept": r.accept,
         "related": list(related.items()),
+        "cause": cause,
         "blocks": r.blocks,
         "detail": r.detail,
     }

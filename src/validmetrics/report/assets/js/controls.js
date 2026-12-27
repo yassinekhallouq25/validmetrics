@@ -61,11 +61,11 @@ const tabs = new Map(
 
 // The arrow keys go from the open widget to its neighbors, or into the first one.
 function walk(by) {
-  const all = current
-    ? beside(current)
-    : [...sheet.querySelectorAll(".stack > .widget")].map(widgetOf);
-  const to = all[current ? all.indexOf(current) + by : 0];
-  if (to && (current || by > 0)) go(to.key, "step");
+  const { before, after } = current
+    ? neighbors(current)
+    : { after: widgetOf(sheet.querySelector(".stack > .widget")) };
+  const to = by > 0 ? after : before;
+  if (to) go(to.key, "step");
 }
 function onKey(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;

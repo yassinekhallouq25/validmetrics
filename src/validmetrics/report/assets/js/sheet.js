@@ -20,17 +20,19 @@ const SECTIONS = [
 ].filter((q) => q.all.length);
 
 function section(q) {
-  const wanted = q.all.filter(fits);
-  if (!wanted.length) return null;
+  const fitting = q.all.filter(fits),
+    wanted = q.inTurn ? byCause(fitting) : fitting,
+    n = leaders(wanted).length;
+  if (!n) return null;
   const long = !narrowed() && wanted.length > q.first + 2,
     shown = long && !q.unfolded ? wanted.slice(0, q.first) : wanted;
   const start =
     q.inTurn &&
-    wanted.length > 1 &&
+    n > 1 &&
     h(
       "button",
       { class: "start", type: "button", onclick: () => go(wanted[0].key, "step") },
-      `Go through the ${wanted.length} problems`,
+      `Go through the ${n} problems`,
       chevron("right"),
     );
   q.button =
@@ -57,7 +59,13 @@ function section(q) {
     h(
       "header",
       {},
-      h("h2", {}, q.title, " ", h("small", {}, wanted.length)),
+      h(
+        "h2",
+        {},
+        q.title,
+        " ",
+        h("small", {}, n < wanted.length ? `${n}, seen by ${wanted.length} checks` : n),
+      ),
       q.key?.(),
       start,
       q.button,

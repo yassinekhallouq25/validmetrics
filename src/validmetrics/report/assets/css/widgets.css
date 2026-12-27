@@ -363,6 +363,38 @@
   grid-column: 2;
   color: var(--ink2);
 }
+/* Another check that sees the problem above it takes one line, a little to the right. */
+.same {
+  display: none;
+}
+.follower .same {
+  display: inline;
+}
+.widget.follower:not(.open) {
+  display: grid;
+  grid-template: "head finding" auto / minmax(150px, 290px) minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 0 50px 0 28px;
+  border-top-color: transparent;
+}
+.widget.follower:not(.open) > .glance {
+  display: none;
+}
+.widget.follower:not(.open) > .finding {
+  grid-area: finding;
+  padding: 3px 0 10px;
+}
+.widget.follower:not(.open) .head {
+  padding: 3px 0 10px 16px;
+}
+.widget.follower:not(.open) .head > .chevron {
+  top: 7px;
+}
+.widget.follower:not(.open) h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
 /* In a narrow sheet the finding stands below the name, as in the other widgets. */
 @container sheet (max-width: 780px) {
   .quiet:not(.open) {
@@ -371,6 +403,13 @@
   .quiet:not(.open) > .finding {
     padding: 0 0 8px 44px;
     margin-top: -5px;
+  }
+  .widget.follower:not(.open) {
+    grid-template: "head" auto "finding" auto / minmax(0, 1fr);
+  }
+  .widget.follower:not(.open) > .finding {
+    padding: 0 0 10px 44px;
+    margin-top: -9px;
   }
 }
 .pager {
