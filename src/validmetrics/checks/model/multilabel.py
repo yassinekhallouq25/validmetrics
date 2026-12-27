@@ -7,6 +7,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
+from ...calc.values import name_of
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
@@ -149,7 +150,7 @@ class MultilabelQuality(ModelCheck):
     def _split(self, v) -> list:
         if isinstance(v, str):
             return [w.strip() for w in v.split(self.sep) if w.strip()]
-        return [str(w) for w in v]
+        return [name_of(w) for w in v]
 
     def show(self, found):
         metrics, tiles = found.metrics, []

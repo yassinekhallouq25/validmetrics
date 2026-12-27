@@ -30,3 +30,8 @@ def test_a_label_without_a_row_has_no_recall():
     assert [i["label"] for i in res.blocks[1]["items"]] == ["a"]
     unknown = vm.MultilabelQuality("y", "p").expect("recall.d", vm.gte(0.5)).run(now, old)
     assert unknown.status == "error" and "No metric named 'recall.d'" in unknown.summary
+
+
+def test_numbers_as_labels():
+    df = pd.DataFrame({"y": [[1, 2], [3]] * 50, "p": [[1.0, 2.0], [3.0]] * 50})
+    assert vm.MultilabelQuality("y", "p").run(df).metrics["f1"] == 1
