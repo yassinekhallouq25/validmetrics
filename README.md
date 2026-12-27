@@ -86,7 +86,7 @@ result.alerts                       # what needs someone now. Often empty
 monitor.save_html("trends.html")    # all batches over time
 ```
 
-Broken data is an alert at once. Drift and lower scores have to show up twice in a row, so that chance wakes nobody up.
+Broken data is an alert at once. Drift and lower scores have to show up twice in a row, and count only when they go beyond what normal weeks do. On [30 weeks of real flights](docs/PRODUCTION.md#on-real-data), that makes two alerts instead of one nearly every week.
 
 <p align="center">
   <a href="https://yassinekhallouq25.github.io/validmetrics/examples/trends.html"><img alt="Eight weeks of the same model: which checks fail now, since when, and how the scores moved" src="docs/images/monitoring.gif" width="100%"></a>
@@ -107,7 +107,7 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 | [User guide](docs/GUIDE.md) | how to use it, step by step, and what to do when something doesn't work |
 | [From release to production](docs/PRODUCTION.md) | releases, batches, alerts and MLflow |
 | [All checks](docs/CHECKS.md) | what each one finds, its limits, and how it compares with Deepchecks and Evidently |
-| [Examples](examples) | a [script](examples/quickstart.py), and a [notebook](examples/validation_demo.ipynb) with its results |
+| [Examples](examples) | a [first script](examples/quickstart.py), [real flights](examples/flights.py), and a [notebook](examples/validation_demo.ipynb) with its results |
 | [Changes](CHANGELOG.md) | what is new in each version |
 
 ## Contribute

@@ -77,11 +77,25 @@ With this many checks, one of them fails by chance now and then. So not every fa
 - **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance.
 - **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
 - **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
+
 - **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once.
 
 `result.is_news` is True when an alert is new, or when one is over. `result.cleared` names those.
 
-Tested on made-up data: 600 weeks in which nothing changed, half of them with about 1,000 rows and half with about 200, gave no alert. Broken batches gave one at once, and real drift in the second week. Your data will differ, so look at the first few weeks yourself.
+### On real data
+
+[examples/flights.py](../examples/flights.py) predicts whether a flight will be late. The model learns from the flights that left New York from January to April 2013, and is then watched for 30 weeks:
+
+| Week | What it says |
+|---|---|
+| 8 July | Temperatures are higher than any that the model has seen |
+| 29 July | They are fine again |
+| 2 September | F1 is 0.52, against 0.68 at the start. It stays low until December |
+| 9 December | The score is fine again |
+
+In the other 26 weeks, it says nothing. Without `every`, there was an alert in 29 of the 30 weeks.
+
+We also broke one of these weeks in twelve ways. Ten gave an alert, seven of them at once: no rows, only some hours, a missing column, half of the values gone, everything twice, metres for miles, and lower case for upper case. Celsius for Fahrenheit, a missing airport and mixed-up labels took a second week. Kilometres for miles only gave a warning, and weekdays that were off by one went unnoticed.
 
 ## Notice what never came
 
