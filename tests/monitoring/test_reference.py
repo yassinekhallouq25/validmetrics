@@ -23,7 +23,9 @@ def test_reference_keeps_what_a_batch_needs(tmp_path, model):
     assert {k: v for k, v in vars(back).items() if k != "dataset"} == {
         k: v for k, v in vars(ref).items() if k != "dataset"
     }
-    ours, theirs = ({k: v for k, v in vars(r.dataset).items() if k != "df"} for r in (ref, back))
+    ours, theirs = (
+        {k: v for k, v in vars(r.dataset).items() if k not in ("df", "given")} for r in (ref, back)
+    )
     assert ours == theirs
 
 

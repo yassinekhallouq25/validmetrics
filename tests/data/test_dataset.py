@@ -1,7 +1,9 @@
 """Datasets, and the roles of their columns."""
 
 import warnings
+from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -43,3 +45,42 @@ def test_the_wrong_way_round_gets_a_warning():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         vm.split_suite().run(test, train)
+
+
+def test_how_a_number_is_stored_makes_no_difference():
+    """A database sends Decimal, and a table with None in place of gaps holds Python objects."""
+    df, before = frame01(800, seed=1), frame01(1500, seed=2)
+    df.loc[:19, "a"], df.loc[20:119, "b"] = 900.0, -999.0
+
+    def found(change):
+        sides = (ds(d.assign(**{c: change(d[c]) for c in ("a", "b")})) for d in (df, before))
+        rep = vm.full_suite().run(*sides)
+        return {r.id: (r.status, r.summary) for r in rep.results}
+
+    plain = found(lambda s: s)
+    assert plain["OutOfRange"][0] == "fail" and plain["HiddenMissing"][0] == "warn"
+    assert found(lambda s: s.astype(object)) == plain
+    assert found(lambda s: s.map(lambda v: Decimal(repr(v)))) == plain
+
+
+def test_a_label_from_a_database_can_be_an_amount():
+    df = frame01(600).assign(y=lambda d: d["a"].map(lambda v: Decimal(f"{v:.2f}")))
+    rep = vm.integrity_suite().run(ds(df))
+    assert rep.meta["task"] == "regression" and rep.counts["error"] == 0
+
+
+def test_a_model_gets_the_table_as_you_gave_it():
+    seen = set()
+
+    class Asks:
+        classes_ = np.array([0, 1])
+
+        def predict(self, X):
+            seen.add((X["c"].dtype, X["d"].dtype, type(X["d"].iloc[0])))
+            return (X["a"] > 0).astype(int)
+
+    df = frame01(300).assign(c=lambda d: d["c"].astype("category"), d=[Decimal("1.5")] * 300)
+    models = vm.ModelComparison({"one": Asks(), "two": Asks()})
+    rep = (vm.performance_suite() + models).run(ds(df), ds(df), Asks())
+    assert rep.counts["error"] == 0 and rep["FeatureImportance"].status == "info"
+    assert seen == {(df["c"].dtype, np.dtype(object), Decimal)}

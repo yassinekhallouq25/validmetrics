@@ -5,10 +5,12 @@ from __future__ import annotations
 import copy
 from typing import Optional, Sequence, Union
 
+import numpy as np
 import pandas as pd
 from pandas.api.types import is_list_like
 
 from ..calc.kinds import CAT, TEXT, infer_kind
+from ..calc.storage import plain, with_columns
 from . import mixups
 
 
@@ -23,6 +25,9 @@ class Dataset:
 
     ``proba`` is one column name (probability of the positive class), a dict of
     ``{class: column}``, or a list of columns in sorted class order.
+
+    ``df`` is what the checks look at. Its numbers and dates are stored as such, also when yours
+    came as Python objects. A model gets ``given``, which is your table as you passed it.
     """
 
     def __init__(
@@ -49,7 +54,7 @@ class Dataset:
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
 
-        self.df = df
+        self.df, self.given = with_columns(df, {c: plain(df[c]) for c in df.columns}), df
         self.label = label
         self.cat_features = list(cat_features or [])
         self.text_features = list(text_features or [])
@@ -97,10 +102,16 @@ class Dataset:
         """Whether there is anything at all in these columns."""
         return bool(self.df[list(columns)].notna().any(axis=None))
 
-    def with_df(self, df: pd.DataFrame) -> Dataset:
-        """The same roles on other rows."""
+    def with_df(self, df: pd.DataFrame, given: Optional[pd.DataFrame] = None) -> Dataset:
+        """The same roles for another table. ``given`` is what a model gets instead of it."""
         out = copy.copy(self)
-        out.df = df
+        out.df, out.given = df, df if given is None else given
+        return out
+
+    def rows(self, which) -> Dataset:
+        """The same dataset with only some of its rows: True or False for each, or their places."""
+        out, which = copy.copy(self), np.asarray(which)
+        out.df, out.given = self.df.iloc[which], self.given.iloc[which]
         return out
 
     def with_features(self, features: Sequence) -> Dataset:

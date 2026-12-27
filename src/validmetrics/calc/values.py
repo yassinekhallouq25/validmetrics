@@ -12,6 +12,7 @@ from pandas.api import types as pt
 from .placeholders import says_no_number
 
 MISSING = "(missing)"
+EXACT = 2**53  # a float knows every whole number up to this one
 # Not 007, which can be a code, and no more digits than a number can hold.
 _PLAIN_NUMBER = re.compile(r"\s*[+-]?(?:(?:0|[1-9]\d{0,14})(?:\.\d*)?|\.\d+)\s*")
 

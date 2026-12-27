@@ -114,7 +114,7 @@ class Predictions:
             ds = self._side(which)
             if not self.known(which):
                 raise Unavailable("Needs a model or a prediction column")
-            table = None if self._model is None else ds.df[ds.inputs]
+            table = None if self._model is None else ds.given[ds.inputs]
             classify = self._target.task == "classification"
             proba, from_proba = None, False
             if classify:

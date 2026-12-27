@@ -116,9 +116,7 @@ class GroupBy(Check):
     def _part(ctx: Context, here: dict) -> Context:
         """The same inputs with only these rows."""
         now, old = (
-            ctx.sides[side].with_df(ctx.sides[side].df[here[side]])
-            if side in here and here[side].any()
-            else None
+            ctx.sides[side].rows(here[side]) if side in here and here[side].any() else None
             for side in ("current", "reference")
         )
         return ctx.with_data(now, old)

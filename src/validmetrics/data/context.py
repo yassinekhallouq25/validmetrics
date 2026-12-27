@@ -181,6 +181,12 @@ class Context:
             raise Unavailable(f"No row{where} has a label{odd}")
         return df
 
+    def inputs(self, which: str = "current", labelled: bool = False) -> pd.DataFrame:
+        """What the model gets for each row of one side, or for each in ``labelled``."""
+        ds = self.side(which)
+        table = ds.given[ds.inputs]
+        return table[self.has_label(which)] if labelled else table
+
     def sample(self, df: pd.DataFrame, n: int) -> pd.DataFrame:
         """At most n random rows, the same ones for tables of the same length."""
         return df if len(df) <= n else df.sample(n, random_state=self.seed)

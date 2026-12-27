@@ -1,0 +1,85 @@
+"""The plainest way to store a column, so that a check sees what it says and not how it came.
+
+A database can send the number 1.5 as a Decimal, a file can keep dates in a type of Arrow, and a
+table built row by row can hold plain Python objects.
+"""
+
+from __future__ import annotations
+
+import warnings
+from decimal import Decimal
+from typing import Any, Optional
+
+import numpy as np
+import pandas as pd
+from pandas.api import types as pt
+
+from .values import EXACT, stored_as_numbers
+
+_NUMBERS = ("integer", "floating", "mixed-integer-float", "decimal")
+_DATES = ("date", "datetime", "datetime64")
+
+
+def with_columns(df: pd.DataFrame, new: dict) -> pd.DataFrame:
+    """The table with these columns in place of its own, but for those that are None. The table that
+    you pass stays as it is."""
+    new = {c: s for c, s in new.items() if s is not None}
+    if not new:
+        return df
+    out = df.copy(deep=False)
+    for c, s in new.items():
+        out[c] = s
+    return out
+
+
+def plain(s: pd.Series) -> Optional[pd.Series]:
+    """Numbers stored as numbers, and dates as dates. None when the column is plain already, or
+    can't be."""
+    arrow = isinstance(s.dtype, getattr(pd, "ArrowDtype", ())) and s.dtype.kind not in "iufbU"
+    if arrow:  # pandas can do little with its dates, decimals and lists
+        import pyarrow
+
+        s = pyarrow.array(s.array).to_pandas(date_as_object=False).set_axis(s.index)
+    found = _from_objects(s) if s.dtype == object else None
+    return s if arrow and found is None else found
+
+
+def _from_objects(s: pd.Series) -> Optional[pd.Series]:
+    kind = pt.infer_dtype(s, skipna=True)
+    if kind in _NUMBERS or kind.startswith("mixed") and stored_as_numbers(s.dropna()).all():
+        return _as_numbers(s)
+    return _as_dates(s) if kind in _DATES else None
+
+
+def _as_numbers(s: pd.Series) -> Optional[pd.Series]:
+    """None when they are too large for any type. Then their last digits would get lost."""
+    there = s.notna().to_numpy()
+    values = s[there].map(_whole).astype(object)
+    whole = pt.infer_dtype(values) == "integer"
+    values = pd.to_numeric(values).to_numpy()
+    if values.dtype.kind not in ("iu" if whole else "iuf"):
+        return None
+    if there.all():
+        return pd.Series(values, index=s.index)
+    out = np.full(len(s), np.nan)
+    if whole and np.abs(values.astype(float)).max(initial=0) > EXACT:
+        out = pd.array([pd.NA] * len(s), dtype="Int64" if values.dtype.kind == "i" else "UInt64")
+    out[there] = values
+    return pd.Series(out, index=s.index)
+
+
+def _whole(v: Any) -> Any:
+    """Many databases keep whole numbers as decimals: Decimal('2.00') becomes 2."""
+    return int(v) if isinstance(v, Decimal) and v.is_finite() and v == int(v) else v
+
+
+def _as_dates(s: pd.Series) -> Optional[pd.Series]:
+    """None when one of them would get lost, such as the year 9999 that stands for a gap."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # about several time zones, which are left as they are
+        try:
+            when = pd.to_datetime(s, errors="coerce")
+        except (TypeError, ValueError):
+            return None
+    kept = when.dtype.kind == "M" and when.notna().sum() == s.notna().sum()
+    return when if kept else None

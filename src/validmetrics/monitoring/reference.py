@@ -61,11 +61,13 @@ class Reference:
         data = data if isinstance(data, Dataset) else Dataset(data)
         self.rows, self.positive, self.threshold = len(data), positive, threshold
         if rows is not None and len(data) > rows:
-            data = data.with_df(data.df.sample(rows, random_state=seed).sort_index())
+            picked = pd.Series(range(len(data))).sample(rows, random_state=seed)
+            data = data.rows(np.sort(picked))
         roles = [c for _, c in data._roles()]
         keep = [c for c in data.df.columns if c in roles or c in data.features]
         self.ignored = [c for c in data.df.columns if c not in keep]
-        self.dataset = data.with_df(data.df[keep].reset_index(drop=True))
+        tables = (df[keep].reset_index(drop=True) for df in (data.df, data.given))
+        self.dataset = data.with_df(*tables)
         self.dataset.name = data.name or "Reference"
         self.importance: dict = {}
         if model is not None:
@@ -170,22 +172,20 @@ def _importance(context: Context) -> dict:
 def _with_answers(context: Context) -> Dataset:
     """The dataset with more columns: the prediction, and the probabilities."""
     ds, (said, proba) = context.current, context.predictions.raw()
-    df, out = ds.df.copy(), ds.with_df(ds.df)
-    columns = {PREDICTION: said}
+    out, columns = ds.with_df(ds.df), {PREDICTION: said}
     out.prediction = PREDICTION
     if proba is not None and len(context.classes) == 2:
         columns[PROBA], out.proba = proba[:, 1], PROBA
     elif proba is not None:
         out.proba = {c: f"{PROBA}_{c}" for c in context.classes}
         columns.update({f"{PROBA}_{c}": proba[:, i] for i, c in enumerate(context.classes)})
-    taken = [c for c in columns if c in df.columns]
+    taken = [c for c in columns if c in ds.df.columns]
     if taken:
         raise ValueError(
             f"The data has a column {source(taken[0])} already, which is where the answers of the "
             "model go. Rename it, or say what it is with prediction= or proba="
         )
-    out.df = df.assign(**columns)
-    return out
+    return out.with_df(ds.df.assign(**columns))
 
 
 # ---- a column as JSON, and back ----

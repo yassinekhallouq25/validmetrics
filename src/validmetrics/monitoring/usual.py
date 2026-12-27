@@ -39,7 +39,7 @@ def usual_moves(reference, every) -> dict:
     checks = [c for c in monitoring_suite().checks if not isinstance(c, BatchCheck)]
     settings = (0, reference.positive, reference.threshold, False)
     for mask in parts[:: -(-len(parts) // MOST)]:
-        sides = ds.with_df(ds.df[mask]), ds.with_df(ds.df[~mask])
+        sides = ds.rows(mask), ds.rows(~mask)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # these were said about the whole
             context = Context(*sides, None, *settings)

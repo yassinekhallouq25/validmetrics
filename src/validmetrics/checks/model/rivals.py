@@ -179,14 +179,13 @@ class ModelComparison(ModelCheck):
     def measure(self, ctx):
         if ctx.model is None:  # a model tells the task and the classes, so take the first
             ctx = ctx.with_model(next(iter(self.models.values())))
-        ds, classify = ctx.current, ctx.task == "classification"
-        df = ctx.sample(ctx.labelled(), 20000)
-        y = ctx.target.comparable(df[ds.label])
+        classify, X = ctx.task == "classification", ctx.sample(ctx.inputs(labelled=True), 20000)
+        y = ctx.target.comparable(ctx.sample(ctx.labelled(), 20000)[ctx.label])
         answers, speed = {}, {}
         for name, m in self.models.items():
             start = time.perf_counter()
-            answers[name] = ctx.with_model(m).predictions.answers(df[ds.inputs])
-            speed[name] = (time.perf_counter() - start) / len(df) * 1e6
+            answers[name] = ctx.with_model(m).predictions.answers(X)
+            speed[name] = (time.perf_counter() - start) / len(X) * 1e6
 
         score, score_rows = self._scorers(y, answers, classify)
         scores = {k: float(score(y, p)) for k, p in answers.items()}

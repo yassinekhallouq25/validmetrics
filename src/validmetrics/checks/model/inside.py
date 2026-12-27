@@ -40,7 +40,8 @@ class FeatureImportance(ModelCheck):
     def measure(self, ctx):
         ds, classify = ctx.current, ctx.task == "classification"
         df = ctx.sample(ctx.labelled(), self.sample)
-        y, X = ctx.target.comparable(df[ds.label]), df[ds.inputs].reset_index(drop=True)
+        X = ctx.sample(ctx.inputs(labelled=True), self.sample).reset_index(drop=True)
+        y = ctx.target.comparable(df[ds.label])
 
         def score(table):
             # Only ``predict`` is needed, so any wrapper object works, not just scikit-learn models.
@@ -50,7 +51,7 @@ class FeatureImportance(ModelCheck):
         base, rng = score(X), np.random.default_rng(ctx.seed)
         features, wanted = [], set(ds.features)
         kinds = {c: ctx.kinds.get(c) or ds.kind(c) for c in ds.inputs}
-        for group in self._repeats(X, kinds):
+        for group in self._repeats(df[ds.inputs], kinds):
             if not wanted & set(group):
                 continue
             runs = []
@@ -151,10 +152,11 @@ class TrainingCurve(ModelCheck):
 
     def _curve(self, ctx, which: str, classify: bool) -> tuple:
         """(points of (rounds, score), rounds trained) for one side."""
-        ds = ctx.side(which)
         df = ctx.sample(ctx.labelled(which), 10000)
-        y = ctx.target.comparable(df[ds.label])
-        total, predict_at = self._stages(ctx.model, df[ds.inputs])
+        y = ctx.target.comparable(df[ctx.side(which).label])
+        total, predict_at = self._stages(
+            ctx.model, ctx.sample(ctx.inputs(which, labelled=True), 10000)
+        )
         points = []
         for k in np.unique(np.linspace(1, total, min(self.steps, total)).astype(int)):
             p = ctx.target.comparable(predict_at(int(k)))
@@ -210,7 +212,7 @@ class PredictionSpeed(ModelCheck):
         self.rows, self.single_calls = rows, single_calls
 
     def measure(self, ctx):
-        X = ctx.sample(ctx.current.df[ctx.current.inputs], self.rows)
+        X = ctx.sample(ctx.inputs(), self.rows)
         ctx.model.predict(X.iloc[:1])  # the first call often includes loading
 
         def clock(part):

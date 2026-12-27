@@ -59,7 +59,7 @@ Everything is in `src/validmetrics/`. Each part may only use itself and those ab
 | Part | Holds | Files |
 |---|---|---|
 | on top | what everything else can use | `errors.py`, `version.py`, `wording.py` for numbers and names in sentences, `snippets.py` for code to copy |
-| `calc/` | calculations on plain columns, without datasets or checks | `values.py`, `kinds.py`, `dates.py`, `text.py`, `damage.py` and `ranges.py` for single columns, `placeholders.py` for what stands for a gap, `spelling.py`, `rows.py`, `counts.py`, `describe.py`<br>`drift.py` with its `distances.py` and `significance.py`<br>`relations.py`, `scores.py`, `segments.py`, `encode.py` |
+| `calc/` | calculations on plain columns, without datasets or checks | `storage.py` for how a column is stored, `values.py`, `kinds.py`, `dates.py`, `text.py`, `damage.py` and `ranges.py` for single columns, `placeholders.py` for what stands for a gap, `spelling.py`, `rows.py`, `counts.py`, `describe.py`<br>`drift.py` with its `distances.py` and `significance.py`<br>`relations.py`, `scores.py`, `segments.py`, `encode.py` |
 | `data/` | what a check gets to see | `context.py` for all of it, `dataset.py` for a table and its roles, `target.py` for the task and its classes, `predictions.py`, `frames.py` for the features ready for analysis, `mixups.py` for input that can't be right |
 | `display/` | what a check can show | `blocks.py` for charts and tables, `examples.py` for rows of the data |
 | `core/` | what a check is | `check.py`, `function.py` for a check that is a function, `inputs.py` for what it needs, `limits.py`, `coverage.py`, `results.py`, `status.py` |

@@ -111,7 +111,7 @@ def test_a_number_that_is_text_in_some_rows(role):
     """To a model, 1 and '1' are two categories. It happens when two files are put together."""
     df = pd.DataFrame({"x": range(300), "y": [1, 0, 2] * 100}).astype({"y": object})
     data = ds(df, label="y" if role == "label" else None, task="classification")
-    assert vm.MixedTypes().run(data).status == "pass"
+    assert vm.MixedTypes().run(data).status == "n/a"  # only numbers, whatever they are stored in
     df.loc[:9, "y"] = df["y"][:10].map(str)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # what a report says about such a label has its own test
