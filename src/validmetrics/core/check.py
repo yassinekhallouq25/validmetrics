@@ -64,6 +64,11 @@ class Check:
     def id(self) -> str:
         return type(self).__name__
 
+    @property
+    def key(self) -> str:
+        """The name that you gave it, or its id."""
+        return self._key or self.id
+
     # ---- the three steps ----
 
     def measure(self, ctx: Context) -> Measured:
@@ -179,7 +184,7 @@ class Check:
             self.advice,
             weight=self.weight,
             aka=self.aka,
-            key=self._key or self.id,
+            key=self.key,
             certain=self.certain,
         )
         start = time.perf_counter()

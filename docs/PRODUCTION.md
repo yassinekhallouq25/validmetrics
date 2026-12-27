@@ -68,7 +68,7 @@ result.raise_if_alert()            # stops the job
 - **`every`** is how often a batch comes, such as `"7D"` or `"12h"`.
 - **The date of a batch** is its newest date. If it has none, say it: `monitor.check(batch_df, at="2026-06-01")`. A second check for the same date takes the place of the first one, so a job can safely run twice.
 
-You can use your own checks and limits: `Monitor(..., suite=my_suite)`. Without them, it runs `monitoring_suite()`.
+You can use your own checks and limits: `Monitor(..., suite=my_suite)`. Without them, it runs `monitoring_suite()`. Then make the reference with them as well, `Reference(train, model, every="7D", suite=my_suite)`. How much a normal week differs depends on the settings of a check, such as the `threshold` of `FeatureDrift`. What was learned with others is not used, and a warning tells you.
 
 ## When there is an alert
 

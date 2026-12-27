@@ -18,11 +18,12 @@ import pandas as pd
 
 from ..calc.dates import from_iso
 from ..checks import FeatureImportance
-from ..core import SKIP
+from ..core import SKIP, Check
 from ..data import Context, Dataset
 from ..snippets import source
+from ..suites import Suite, monitoring_suite
 from ..version import __version__
-from .usual import usual_moves
+from .usual import moving, settings_of, usual_moves
 
 SCHEMA = 1
 ROWS = 10_000
@@ -38,6 +39,7 @@ class Reference:
     ignored:    columns of your table that are no feature and have no role
     importance: {feature: its part of what the model relies on}, together 1. Empty without a model
     usual:      {check: {metric: (low, high)}}, how far normal batches go. Empty without ``every``
+    learned:    {check: its settings}, for which ``usual`` holds
     """
 
     def __init__(
@@ -46,6 +48,7 @@ class Reference:
         model: Any = None,
         *,
         every: Optional[str] = None,
+        suite: Optional[Suite] = None,
         rows: Optional[int] = ROWS,
         positive=None,
         threshold: Optional[float] = None,
@@ -56,6 +59,8 @@ class Reference:
                    predictions needs no model any more
         every:     how often a batch comes, such as "7D". Then each week of these data is checked
                    against all others, to learn how much a normal week differs. Needs dates
+        suite:     the checks for the batches, if not ``monitoring_suite()``. With ``every``, how
+                   much a normal batch differs is learned for these, with your settings
         rows:      how many random rows to keep, None for all. They are real rows of your data
         positive, threshold: as in ``Suite.run``. Every batch is judged with them
         """
@@ -78,7 +83,12 @@ class Reference:
                 self.positive = context.classes[1]  # the class that ``proba`` is about
             if data.prediction is None and data.proba is None:
                 self.dataset = _with_answers(context)
-        self.usual = {} if every is None else usual_moves(self, every)
+        self.usual: dict = {}
+        self.learned: dict = {}
+        if every is not None:
+            checks = (suite or monitoring_suite()).checks
+            self.usual = usual_moves(self, every, checks)
+            self.learned = _settings(checks) if self.usual else {}
 
     def __repr__(self) -> str:
         return f"Reference({len(self.dataset):,} of {self.rows:,} rows, {self.dataset!r})"
@@ -107,6 +117,11 @@ class Reference:
         out.inputs = known  # a model wants the columns that it knows, in the same order
         return out
 
+    def usual_for(self, check: Check) -> dict:
+        """How far normal batches go in this check, when that was learned with its settings."""
+        same = self.learned.get(check.key) == settings_of(check)
+        return self.usual.get(check.key, {}) if same else {}
+
     # ---- as a file ----
 
     def save(self, path) -> Path:
@@ -121,6 +136,7 @@ class Reference:
             "threshold": self.threshold,
             "importance": list(self.importance.items()),
             "usual": self.usual,
+            "learned": self.learned,
             "roles": {**{r: getattr(ds, r) for r in ROLES}, "proba": proba},
             "features": ds.features,
             "ignored": self.ignored,
@@ -152,9 +168,15 @@ class Reference:
         out.ignored = content["ignored"]
         kept = content.get("usual", {})  # not there before 0.14.1
         out.usual = {k: {m: tuple(ends) for m, ends in v.items()} for k, v in kept.items()}
+        # Before 0.14.2, it was always learned with these.
+        out.learned = content.get("learned", _settings(monitoring_suite().checks) if kept else {})
         out.rows, out.positive = content["rows"], content["positive"]
         out.threshold = content["threshold"]
         return out
+
+
+def _settings(checks: list) -> dict:
+    return {key: settings_of(c) for key, c in moving(checks).items()}
 
 
 # ---- what the model does with these rows ----
