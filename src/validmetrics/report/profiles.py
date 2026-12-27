@@ -3,6 +3,7 @@ over time."""
 
 from __future__ import annotations
 
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -27,7 +28,11 @@ def feature_profiles(ctx: Context, limit: int = 150) -> dict:
     out = {}
     for c in ctx.current.features[:limit]:
         columns = {k: ds.df[c] for k, ds in sides.items() if c in ds.features}
-        out[str(c)] = _profile(ctx, columns, ctx.kinds[c], targets, clocks)
+        try:
+            out[str(c)] = _profile(ctx, columns, ctx.kinds[c], targets, clocks)
+        except Exception as e:  # a drawing must not cost the results of all checks
+            warnings.warn(f"No chart for {c!r} ({type(e).__name__}: {e})", stacklevel=3)
+            out[str(c)] = {"kind": ctx.kinds[c], "data": None, "label": None, "time": None}
     return out
 
 

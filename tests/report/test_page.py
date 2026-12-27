@@ -190,6 +190,16 @@ def test_html_is_safe_and_json_is_strict(tmp_path):
     json.loads(rep.to_json(tmp_path / "r.json"), parse_constant=lambda c: pytest.fail(c))
 
 
+def test_a_chart_that_fails_costs_no_result(monkeypatch):
+    def broken(*_):
+        raise ZeroDivisionError("odd")
+
+    monkeypatch.setattr("validmetrics.report.profiles.histogram", broken)
+    with pytest.warns(UserWarning, match=r"No chart for 'a' \(ZeroDivisionError: odd\)"):
+        rep = vm.integrity_suite().run(frame01()[["a"]])
+    assert rep.passed and rep.features["a"]["data"] is None and rep.to_html()
+
+
 def test_a_report_without_results_says_why(tmp_path):
     """Checks for another kind of data are left out, and sometimes that is all of them."""
     amounts = vm.Suite("Errors", [vm.RegressionQuality(), vm.RegressionErrors()])

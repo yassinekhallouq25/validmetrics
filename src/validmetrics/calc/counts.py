@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .kinds import CAT, NUM
-from .values import categories, finite
+from .values import EXACT, categories, finite
 
 OTHER = "(other)"
 BINS = 24  # bars at most
@@ -76,11 +76,15 @@ def histogram(cur: pd.Series, ref: Optional[pd.Series], kind: str) -> Optional[d
 
 def _edges(v: np.ndarray) -> np.ndarray:
     """Limits of the bars: one bar per value for a few whole numbers, otherwise equal widths."""
-    if np.all(v == np.round(v)) and v.max() - v.min() < BINS:
+    if np.abs(v).max() < EXACT and v.max() - v.min() < BINS and np.all(v == np.round(v)):
         return np.arange(v.min() - 0.5, v.max() + 1)
+    # A quarter of each, because two numbers can be further apart than the largest one there is.
+    v, end = v / 4, np.finfo(float).max / 4
     lo, hi = np.quantile(v, [0.005, 0.995])
     if lo == hi:
         lo, hi = v.min(), v.max()
-    if lo == hi:
-        lo, hi = lo - 0.5, hi + 0.5
-    return np.linspace(lo, hi, BINS + 1)
+    edges = np.linspace(lo, hi, BINS + 1)
+    if not (np.diff(edges) > 0).all():  # all the same, or too close together to tell apart
+        room = max(0.125, abs(lo) * 1e-6)
+        edges = np.linspace(max(-end, lo - room), min(end, hi + room), BINS + 1)
+    return 4 * edges
