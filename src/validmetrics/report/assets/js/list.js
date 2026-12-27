@@ -78,14 +78,44 @@ function visit(q, clicked) {
   foldAll(q.el, q);
 }
 
-let visited = null; // the one that you went to
+let visited = null, // the one that you went to
+  settled = 0, // where the page stood then
+  roaming = false; // you have scrolled on from there
+function settle() {
+  settled = scrollY;
+  roaming = false;
+}
+function follow() {
+  if (moving || (!roaming && Math.abs(scrollY - settled) < 60)) return;
+  roaming = true;
+  moveThumb(false);
+  keepInSight("instant");
+}
+const inSight = (w) => {
+  const { top, bottom } = w.el.getBoundingClientRect();
+  return bottom > 120 && top < innerHeight - 60;
+};
+// The last one that has begun above the upper part of the window. At the end of the page, where
+// nothing can come up there any more, it is the last one of all.
+function sectionInSight() {
+  const atEnd = scrollY + innerHeight >= root.scrollHeight - 2,
+    line = scrollY < 10 ? 0 : atEnd ? innerHeight : 120;
+  const begun = (q) => q.el?.isConnected && q.el.getBoundingClientRect().top < line;
+  return SECTIONS.filter((q) => !q.cards && begun(q)).pop();
+}
+
 function here() {
+  if (roaming && !view.plots && !(current && inSight(current)))
+    return items.get(sectionInSight() || "");
   const plot = plotShown && items.get(plotShown);
   if (plot && (listing === "plots" || plot.isConnected)) return plot;
   return items.get(current ? current.key : view.plots ? ALL_PLOTS : visited || "");
 }
+let marked = null;
 function moveThumb(jump) {
   const el = here();
+  if (el === marked && !jump) return;
+  marked = el;
   items.forEach((item) => item.setAttribute("aria-current", item === el));
   thumb.style.visibility = el.isConnected ? "visible" : "hidden";
   if (!el.isConnected) return;
@@ -105,6 +135,7 @@ function moveThumb(jump) {
 function showPlace(q = null) {
   if (!multi) return;
   visited = q;
+  settle();
   const check = current && current.check;
   opened().forEach(showWays);
   streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
@@ -116,10 +147,14 @@ function showPlace(q = null) {
     fillList();
   }
   moveThumb(false);
-  const { top, bottom } = here().getBoundingClientRect(),
+  keepInSight(smooth());
+}
+function keepInSight(behavior) {
+  if (!marked.isConnected) return;
+  const { top, bottom } = marked.getBoundingClientRect(),
     frame = list.getBoundingClientRect();
   if (top < frame.top || bottom > frame.bottom)
-    list.scrollTo({ top: here().offsetTop - list.clientHeight / 2, behavior: smooth() });
+    list.scrollTo({ top: marked.offsetTop - list.clientHeight / 2, behavior });
 }
 
 // The address names the widget, so the browser's back button and shared links work.

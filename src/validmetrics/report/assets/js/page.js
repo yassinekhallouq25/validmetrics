@@ -94,6 +94,7 @@ function buildPage() {
   slim.addEventListener("change", placeSearch);
   show({});
   showPlace();
+  addEventListener("scroll", follow, { passive: true });
   addEventListener("resize", () => moveThumb(true));
   addEventListener("keydown", onKey);
   if (compact) return;

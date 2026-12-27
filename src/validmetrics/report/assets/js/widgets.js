@@ -120,12 +120,14 @@ function empty(w) {
   w.el.classList.remove("open");
 }
 
-let finish = () => {}; // brings the movement in progress to its end
+let finish = () => {}, // brings the movement in progress to its end
+  moving = false;
 
 // Open and fold widgets in one movement, with ``target`` in sight at the end, or right at the top.
 // With ``plot``, one of its blocks, that is what comes to the top.
 function move(opening, closing, target, atTop, plot) {
   finish();
+  moving = true;
   tip.hidden = true;
   const all = [...opening, ...closing],
     start = scrollY,
@@ -165,6 +167,8 @@ function move(opening, closing, target, atTop, plot) {
     else if (target)
       scrollNotebook(plot ? drawnAt.get(plot) : target.el, plot ? "start" : "nearest");
     if (plot) flash(drawnAt.get(plot));
+    moving = false;
+    settle();
   };
   all.forEach((w) => w.el.classList.add("moving"));
   draw(0);
