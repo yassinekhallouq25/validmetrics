@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Monitoring over time</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Crect%20fill%3D%22%230d1117%22%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2212%22%20/%3E%0A%20%20%3Cpath%20fill%3D%22%23f1f5f8%22%20d%3D%22M10%208h13l9%2021%209-21h13L38%2042H26z%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%23ff5b70%22%20x%3D%228%22%20y%3D%2247%22%20width%3D%2210%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%23ffc233%22%20x%3D%2220%22%20y%3D%2247%22%20width%3D%2210%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%20%20%3Crect%20fill%3D%22%233fd39d%22%20x%3D%2232%22%20y%3D%2247%22%20width%3D%2224%22%20height%3D%2210%22%20rx%3D%222%22%20/%3E%0A%3C/svg%3E%0A" />
     <style>
 /* Touchstone: an assayer drags metal across dark stone and reads the streak.
    The slab at the top holds one streak per check. Everything else stays quiet. */
@@ -159,6 +160,28 @@ p {
   margin: 0;
   color: var(--ink);
   font-weight: 600;
+}
+.corner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.logo {
+  width: 30px;
+  height: 30px;
+}
+.logo .v {
+  fill: var(--ink);
+}
+.logo .fail {
+  fill: var(--fail);
+}
+.logo .warn {
+  fill: var(--warn);
+}
+.logo .pass {
+  fill: var(--pass);
 }
 .theme {
   flex: none;
@@ -428,23 +451,8 @@ main > .find {
   font-weight: 700;
   margin: 13px 4px 3px;
 }
-.foldline {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 4px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-  color: var(--ink2);
-}
-.foldline .chevron {
-  width: 16px;
-  height: 16px;
-}
-.foldline:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+.to-list {
+  display: none;
 }
 .item {
   display: flex;
@@ -461,6 +469,30 @@ main > .find {
 }
 .item[aria-current="true"] {
   font-weight: 600;
+}
+.item > .chevron {
+  display: none;
+}
+/* A section of the sheet, and below it its checks. One with the cause of another stands to the right. */
+.part {
+  margin-top: 7px;
+  font-weight: 600;
+}
+.part > small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.folds > .chevron {
+  display: block;
+  margin-left: auto;
+  color: var(--ink2);
+}
+.folds[aria-expanded="true"] > .chevron {
+  transform: rotate(-90deg);
+}
+.item.follower {
+  padding-left: 36px;
 }
 .item[aria-current="true"]:hover {
   background: none;
@@ -499,6 +531,9 @@ main > .find {
   font-weight: 700;
   color: var(--on);
   background: var(--fail);
+}
+.tally.warn {
+  background: var(--warn);
 }
 .tally.none {
   color: var(--ink2);
@@ -638,6 +673,7 @@ main > .find {
 }
 .start {
   font-weight: 600;
+  color: var(--ink);
 }
 .unfold {
   font-size: 14px;
@@ -807,6 +843,18 @@ main > .find {
 .open > .body {
   display: block;
 }
+.next {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 14px;
+  padding: 0 24px 20px;
+  color: var(--ink2);
+}
+.open > .next:not(:empty) {
+  display: flex;
+}
 /* All plots, each as a small copy that leads to it */
 .cards {
   display: grid;
@@ -960,6 +1008,38 @@ main > .find {
   grid-column: 2;
   color: var(--ink2);
 }
+/* Another check that sees the problem above it takes one line, a little to the right. */
+.same {
+  display: none;
+}
+.follower .same {
+  display: inline;
+}
+.widget.follower:not(.open) {
+  display: grid;
+  grid-template: "head finding" auto / minmax(150px, 290px) minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 0 50px 0 28px;
+  border-top-color: transparent;
+}
+.widget.follower:not(.open) > .glance {
+  display: none;
+}
+.widget.follower:not(.open) > .finding {
+  grid-area: finding;
+  padding: 3px 0 10px;
+}
+.widget.follower:not(.open) .head {
+  padding: 3px 0 10px 16px;
+}
+.widget.follower:not(.open) .head > .chevron {
+  top: 7px;
+}
+.widget.follower:not(.open) h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
 /* In a narrow sheet the finding stands below the name, as in the other widgets. */
 @container sheet (max-width: 780px) {
   .quiet:not(.open) {
@@ -968,6 +1048,13 @@ main > .find {
   .quiet:not(.open) > .finding {
     padding: 0 0 8px 44px;
     margin-top: -5px;
+  }
+  .widget.follower:not(.open) {
+    grid-template: "head" auto "finding" auto / minmax(0, 1fr);
+  }
+  .widget.follower:not(.open) > .finding {
+    padding: 0 0 10px 44px;
+    margin-top: -9px;
   }
 }
 .pager {
@@ -1176,9 +1263,10 @@ code {
   max-width: 68ch;
 }
 .advice {
-  margin-top: 26px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding: 12px 16px 15px;
+  background: var(--well);
+  border-radius: 5px;
 }
 .advice > p {
   max-width: 72ch;
@@ -1920,6 +2008,29 @@ pre {
 }
 /* No room for the list: the sheet takes its place, and the search stands above. */
 @media (max-width: 980px) {
+  .to-list:not([hidden]) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px 0 15px;
+    font-weight: 600;
+    background: var(--sheet);
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+  }
+  #app:has(.to-list:not([hidden])) {
+    padding-bottom: 76px;
+  }
+  :root:not(.compact) .next {
+    padding-bottom: 72px; /* there is the button */
+  }
   .panes {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -1929,6 +2040,10 @@ pre {
   }
 }
 @media (max-width: 640px) {
+  .corner {
+    flex-direction: column-reverse;
+    gap: 10px;
+  }
   #app {
     padding: 16px 14px 30px;
   }
@@ -1990,6 +2105,9 @@ pre {
   }
   .body {
     padding: 0 18px 20px;
+  }
+  .next {
+    padding: 0 18px 18px;
   }
   .row {
     grid-template-columns: 24px minmax(0, 1fr);
@@ -2068,7 +2186,9 @@ pre {
   .find,
   .filters,
   .open > .head > .pager,
+  .to-list:not([hidden]),
   .start,
+  .next,
   .unfold,
   .copy,
   .theme {
@@ -3840,11 +3960,16 @@ const judged = ranked
 const checkCalled = (id) => checks.find((c) => c.id === id);
 const byArea = (list) => groups.flatMap((g) => list.filter((c) => c.group === g));
 const features = Object.entries(multi ? data.features : {})
-  .map(([name, f]) => ({
-    name,
-    ...f,
-    found: [...new Set(f.notes.filter((n) => n.bad).map((n) => n.name))],
-  }))
+  .map(([name, f]) => {
+    const bad = f.notes.filter((n) => n.bad),
+      failed = bad.some((n) => checkCalled(n.check).status === "fail");
+    return {
+      name,
+      ...f,
+      found: [...new Set(bad.map((n) => n.name))],
+      worst: failed ? "fail" : bad.length ? "warn" : "none",
+    };
+  })
   .sort((a, b) => b.found.length - a.found.length);
 const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 
@@ -3853,9 +3978,10 @@ const KIND = { num: "Number", cat: "Category", text: "Text", date: "Date" };
 function insideCheck(c) {
   return [
     c.question && h("p", { class: "question" }, c.question),
+    whatToDo(c),
     conditionsOf(c),
     overTime ? [c.blocks.slice(0, 1).map(block), trends(c.blocks.slice(1))] : c.blocks.map(block),
-    whatToDo(c),
+    fineAsItIs(c),
     relatedTo(c),
     c.detail && h("details", {}, h("summary", {}, "Show the error"), h("pre", {}, c.detail)),
     c.metrics.length > 0 &&
@@ -3884,20 +4010,20 @@ function insideCheck(c) {
 
 const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
 function whatToDo(c) {
-  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix || c.accept)) return null;
+  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix)) return null;
   return h(
     "div",
     { class: "advice" },
     h("h4", {}, "What to do"),
     c.advice && h("p", {}, c.advice),
     c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
-    c.gauges.length > 0 &&
-      c.accept &&
-      codeBox(
-        `Fine as it is? Then move the limit and run ${multi ? "the suite" : "it"} again:`,
-        c.accept,
-      ),
   );
+}
+// For who has seen it all and doesn't mind.
+function fineAsItIs(c) {
+  if (!["fail", "warn"].includes(c.status) || !c.accept || !c.gauges.length) return null;
+  const again = `Then move the limit and run ${multi ? "the suite" : "it"} again:`;
+  return h("div", { class: "block" }, h("h4", {}, "Fine as it is?"), codeBox(again, c.accept));
 }
 
 // The other problems of the features that this check has a problem with.
@@ -3993,7 +4119,7 @@ function allConditions() {
       "p",
       { class: "note" },
       "To set your own limit, name the metric in expect():",
-      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", ma.lt(0.2))'),
+      h("code", {}, 'suite["FeatureDrift"].expect("drifted_share", vm.lt(0.2))'),
     ),
   ];
 }
@@ -4102,10 +4228,12 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     sign,
     h("span", {}, name),
     tag && h("small", {}, tag),
+    about.check?.cause && h("small", { class: "same" }, "same cause"),
   );
   // A step folds this widget. Its click must not go on and open it again.
   w.pager = h("div", { class: "pager", onclick: (e) => e.stopPropagation() });
   w.body = h("div", { class: "body" });
+  w.next = h("div", { class: "next", onclick: (e) => e.stopPropagation() }); // the way on
   const finding = h("p", { class: "finding" }, text);
   w.known = explain([finding], { byKey: false });
   w.el = h(
@@ -4122,6 +4250,7 @@ function addWidget(key, { sign, name, tag, text, glance, quiet, ...about }) {
     finding,
     glance && h("div", { class: "glance" }, glance),
     w.body,
+    w.next,
   );
   widgets.set(key, w);
   setOpen(w, false);
@@ -4176,8 +4305,7 @@ function limitsSign() {
   );
 }
 function tally(f) {
-  const n = f.found.length;
-  return h("span", { class: "tally" + (n ? "" : " none"), title: "Problems found" }, n);
+  return h("span", { class: `tally ${f.worst}`, title: "Problems found" }, f.found.length);
 }
 
 // ---- opening and folding ----
@@ -4193,19 +4321,23 @@ function setOpen(w, on) {
 function fill(w) {
   w.body.replaceChildren(...[backLink(w), w.inside()].flat(3).filter(Boolean));
   explainAll(w.body, w.known);
+  if (multi) showWays(w);
   w.el.classList.add("open");
 }
 function empty(w) {
   w.body.replaceChildren();
+  w.next.replaceChildren();
   w.el.classList.remove("open");
 }
 
-let finish = () => {}; // brings the movement in progress to its end
+let finish = () => {}, // brings the movement in progress to its end
+  moving = false;
 
 // Open and fold widgets in one movement, with ``target`` in sight at the end, or right at the top.
 // With ``plot``, one of its blocks, that is what comes to the top.
 function move(opening, closing, target, atTop, plot) {
   finish();
+  moving = true;
   tip.hidden = true;
   const all = [...opening, ...closing],
     start = scrollY,
@@ -4245,6 +4377,8 @@ function move(opening, closing, target, atTop, plot) {
     else if (target)
       scrollNotebook(plot ? drawnAt.get(plot) : target.el, plot ? "start" : "nearest");
     if (plot) flash(drawnAt.get(plot));
+    moving = false;
+    settle();
   };
   all.forEach((w) => w.el.classList.add("moving"));
   draw(0);
@@ -4265,14 +4399,12 @@ function slide(el, before) {
 }
 
 // The scroll position that shows the whole widget, or its beginning when it is taller than the
-// window. Nothing moves when it is in sight already, unless it belongs at the top. The table of
-// conditions keeps the families above it in sight.
+// window. Nothing moves when it is in sight already, unless it belongs at the top.
 function placeFor(el, now, atTop) {
   const box = el.getBoundingClientRect(),
-    first = el === conditions?.el && families.isConnected ? families : el,
     shift = scrollY - now, // a page that got shorter may have moved already
     edge = 10;
-  const top = first.getBoundingClientRect().top + shift - edge,
+  const top = box.top + shift - edge,
     below = box.bottom + shift - innerHeight + edge;
   const by = atTop || top < 0 ? top : below > 0 ? Math.min(top, below) : 0;
   return clamp(now + by, 0, Math.max(0, root.scrollHeight - innerHeight));
@@ -4334,6 +4466,17 @@ function go(key, from, plot = null) {
   showPlace();
 }
 
+// Fold everything, with ``el`` in sight: where section ``q`` begins, or the widget you were at.
+function foldAll(el, q) {
+  const closing = opened(),
+    left = current;
+  closing.forEach((o) => setOpen(o, false));
+  current = plotShown = null;
+  move([], closing, { el }, Boolean(q));
+  if (left) remember("push");
+  showPlace(q);
+}
+
 const backLink = (w) =>
   w.from &&
   h(
@@ -4353,12 +4496,46 @@ const backLink = (w) =>
 // ---- one by one: the neighbors of a widget ----
 
 const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
-const beside = (w) => [...w.el.parentElement.children].map(widgetOf).filter(Boolean);
 
+// Problems with the same cause stand together: the most serious one leads, the others follow it.
+function byCause(list) {
+  const first = new Map(); // by cause
+  for (const w of list) {
+    const { cause } = w.check;
+    w.leader = (cause && first.get(cause)) || null;
+    if (cause && !w.leader) first.set(cause, w);
+    w.el.classList.toggle("follower", Boolean(w.leader));
+  }
+  return leaders(list).flatMap((w) => [w, ...list.filter((o) => o.leader === w)]);
+}
+const leaders = (list) => list.filter((w) => !w.leader);
+
+// Where a widget stands, and what comes before and after it. Followers are part of their leader.
+function neighbors(w) {
+  if (w === conditions) return { of: 1 };
+  const there = [...w.el.parentElement.children].map(widgetOf),
+    all = leaders(there.filter((o) => o && o !== conditions)),
+    at = all.indexOf(w.leader || w);
+  return { before: w.leader || all[at - 1], after: all[at + 1], at: at + 1, of: all.length };
+}
+
+function showWays(w) {
+  w.pager.replaceChildren(...pagerOf(w));
+  w.next.replaceChildren(...nextOf(w));
+}
+// At the end of a problem, a button leads to the next one, so that you don't have to go back up.
+function nextOf(w) {
+  if (!w.check || !isProblem(w.check)) return [];
+  const { after, of } = neighbors(w),
+    onward = (word, onclick) =>
+      h("button", { class: "start", type: "button", onclick }, word, chevron("right"));
+  if (after) return [onward(`Next: ${after.name}`, () => go(after.key, "step"))];
+  if (of < 2) return [];
+  return [h("span", {}, "That was the last one."), onward("Overview", () => go("", "step"))];
+}
 function pagerOf(w) {
-  const all = beside(w),
-    i = all.indexOf(w);
-  if (all.length < 2) return [];
+  const { before, after, at, of } = neighbors(w);
+  if (of < 2) return [];
   const step = (to, way, word, key) =>
     h(
       "button",
@@ -4373,9 +4550,9 @@ function pagerOf(w) {
       chevron(way),
     );
   return [
-    step(all[i - 1], "left", "Previous", "←"),
-    h("span", {}, `${i + 1} of ${all.length}`),
-    step(all[i + 1], "right", "Next", "→"),
+    step(before, "left", "Previous", "←"),
+    h("span", {}, `${at} of ${of}`),
+    step(after, "right", "Next", "→"),
   ];
 }
 
@@ -4529,17 +4706,19 @@ const SECTIONS = [
 ].filter((q) => q.all.length);
 
 function section(q) {
-  const wanted = q.all.filter(fits);
-  if (!wanted.length) return null;
+  const fitting = q.all.filter(fits),
+    wanted = q.inTurn ? byCause(fitting) : fitting,
+    n = leaders(wanted).length;
+  if (!n) return null;
   const long = !narrowed() && wanted.length > q.first + 2,
     shown = long && !q.unfolded ? wanted.slice(0, q.first) : wanted;
   const start =
     q.inTurn &&
-    wanted.length > 1 &&
+    n > 1 &&
     h(
       "button",
       { class: "start", type: "button", onclick: () => go(wanted[0].key, "step") },
-      `Go through the ${wanted.length} problems`,
+      `Go through the ${n} problems`,
       chevron("right"),
     );
   q.button =
@@ -4560,25 +4739,32 @@ function section(q) {
     { class: q.cards ? "cards" : "stack" },
     shown.map((w) => w.el),
   );
-  return h(
+  q.el = h(
     "section",
     { class: "section" },
     h(
       "header",
       {},
-      h("h2", {}, q.title, " ", h("small", {}, wanted.length)),
+      h(
+        "h2",
+        {},
+        q.title,
+        " ",
+        h("small", {}, n < wanted.length ? `${n}, seen by ${wanted.length} checks` : n),
+      ),
       q.key?.(),
       start,
       q.button,
     ),
     q.stack,
   );
+  return q.el;
 }
 
-// One line for each section that is folded. It unfolds like a widget.
+// One line for each section that is folded. It unfolds like a widget. The conditions come last.
 function everythingElse() {
   const lots = SECTIONS.filter((q) => !q.first);
-  if (!lots.length) return null;
+  if (!lots.length && !conditions) return null;
   const stack = h("div", { class: "stack" });
   for (const q of lots) {
     q.stack = stack;
@@ -4595,12 +4781,14 @@ function everythingElse() {
       q.unfolded ? q.key?.() : h("span", { class: "clip" }, q.all.map((w) => w.name).join(", ")),
       chevron(q.unfolded ? "up" : "down"),
     );
+    q.el = q.button;
     const content = q.unfolded ? q.all.map((w) => w.el) : [];
     stack.append(
       q.button,
       ...(q.cards && q.unfolded ? [h("div", { class: "cards" }, content)] : content),
     );
   }
+  if (conditions) stack.append(conditions.el);
   const title = lots.length < SECTIONS.length ? "Everything else" : "Details";
   return h("section", { class: "section" }, h("header", {}, h("h2", {}, title)), stack);
 }
@@ -4615,12 +4803,12 @@ function fillSheet() {
     : narrowed()
       ? SECTIONS.map(section)
       : [...SECTIONS.filter((q) => q.first).map(section), everythingElse()];
-  if (conditions && fits(conditions))
-    parts.unshift(h("section", { class: "section" }, conditions.el));
+  if (narrowed() && conditions && fits(conditions))
+    parts.push(h("section", { class: "section" }, h("div", { class: "stack" }, conditions.el)));
   const there = parts.filter(Boolean);
   if (!there.length) there.push(h("p", { class: "empty" }, "Nothing matches."));
   sheet.replaceChildren(...there);
-  opened().forEach((w) => w.el.isConnected && w.pager.replaceChildren(...pagerOf(w)));
+  opened().forEach((w) => w.el.isConnected && showWays(w));
 }
 
 function unfold(q) {
@@ -4779,45 +4967,61 @@ function strip() {
   return h("div", { class: "stone" }, slab, h("div", { class: "foot" }, caption, filters));
 }
 
-// The list beside the sheet leads to each widget, and shows where you are.
+// The list beside the sheet has what the sheet has, in the same order, and leads to each of it.
 
 const list = h("nav", { class: "list", "aria-label": "Results" }),
   thumb = h("div", { class: "thumb", "aria-hidden": "true" }),
-  items = new Map(), // the button for each address or plot, and "" for the overview
-  unfolded = new Set(); // groups that show all of their checks
+  items = new Map(), // the button for each address, plot or section, and "" for the overview
+  listed = new Set(); // sections with their checks below them. The problems always have them
 let listing = "checks"; // or "features", or "plots"
 
 function addItem(key, onclick, ...inside) {
   items.set(key, h("button", { class: "item", type: "button", onclick }, inside));
 }
+function addSection(q) {
+  addItem(q, (e) => visit(q, e.isTrusted), h("span", {}, q.title), h("small", {}), chevron("down"));
+}
+
+// Whether you can fold the checks of a section away. Those of the features are on their own tab.
+const folds = (q) => folding && !narrowed() && !q.inTurn && Boolean(q.all[0].check);
+const unfolds = (q) =>
+  q.inTurn || narrowed() || (Boolean(q.all[0].check) && (!folding || listed.has(q)));
+
+// The button of a section, and those of its checks.
+function linesOf(q) {
+  const fitting = q.cards ? (view.query ? plotsHere() : []) : q.all.filter(fits),
+    all = q.inTurn ? byCause(fitting) : fitting,
+    head = items.get(q),
+    open = unfolds(q);
+  if (!all.length) return [];
+  head.classList.add("part");
+  head.classList.toggle("folds", folds(q));
+  if (folds(q)) head.setAttribute("aria-expanded", open);
+  else head.removeAttribute("aria-expanded");
+  head.querySelector("small").textContent = leaders(all).length;
+  const line = (w) => {
+    const item = items.get(w.block ? w : w.key);
+    item.classList.toggle("follower", Boolean(w.leader));
+    return item;
+  };
+  return [head, ...(open ? all.map(line) : [])];
+}
 
 function fillList() {
   const searching = view.query !== "",
-    shown = searching || listing === "checks" ? ranked.filter((c) => fits(widgets.get(c.key))) : [],
-    named = searching || listing === "features" ? features : [],
-    found = named.filter((f) => has(widgets.get("feature=" + f.name).words)),
-    drawn = searching || listing === "plots" ? plotsHere() : [];
-  const parts = [thumb];
+    parts = [thumb];
   if (listing === "checks" && !narrowed()) parts.push(items.get(""));
-  if (listing === "plots" && !searching) parts.push(items.get(ALL_PLOTS));
-  if (conditions && (searching || listing === "checks") && fits(conditions))
-    parts.push(items.get(conditions.key));
-  for (const g of groups) {
-    const mine = shown.filter((c) => c.group === g);
-    if (!mine.length) continue;
-    const quiet = folding && !narrowed() ? mine.filter((c) => !isProblem(c)) : [];
-    const open = unfolded.has(g),
-      seen = open ? mine : mine.filter((c) => !quiet.includes(c));
-    parts.push(h("h2", {}, g), ...seen.map((c) => items.get(c.key)));
-    if (quiet.length) parts.push(foldButton(g, quiet, open));
-  }
-  for (const g of searching ? ["Plots"] : groups) {
-    const mine = searching ? drawn : drawn.filter((p) => p.check.group === g);
-    if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
-  }
-  if (found.length) {
-    parts.push(searching ? h("h2", {}, "Features") : h("div", { class: "gap" }));
-    parts.push(...found.map((f) => items.get("feature=" + f.name)));
+  if (searching || listing === "checks") {
+    parts.push(...SECTIONS.flatMap(linesOf));
+    if (conditions && fits(conditions)) parts.push(items.get(conditions.key));
+  } else if (listing === "features") {
+    parts.push(h("div", { class: "gap" }), ...features.map((f) => items.get("feature=" + f.name)));
+  } else {
+    parts.push(items.get(ALL_PLOTS));
+    for (const g of groups) {
+      const mine = plotsHere().filter((p) => p.check.group === g);
+      if (mine.length) parts.push(h("h2", {}, g), ...mine.map((p) => items.get(p)));
+    }
   }
   if (parts.length === 1) parts.push(h("p", { class: "empty" }, "Nothing matches."));
   list.replaceChildren(...parts);
@@ -4829,41 +5033,58 @@ function fillList() {
   moveThumb(true);
 }
 
-function foldButton(g, quiet, open) {
-  const count = (status) => quiet.filter((c) => c.status === status).length,
-    [passed, info, skipped] = ["pass", "info", "skip"].map(count);
-  const what = [
-    passed && `${passed} passed`,
-    info && `${info} for information`,
-    skipped && `${skipped} skipped`,
-  ].filter(Boolean);
-  const inOnePiece = (part) => part.replaceAll(" ", "\u00a0"); // a line only ends between them
-  return h(
-    "button",
-    {
-      class: "foldline",
-      type: "button",
-      "data-of": g,
-      "aria-expanded": String(open),
-      onclick: () => {
-        if (open) unfolded.delete(g);
-        else unfolded.add(g);
-        fillList();
-        list.querySelector(`.foldline[data-of="${CSS.escape(g)}"]`).focus();
-      },
-    },
-    chevron(open ? "up" : "down"),
-    open ? "Show less" : what.map(inOnePiece).join(", "),
-  );
+// Go to a section. A second click takes its checks out of the list again.
+function visit(q, clicked) {
+  if (clicked && folds(q)) {
+    if (listed.delete(q)) return fillList();
+    listed.add(q);
+  }
+  if (!q.first && !q.unfolded && !narrowed()) {
+    q.unfolded = true;
+    fillSheet();
+  }
+  fillList();
+  foldAll(q.el, q);
+}
+
+let visited = null, // the one that you went to
+  settled = 0, // where the page stood then
+  roaming = false; // you have scrolled on from there
+function settle() {
+  settled = scrollY;
+  roaming = false;
+}
+function follow() {
+  if (moving || (!roaming && Math.abs(scrollY - settled) < 60)) return;
+  roaming = true;
+  moveThumb(false);
+  keepInSight("instant");
+}
+const inSight = (w) => {
+  const { top, bottom } = w.el.getBoundingClientRect();
+  return bottom > 120 && top < innerHeight - 60;
+};
+// The last one that has begun above the upper part of the window. At the end of the page, where
+// nothing can come up there any more, it is the last one of all.
+function sectionInSight() {
+  const atEnd = scrollY + innerHeight >= root.scrollHeight - 2,
+    line = scrollY < 10 ? 0 : atEnd ? innerHeight : 120;
+  const begun = (q) => q.el?.isConnected && q.el.getBoundingClientRect().top < line;
+  return SECTIONS.filter((q) => !q.cards && begun(q)).pop();
 }
 
 function here() {
+  if (roaming && !view.plots && !(current && inSight(current)))
+    return items.get(sectionInSight() || "");
   const plot = plotShown && items.get(plotShown);
   if (plot && (listing === "plots" || plot.isConnected)) return plot;
-  return items.get(current ? current.key : view.plots ? ALL_PLOTS : "");
+  return items.get(current ? current.key : view.plots ? ALL_PLOTS : visited || "");
 }
+let marked = null;
 function moveThumb(jump) {
   const el = here();
+  if (el === marked && !jump) return;
+  marked = el;
   items.forEach((item) => item.setAttribute("aria-current", item === el));
   thumb.style.visibility = el.isConnected ? "visible" : "hidden";
   if (!el.isConnected) return;
@@ -4878,24 +5099,45 @@ function moveThumb(jump) {
 
 // ---- where you are ----
 
-// Mark the widget opened last in the strip and in the list, which unfolds for it.
-function showPlace() {
+// Mark the widget opened last in the strip and in the list, which unfolds for it. Or ``q``, the
+// section that you went to.
+function showPlace(q = null) {
   if (!multi) return;
+  visited = q;
+  settle();
   const check = current && current.check;
-  for (const w of opened()) w.pager.replaceChildren(...pagerOf(w));
+  opened().forEach(showWays);
   streaks.forEach((el, c) => el.setAttribute("aria-current", c === check));
   slab.classList.toggle("picked", Boolean(check));
   say(check);
   if (!here().isConnected) {
     listing = current && current.feature ? "features" : "checks";
-    if (check && !isProblem(check)) unfolded.add(check.group);
+    if (check && !isProblem(check)) listed.add(SECTIONS.find((q) => q.all.includes(current)));
     fillList();
   }
+  showWayBack();
   moveThumb(false);
-  const { top, bottom } = here().getBoundingClientRect(),
+  keepInSight(smooth());
+}
+function keepInSight(behavior) {
+  if (!marked.isConnected) return;
+  const { top, bottom } = marked.getBoundingClientRect(),
     frame = list.getBoundingClientRect();
   if (top < frame.top || bottom > frame.bottom)
-    list.scrollTo({ top: here().offsetTop - list.clientHeight / 2, behavior: smooth() });
+    list.scrollTo({ top: marked.offsetTop - list.clientHeight / 2, behavior });
+}
+
+// Without room for the list, a button at the lower edge leads back from an open widget.
+const toList = h(
+  "button",
+  { class: "to-list", type: "button", hidden: true, onclick: () => foldAll(current.el) },
+  chevron("up"),
+  h("span"),
+);
+function showWayBack() {
+  toList.hidden = compact || !current;
+  toList.lastChild.textContent =
+    current?.check && isProblem(current.check) ? "All problems" : "Back to the list";
 }
 
 // The address names the widget, so the browser's back button and shared links work.
@@ -4979,11 +5221,11 @@ const tabs = new Map(
 
 // The arrow keys go from the open widget to its neighbors, or into the first one.
 function walk(by) {
-  const all = current
-    ? beside(current)
-    : [...sheet.querySelectorAll(".stack > .widget")].map(widgetOf);
-  const to = all[current ? all.indexOf(current) + by : 0];
-  if (to && (current || by > 0)) go(to.key, "step");
+  const { before, after } = current
+    ? neighbors(current)
+    : { after: widgetOf(sheet.querySelector(".stack > .widget")) };
+  const to = by > 0 ? after : before;
+  if (to) go(to.key, "step");
 }
 function onKey(e) {
   if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -5069,11 +5311,26 @@ function heading() {
   );
 }
 
+// The logo without its name: a V on the scale that every check has.
+const logo = () =>
+  s(
+    "svg",
+    { class: "logo", viewBox: "0 0 64 64", role: "img", "aria-label": "Made with validmetrics" },
+    s("path", { class: "v", d: "M9 5h12l11 23.5L43 5h12L36.5 43h-9z" }),
+    [
+      ["fail", 2, 10],
+      ["warn", 14, 12],
+      ["pass", 28, 34],
+    ].map(([kind, x, width]) => s("rect", { class: kind, x, y: 49, width, height: 10, rx: 2 })),
+  );
+
 function buildPage() {
   const to = (key) => () => go(key, "list");
   addItem("", to(""), h("span", {}, "Overview"));
   addItem(ALL_PLOTS, to(ALL_PLOTS), h("span", {}, "All plots"));
   if (conditions) addItem(conditions.key, to(conditions.key), h("span", {}, conditions.name));
+  for (const key of ["", "conditions"]) items.get(key)?.classList.add("part");
+  SECTIONS.forEach(addSection);
   for (const c of checks) addItem(c.key, to(c.key), mark(c.status), h("span", {}, c.name));
   for (const p of plots)
     addItem(p, p.el.click.bind(p.el), chartIcon(p.block), h("span", {}, p.name));
@@ -5088,9 +5345,10 @@ function buildPage() {
   const kinds = tabs.size > 1 && h("div", { class: "tabs" }, [...tabs.values()]),
     side = h("div", { class: "side" }, kinds, list, KEYS);
   app.append(
-    h("header", { class: "top" }, heading(), themeButton),
+    h("header", { class: "top" }, heading(), h("div", { class: "corner" }, logo(), themeButton)),
     strip(),
     h("div", { class: "panes" }, side, results),
+    toList,
   );
   // Where there is no room for the list, the search stands above the results.
   const slim = matchMedia("(max-width: 980px)");
@@ -5099,6 +5357,7 @@ function buildPage() {
   slim.addEventListener("change", placeSearch);
   show({});
   showPlace();
+  addEventListener("scroll", follow, { passive: true });
   addEventListener("resize", () => moveThumb(true));
   addEventListener("keydown", onKey);
   if (compact) return;
