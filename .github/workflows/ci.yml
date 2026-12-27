@@ -106,3 +106,43 @@ jobs:
         with:
           name: dist
           path: dist
+
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [style, tests, oldest, mlflow, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to add the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is this version new?
+        id: version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/validmetrics/version.py)
+          test -n "$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "v$version is out already, so there is nothing to release."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            # Its part of the changelog becomes the text of the release, with links that work there.
+            awk -v title="## $version" '$0 == title {on = 1; next} /^## / {on = 0} on' \
+              CHANGELOG.md | sed -E "s#\]\(([^):]+)\)#](https://github.com/$GITHUB_REPOSITORY/blob/v$version/\1)#g" \
+              > notes.md
+            test -s notes.md
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: dist
+          path: dist
+      - name: Add the tag and the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
