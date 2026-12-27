@@ -180,14 +180,12 @@ function slide(el, before) {
 }
 
 // The scroll position that shows the whole widget, or its beginning when it is taller than the
-// window. Nothing moves when it is in sight already, unless it belongs at the top. The table of
-// conditions keeps the families above it in sight.
+// window. Nothing moves when it is in sight already, unless it belongs at the top.
 function placeFor(el, now, atTop) {
   const box = el.getBoundingClientRect(),
-    first = el === conditions?.el && families.isConnected ? families : el,
     shift = scrollY - now, // a page that got shorter may have moved already
     edge = 10;
-  const top = first.getBoundingClientRect().top + shift - edge,
+  const top = box.top + shift - edge,
     below = box.bottom + shift - innerHeight + edge;
   const by = atTop || top < 0 ? top : below > 0 ? Math.min(top, below) : 0;
   return clamp(now + by, 0, Math.max(0, root.scrollHeight - innerHeight));
@@ -268,7 +266,10 @@ const backLink = (w) =>
 // ---- one by one: the neighbors of a widget ----
 
 const widgetOf = (el) => [...widgets.values()].find((w) => w.el === el);
-const beside = (w) => [...w.el.parentElement.children].map(widgetOf).filter(Boolean);
+const beside = (w) =>
+  w === conditions
+    ? []
+    : [...w.el.parentElement.children].map(widgetOf).filter((o) => o && o !== conditions);
 
 function pagerOf(w) {
   const all = beside(w),

@@ -66,10 +66,10 @@ function section(q) {
   );
 }
 
-// One line for each section that is folded. It unfolds like a widget.
+// One line for each section that is folded. It unfolds like a widget. The conditions come last.
 function everythingElse() {
   const lots = SECTIONS.filter((q) => !q.first);
-  if (!lots.length) return null;
+  if (!lots.length && !conditions) return null;
   const stack = h("div", { class: "stack" });
   for (const q of lots) {
     q.stack = stack;
@@ -92,6 +92,7 @@ function everythingElse() {
       ...(q.cards && q.unfolded ? [h("div", { class: "cards" }, content)] : content),
     );
   }
+  if (conditions) stack.append(conditions.el);
   const title = lots.length < SECTIONS.length ? "Everything else" : "Details";
   return h("section", { class: "section" }, h("header", {}, h("h2", {}, title)), stack);
 }
@@ -106,8 +107,8 @@ function fillSheet() {
     : narrowed()
       ? SECTIONS.map(section)
       : [...SECTIONS.filter((q) => q.first).map(section), everythingElse()];
-  if (conditions && fits(conditions))
-    parts.unshift(h("section", { class: "section" }, conditions.el));
+  if (narrowed() && conditions && fits(conditions))
+    parts.push(h("section", { class: "section" }, h("div", { class: "stack" }, conditions.el)));
   const there = parts.filter(Boolean);
   if (!there.length) there.push(h("p", { class: "empty" }, "Nothing matches."));
   sheet.replaceChildren(...there);
