@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from importlib import resources
 from pathlib import Path
 from urllib.parse import quote
@@ -39,18 +40,16 @@ def render(payload: dict) -> str:
     # "<" can only occur inside JSON strings, where the escape is equivalent.
     for char, escape in (("<", "\\u003c"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
         data = data.replace(char, escape)
-    page = _asset("report.html")
     parts = {
-        "{{title}}": html.escape(payload["title"]),
-        "{{icon}}": quote(_asset("icon.svg")),
-        "{{css}}": _joined("css", STYLES),
-        "{{js}}": _joined("js", SCRIPTS),
-        "{{fallback}}": _fallback(payload),
-        "{{data}}": data,  # goes last, so its content is never searched for placeholders
+        "title": html.escape(payload["title"]),
+        "icon": quote(_asset("icon.svg")),
+        "css": _joined("css", STYLES),
+        "js": _joined("js", SCRIPTS),
+        "fallback": _fallback(payload),
+        "data": data,
     }
-    for key, value in parts.items():
-        page = page.replace(key, value, 1)
-    return page
+    # All at once, because your data can hold a text such as "{{data}}" too.
+    return re.sub(r"\{\{(\w+)\}\}", lambda place: parts[place[1]], _asset("report.html"))
 
 
 def _fallback(payload: dict) -> str:

@@ -190,6 +190,17 @@ def test_html_is_safe_and_json_is_strict(tmp_path):
     json.loads(rep.to_json(tmp_path / "r.json"), parse_constant=lambda c: pytest.fail(c))
 
 
+def test_names_that_look_like_a_place_in_the_page():
+    """The page is a template with such places, and what goes there can hold one too."""
+    df = frame01().rename(columns={"a": "{{data}}", "b": "{{css}}", "c": "{{js}}"})
+    df["{{data}}"] = df["{{css}}"]  # so that the finding names them
+    suite = vm.Suite("{{data}} {{title}}", vm.integrity_suite())
+    page = suite.run(vm.Dataset(df, "y", name="{{css}}")).to_html()
+    shown = json.loads(page.split('id="data">')[1].split("</script>")[0])
+    assert shown["title"] == "{{data}} {{title}}" and "{{css}}" in shown["features"]
+    assert page.count('"checks":[') == page.count("<style>") == 1
+
+
 def test_a_chart_that_fails_costs_no_result(monkeypatch):
     def broken(*_):
         raise ZeroDivisionError("odd")
