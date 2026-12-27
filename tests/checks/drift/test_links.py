@@ -23,6 +23,7 @@ def test_changed_relations():
     assert grid["details"][i][j].startswith("0.9") and " before, " in grid["details"][i][j]
     assert len(grid["pairs"]["current"]["twin"]) == len(grid["pairs"]["reference"]["twin"]) == 300
     power = vm.PowerChange().run(ds(cur), ds(ref))
+    assert "A relation that turned around" in power.blocks[0]["note"]
     assert power.status == "warn" and list(power.features) == ["twin"]
 
 
