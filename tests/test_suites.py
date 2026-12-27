@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
 from samples import frame01, pair01
@@ -76,9 +77,19 @@ def test_the_same_check_twice():
     assert left == [3, 2]
 
 
-def test_a_copy_of_a_suite_has_its_own_limits():
+@pytest.mark.parametrize(
+    "another",
+    [
+        lambda suite: suite.without("LabelDrift"),
+        lambda suite: suite + vm.DuplicateRows(),
+        lambda suite: vm.integrity_suite() + suite,
+        lambda suite: vm.Suite("Own", [suite, vm.DuplicateRows()]),
+    ],
+    ids=["without", "with a check", "with a suite", "in a new one"],
+)
+def test_a_copy_of_a_suite_has_its_own_limits(another):
     suite = vm.drift_suite()
-    copied = suite.without("LabelDrift")
+    copied = another(suite)
     copied["FeatureDrift"].expect("drifted_share", vm.lt(0.9)).require()
     cur, ref = pair01(shift=0.8)
     share = [s.run(cur, ref)["FeatureDrift"].conditions[-1].high for s in (suite, copied)]

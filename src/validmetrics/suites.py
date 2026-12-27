@@ -20,15 +20,14 @@ class Suite:
     def __init__(self, name: str, checks: Sequence[Union[Check, Suite]]):
         self.name = name
         self.checks: List[Check] = []
-        for c in checks:
-            self.checks += c.checks if isinstance(c, Suite) else [c]
+        for c in checks:  # copies, so that a limit for this suite changes no other one
+            self.checks += map(copy.copy, c.checks) if isinstance(c, Suite) else [c]
         for c in self.checks:
             if not isinstance(c, Check) or isinstance(c, type):
                 raise TypeError(f"{c!r} is not a check. Did you forget the parentheses?")
 
     def __add__(self, other: Union[Suite, Check]) -> Suite:
-        more = other.checks if isinstance(other, Suite) else [other]
-        return Suite(self.name, [*self.checks, *more])
+        return Suite(self.name, [self, other])
 
     def without(self, *names: Union[str, type]) -> Suite:
         """Copy of the suite without the given checks: classes, their names, or your own names."""
