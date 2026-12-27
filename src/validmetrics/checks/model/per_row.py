@@ -9,7 +9,7 @@ import pandas as pd
 
 from ...calc.kinds import NUM
 from ...calc.values import MISSING, as_str, categories
-from ...wording import fmt_value
+from ...wording import fmt_ends
 
 
 class Yardstick(NamedTuple):
@@ -69,7 +69,7 @@ def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
             near = np.abs(np.subtract.outer(*places)).min(axis=1) < 0.5 / limit
             near[[0, -1]] = False
             edges = np.unique(np.append(edges[~near], cuts))
-        ends = [fmt_value(float(e)) for e in edges]
+        ends = fmt_ends([float(e) for e in edges])
         names = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])]
         code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(names) - 1)
         t = pd.Series([names[i] for i in code], index=s.index, dtype=object)

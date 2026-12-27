@@ -55,7 +55,29 @@ def fmt_value(v: Any, fmt: str = "num") -> str:
         return f"{p:.0f}%" if p == round(p) else f"{p:.2g}%" if abs(p) < 1 else f"{p:.1f}%"
     if fmt == "int" or float(v).is_integer() and abs(v) < 1e15:
         return f"{int(v):,}"
-    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:.3g}"
+    return f"{v:,.0f}" if 1000 <= abs(v) < 1e15 else f"{v:.3g}"
+
+
+def fmt_ends(ends: Sequence[float], spread: float = math.inf) -> list:
+    """The ends of ranges as people read them. Within one city, all latitudes are 48.9 in three
+    digits, so there are more of them when it takes that to tell two ends apart.
+
+    spread: how far apart the values of the column are. No end is off by more than 2% of it
+    """
+    digits, said = 3, [fmt_value(v) for v in ends]
+    while digits < 17:
+        off = max((abs(float(t.replace(",", "")) - v) for t, v in zip(said, ends)), default=0)
+        if len({*said}) == len({*ends}) and off <= spread / 50:
+            break
+        digits += 1
+        said = [_in_digits(v, digits) for v in ends]
+    return said
+
+
+def _in_digits(v: float, digits: int) -> str:
+    if abs(v) < 1:
+        return f"{v:.{digits}g}"
+    return f"{v:,.{max(0, digits - len(str(int(abs(v)))))}f}"
 
 
 def plural(n: int, word: str, many: str = "") -> str:

@@ -1,11 +1,13 @@
 """Kinds of rows where the model does worse."""
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds
+from samples import ds, frame01
 
 
 def test_weak_segment_is_found_and_noise_is_not():
@@ -29,6 +31,21 @@ def test_weak_segment_is_found_and_noise_is_not():
     assert max(shades[m] for m in inside) < min(v for m, v in shades.items() if m not in inside)
     even = d.assign(p=np.where(rng.random(6000) < 0.15, 1 - d["y"], d["y"]))
     assert vm.WeakSegments().run(ds(even, prediction="p")).status == "pass"
+
+
+def test_a_segment_in_a_narrow_range():
+    """All latitudes of a city are the same in three digits."""
+    rng = np.random.default_rng(0)
+    df = frame01(3000, seed=1).assign(lat=48.80 + rng.random(3000) / 10)
+    far = df["lat"] > 48.875
+    df["pred"] = np.where(far, rng.integers(0, 2, 3000), df["y"])
+    checks = [vm.WeakSegments(), vm.SegmentHeatmap(), vm.GroupFairness("lat")]
+    rep = vm.Suite("Where", checks).run(ds(df, prediction="pred"))
+    assert rep.counts["error"] == 0, rep
+    start = re.search(r"lat is \w+ ([\d.]+)", rep["WeakSegments"].summary).group(1)
+    assert float(start) == pytest.approx(48.875, abs=0.003)
+    names = {item["label"] for item in rep["GroupFairness.lat"].blocks[0]["items"]}
+    assert len(names) == 10 and all(len({*name.split(" to ")}) == 2 for name in names), names
 
 
 def test_cost_replaces_the_score():

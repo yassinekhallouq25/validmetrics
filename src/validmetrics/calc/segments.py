@@ -10,7 +10,7 @@ import pandas as pd
 from scipy import stats as sps
 from sklearn.tree import DecisionTreeRegressor
 
-from ..wording import fmt_value
+from ..wording import fmt_ends
 from .kinds import NUM
 from .values import categories, numbers
 
@@ -77,6 +77,7 @@ class _Table:
         self.names = list(frame.columns)
         self.levels: dict = {}  # category column: its categories, in the order of their codes
         self.gaps: dict = {}  # number column with missing values: the limit that separates them
+        self.spread: dict = {}  # number column: how far apart its values are
         columns = [
             self._number(c, frame[c]) if kinds[c] == NUM else self._category(c, frame[c], value)
             for c in frame.columns
@@ -89,6 +90,7 @@ class _Table:
         known = v[np.isfinite(v)]
         if not len(known):
             return np.zeros(len(v))
+        self.spread[c] = np.subtract(*np.quantile(known, [0.75, 0.25])) or np.ptp(known)
         floor = known.min() - (np.ptp(known) or 1.0)
         if len(known) < len(v):
             self.gaps[c] = (floor + known.min()) / 2
@@ -167,11 +169,11 @@ def _in_words(c, a: float, b: float, table: _Table) -> str:
             end = " or missing"
         elif a <= gap:
             a = -np.inf
-    if np.isinf(a):
-        return f"{c} is at most {fmt_value(b)}{end}"
-    if np.isinf(b):
-        return f"{c} is above {fmt_value(a)}{end}"
-    return f"{c} is from {fmt_value(a)} to {fmt_value(b)}{end}"
+    low, high = np.isfinite((a, b))
+    ends = fmt_ends([v for v in (a, b) if np.isfinite(v)], table.spread[c])
+    if low and high:
+        return f"{c} is from {ends[0]} to {ends[1]}{end}"
+    return f"{c} is {'above' if low else 'at most'} {ends[0]}{end}"
 
 
 def _without_repeats(found: list, keep: int) -> list:
