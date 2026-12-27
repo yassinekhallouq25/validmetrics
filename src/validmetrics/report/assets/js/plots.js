@@ -45,7 +45,10 @@ function distView(first) {
       lo = d.edges[0],
       hi = d.edges[n];
     const X = (v) => L + ((v - lo) / (hi - lo)) * W,
-      Y = (v) => T + (H - T - B) * (1 - v / top);
+      Y = (v) => T + (H - T - B) * (1 - v / top),
+      marks = ticks(lo, hi, clamp(Math.floor(W / 80), 2, 7)),
+      said = marking(marks),
+      ends = marking(d.edges);
     const bars = d.current.map((_, i) =>
       s("rect", {
         x: L + i * bw + 1,
@@ -80,8 +83,8 @@ function distView(first) {
       edge,
       step,
       s("line", { class: "axis", x1: L, x2: width - 6, y1: H - B, y2: H - B }),
-      thinned(ticks(lo, hi, clamp(Math.floor(W / 80), 2, 7)), fmt, W).map((t) =>
-        s("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, fmt(t)),
+      thinned(marks, said, W).map((t) =>
+        s("text", { x: kept(X(t), said(t), width), y: H - 6, "text-anchor": "middle" }, said(t)),
       ),
     );
     const paint = (v) => {
@@ -109,7 +112,7 @@ function distView(first) {
         n - 1,
       );
       return (
-        `${fmt(d.edges[i])} to ${fmt(d.edges[i + 1])}\n${names[0]} ${fmt(d.current[i], "pct")}` +
+        `${ends(d.edges[i])} to ${ends(d.edges[i + 1])}\n${names[0]} ${fmt(d.current[i], "pct")}` +
         (d.reference ? `\n${names[1]} ${fmt(d.reference[i], "pct")}` : "")
       );
     });
@@ -175,16 +178,17 @@ function axesOf(b, width, H, dots = false) {
     y1 += 0.5;
   }
   const yt = ticks(y0, y1, 4),
-    L = (dots ? 18 : 0) + Math.max(34, ...yt.map((t) => fmt(t, b.y_fmt).length * 7 + 14)),
+    yl = marking(yt, b.y_fmt),
+    L = (dots ? 18 : 0) + Math.max(34, ...yt.map((t) => yl(t).length * 7 + 14)),
     B = b.x_title ? 42 : 26,
     T = 10,
     R = 14;
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (width - L - R),
     Y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
-  const xl = (v) => (b.x_labels ? b.x_labels[v] : fmt(v, b.x_fmt));
   const xt = b.x_labels
     ? b.x_labels.map((_, i) => i).filter((i) => i >= x0 && i <= x1)
     : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
+  const xl = b.x_labels ? (v) => b.x_labels[v] : marking(xt, b.x_fmt);
   const back = [
     (b.bands || []).map((z) => {
       const top = Y(Math.min(z.to, y1)),
@@ -203,7 +207,7 @@ function axesOf(b, width, H, dots = false) {
     }),
     yt.map((t) => [
       s("line", { class: "grid", x1: L, x2: width - R, y1: Y(t), y2: Y(t) }),
-      s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, fmt(t, b.y_fmt)),
+      s("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, yl(t)),
     ]),
     b.diagonal &&
       s("line", {
@@ -216,11 +220,9 @@ function axesOf(b, width, H, dots = false) {
         opacity: 0.6,
       }),
     s("line", { class: "axis", x1: L, x2: width - R, y1: H - B, y2: H - B }),
-    // The last one may not reach over the edge.
-    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) => {
-      const x = Math.min(X(t), width - xl(t).length * 3.4);
-      return s("text", { x, y: H - B + 17, "text-anchor": "middle" }, xl(t));
-    }),
+    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) =>
+      s("text", { x: kept(X(t), xl(t), width), y: H - B + 17, "text-anchor": "middle" }, xl(t)),
+    ),
     b.x_title &&
       s(
         "text",
@@ -406,18 +408,20 @@ function boxChart({ title, labels, series, x_title }, width) {
     [label]
       .concat(
         row.map(({ q, v, at }) => {
-          const [, b, middle, c] = at.map((x) => fmt(x));
+          const [, b, middle, c] = at.map(marking(at));
           return `${series.length > 1 ? q.name + ": median" : "Median"} ${middle}, half from ${b} to ${c}, ${count(v.length)} rows`;
         }),
       )
       .join("\n");
+  const marks = ticks(lo, hi, clamp(Math.floor((width - L) / 80), 2, 6)),
+    said = marking(marks);
   return plotBox(
     { title },
     width,
     H,
-    thinned(ticks(lo, hi, clamp(Math.floor((width - L) / 80), 2, 6)), fmt, width - L).map((t) => [
+    thinned(marks, said, width - L).map((t) => [
       s("line", { class: "grid", x1: X(t), x2: X(t), y1: 4, y2: H - 40 }),
-      s("text", { x: X(t), y: H - 24, "text-anchor": "middle" }, fmt(t)),
+      s("text", { x: kept(X(t), said(t), width), y: H - 24, "text-anchor": "middle" }, said(t)),
     ]),
     rows.map((row, i) =>
       hover(

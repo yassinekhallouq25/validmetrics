@@ -159,10 +159,15 @@ def pairs_to_draw(sides: dict, kinds: dict, rows: int = 300, seed: int = 0) -> d
 
 
 def _as_drawn(s: pd.Series, kind: str) -> list:
-    """Four digits are more than a chart can show."""
-    if kind == NUM:
-        return [None if np.isnan(v) else float(f"{v:.4g}") for v in numbers(s)]
-    return list(categories(s))
+    """A ten-thousandth of the range is more than a chart can show."""
+    if kind != NUM:
+        return list(categories(s))
+    v = numbers(s)
+    known = v[np.isfinite(v)]
+    spread = float(np.ptp(known)) if len(known) else 0.0
+    if 0 < spread < math.inf:
+        v = np.round(v, min(300, 4 - math.floor(math.log10(spread))))
+    return [None if np.isnan(x) else float(x) for x in v]
 
 
 # ---- what to show ----

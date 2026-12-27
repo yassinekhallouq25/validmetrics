@@ -186,6 +186,20 @@ function ticks(lo, hi, n) {
   return out;
 }
 
+// How to write the marks of an axis. Within one city, all latitudes are 48.9 in three digits, so
+// there are more of them when two marks would look the same.
+function marking(marks, kind) {
+  const short = (v) => fmt(v, kind);
+  if (new Set(marks.map(short)).size === new Set(marks).size) return short;
+  const [by, end] = kind === "pct" ? [100, "%"] : [1, ""],
+    step = (by * (Math.max(...marks) - Math.min(...marks))) / (marks.length - 1),
+    places = clamp(Math.ceil(-Math.log10(step) - 1e-6), 0, 15),
+    digits = { minimumFractionDigits: places, maximumFractionDigits: places };
+  return (v) => (by * v).toLocaleString("en-US", digits) + end;
+}
+// Where to put the middle of a text so that it doesn't reach over the edge.
+const kept = (x, text, width) => clamp(x, text.length * 3.4, width - text.length * 3.4);
+
 // Every second one, or fewer, when all of these marks would not fit next to each other.
 function thinned(marks, words, width, gap = 14) {
   const longest = Math.max(...marks.map((m) => words(m).length)) * 7 + gap,

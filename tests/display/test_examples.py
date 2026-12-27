@@ -1,6 +1,8 @@
 """The rows behind a finding, and the code that a report offers for it."""
 
 import ast
+import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -8,6 +10,8 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, pair01
+from validmetrics.display.blocks import clean
+from validmetrics.display.examples import pairs_to_draw
 
 SIZE = 1000
 PLACES = {  # check: the rows with its problem
@@ -184,3 +188,29 @@ def test_code_names_the_right_check():
     assert suite["MissingValues"] is suite[vm.MissingValues] is suite["Missing values"]
     with pytest.raises(KeyError, match="Outliers"):
         suite["Outliers"]
+
+
+def test_a_chart_can_tell_the_values_of_a_narrow_range_apart():
+    """Seconds since 1970 are all the same in six digits, and the latitudes of a city in four."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(
+        {"time": 1767225600 + rng.random(400) * 86400, "lat": 48.8 + rng.random(400) / 10}
+    ).assign(far=lambda d: d["lat"] * 1e300, gap=lambda d: d["lat"].where(d["lat"] > 48.85))
+    drawn = clean(pairs_to_draw({"current": df}, dict.fromkeys(df, "num"), rows=400))["current"]
+    for c, values in drawn.items():
+        known = np.array([np.nan if v is None else v for v in values])
+        assert np.nanmax(np.abs(known - df[c])) <= 1e-4 * np.ptp(df[c].dropna()), c
+        assert len({*values}) > 0.9 * df[c].notna().sum(), c
+    page = vm.integrity_suite().run(df).to_html()
+    data = json.loads(re.search(r'id="data">(.*?)</script>', page, re.S).group(1))
+    for c in df:
+        edges = data["features"][c]["data"]["edges"]
+        assert len({*edges}) == len(edges) == 25, c
+
+
+def test_the_largest_number_there_is_stays_a_number():
+    """Some programs write it for a gap. Rounded up, it is infinite, which no page can hold."""
+    most = float(np.finfo(float).max)
+    assert clean([most, -most, 2.0, np.inf, np.nan]) == [most, -most, 2.0, None, None]
+    df = pd.DataFrame({"a": [most, -most] * 5 + [*range(90)]})
+    assert vm.integrity_suite().run(df).to_html()
