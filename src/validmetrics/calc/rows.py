@@ -10,6 +10,8 @@ import pandas as pd
 from .dates import seconds
 from .values import EXACT, categories, is_number
 
+GAP = "\ue000"  # a sign that no text has. Older versions of pandas take "\0" for an empty text
+
 
 def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
     """One hash per row, the same for int, float and category versions of a column.
@@ -23,14 +25,14 @@ def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
             when = seconds(s)
             plain[i], plain[f"{i} unread"] = (
                 when,
-                categories(s, missing="\0").where(when.isna(), ""),
+                categories(s, missing=GAP).where(when.isna(), ""),
             )
         elif is_number(s):
             plain[i] = pd.Series(s.to_numpy(dtype=float, na_value=np.nan), index=s.index)
             if s.dtype.kind in "iu" and np.abs(plain[i]).max() > EXACT:
                 rest[i] = _lost_by_float(s.fillna(0), plain[i].fillna(0).to_numpy())
         else:
-            plain[i] = categories(s, missing="\0")
+            plain[i] = categories(s, missing=GAP)
     keys = pd.util.hash_pandas_object(pd.DataFrame(plain, index=df.index), index=False)
     for i, lost in rest.items():  # nothing changes for a number that a float holds exactly
         more = pd.util.hash_pandas_object(pd.DataFrame({0: lost, 1: i}), index=False).to_numpy()

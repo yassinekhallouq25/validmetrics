@@ -45,3 +45,8 @@ def test_long_numbers_are_told_apart(dtype):
     old, new = many[:1200], many[1000:].reset_index(drop=True)
     res = vm.RowOverlap().run(vm.Dataset(new), vm.Dataset(old))
     assert res.metrics["overlap_rows"] == 200 and res.rows[:200].all()
+
+
+def test_a_gap_is_no_empty_text():
+    df = pd.DataFrame({"a": np.arange(200) // 2, "b": ["", None] * 100})
+    assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0
