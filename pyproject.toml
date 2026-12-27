@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]  # the first to know a license by its short name
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,8 @@ dynamic = ["version"]  # in src/validmetrics/version.py
 description = "Validate ML data and models before release, then track drift and quality after it, with interactive widget reports."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["machine-learning", "validation", "data-drift", "monitoring", "mlops"]
 dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "scikit-learn>=1.1"]
 
