@@ -3,6 +3,7 @@
 import json
 from datetime import datetime, timezone
 
+import pandas as pd
 import pytest
 
 import validmetrics as vm
@@ -15,16 +16,15 @@ def test_history(tmp_path):
     ref = vm.Dataset(frame01(seed=9), "y", name="Old")
     for day, shift in ((3, 1.0), (1, 0.0), (2, 0.5)):
         rep = vm.drift_suite().run(vm.Dataset(frame01(seed=day, shift=shift), "y"), ref)
-        for _ in range(2 if day == 3 else 1):  # two runs at the same moment are both kept
-            hist.add(rep, at=datetime(2026, 1, day, tzinfo=timezone.utc))
-    assert len(hist) == 4
+        hist.add(rep, at=datetime(2026, 1, day, tzinfo=timezone.utc))
+    assert len(hist) == 3
     runs = hist.to_frame()
-    first, second, *third = runs[runs["metric"] == "domain_auc"]["value"]
-    assert first < second < third[0] == third[1]
+    first, second, third = runs[runs["metric"] == "domain_auc"]["value"]
+    assert first < second < third
     assert hist._payload(None)["names"] == ["Current", "Old"]  # the same reference in every run
     pages = {c["id"]: c for c in hist._payload(None)["checks"]}
     assert pages["FeatureDrift"]["figures"][0][1] == "of features drifted"
-    assert len(pages["FeatureDrift"]["blocks"][0]["statuses"]) == 4
+    assert len(pages["FeatureDrift"]["blocks"][0]["statuses"]) == 3
     drawn = {b["title"] for b in pages["FeatureDrift"]["blocks"]}
     assert "Drifted features" in drawn and "Coverage" not in drawn  # nothing was left out
     assert (tmp_path / "t.html").samefile(hist.save_html(tmp_path / "t.html"))
@@ -60,6 +60,22 @@ def test_trends_say_what_changed(tmp_path):
     )
     assert said[1][1] == {"quality"}
     assert said[2] == ["Nothing changed since 02 Jan.", set()]
+
+
+def test_a_second_run_for_a_date_takes_the_place_of_the_first(tmp_path):
+    hist, day = vm.History(tmp_path), pd.Timestamp("2026-06-01", tz="UTC")
+    gaps = frame01().assign(a=None)
+    bad, good = (vm.Suite("Daily", [vm.MissingValues()]).run(d) for d in (gaps, frame01()))
+    for report, at in ((good, day), (bad, day + pd.Timedelta(1, "D")), (good, day)):
+        hist.add(report, at=at)
+    hist.add(good, at=day + pd.Timedelta(1, "D"))
+    assert len(hist.runs()) == len(hist) == 4  # nothing is thrown away
+    page = hist._payload("Daily")
+    assert page["facts"][0] == ["Runs", "2"] and page["checks"][0]["status"] == "pass"
+    assert page["checks"][0]["blocks"][0]["statuses"] == ["pass", "pass"]
+    assert hist.to_frame()["at"].nunique() == 2 and not hist.to_frame().duplicated().any()
+    hist.add(bad, at=day, tags={"region": "north"})
+    assert hist._payload("Daily")["facts"][0] == ["Runs", "3"]
 
 
 def test_a_broken_run_does_not_hide_the_others(tmp_path):

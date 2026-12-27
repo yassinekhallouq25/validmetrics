@@ -313,6 +313,8 @@ history.to_frame()
 
 The page starts with what changed since the run before: what now fails, what now needs a look, and what is fine again. Beside each check it shows one streak per run, so you see when something started to go wrong.
 
+A second report for the same date takes the place of the first one, so a script can run again. To keep both, such as one for each region, give them `tags={"region": "north"}`.
+
 Each run is a small JSON file of metrics and findings, with the same content as `report.to_json()`. Findings can name columns and categories, but whole rows are never stored. A damaged file is left out, with a warning that says which one and why.
 
 Do you read these files with a program of your own? They have a `schema_version`. It goes up when a part changes its meaning or is no longer there, while new parts can come at any time. Files of all older versions stay readable here.

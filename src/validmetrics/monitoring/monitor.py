@@ -142,7 +142,7 @@ class Monitor:
 
     def _runs(self, before: pd.Timestamp) -> List[dict]:
         """The runs for earlier dates, the oldest first."""
-        return [r for r in latest_runs(self.history, self.suite.name) if utc(r["at"]) < before]
+        return [r for r in self.history.latest(self.suite.name) if utc(r["at"]) < before]
 
     def _for(self, runs: List[dict], at) -> Suite:
         """The suite, with what its checks need to know about earlier batches."""
@@ -200,17 +200,9 @@ class AlertRaised(AssertionError):
     """Raised by ``Watched.raise_if_alert``."""
 
 
-def latest_runs(history: History, name: Optional[str] = None) -> List[dict]:
-    """One run per date, the oldest first. When a job ran twice for a date, the last one counts."""
-    by_date = {}
-    for r in sorted(history.runs(name), key=lambda r: r.get("created", "")):
-        by_date[r["at"]] = r
-    return sorted(by_date.values(), key=lambda r: r["at"])
-
-
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    runs, every = latest_runs(history, name), length_of_time(every)
+    runs, every = history.latest(name), length_of_time(every)
     if not runs:
         return "No batch has come yet."
     last, now = utc(runs[-1]["at"]), utc(now or datetime.now(timezone.utc))

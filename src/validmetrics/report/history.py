@@ -86,14 +86,23 @@ class History:
                 warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
         return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
 
+    def latest(self, name: Optional[str] = None) -> List[dict]:
+        """One run per date, oldest first. A second one for the same date takes the place of the
+        first, so a job can safely run again. With other ``tags``, both of them stay."""
+        by_date = {}
+        for r in sorted(self.runs(name), key=lambda r: r.get("created", "")):
+            tags = json.dumps(r.get("tags") or {}, sort_keys=True)
+            by_date[r["name"], r["at"], tags] = r
+        return sorted(by_date.values(), key=lambda r: r["at"])
+
     def __len__(self) -> int:
         return sum(1 for _ in self.store.read())
 
     def to_frame(self, name: Optional[str] = None) -> pd.DataFrame:
-        """One row per run, check and numeric metric."""
+        """One row per date, check and numeric metric."""
         rows = [
             (pd.Timestamp(r["at"]), r["name"], c["key"], c["status"], k, v)
-            for r in self.runs(name)
+            for r in self.latest(name)
             for c in r["checks"]
             for k, v in c["metrics"].items()
             if isinstance(v, (int, float))
@@ -112,7 +121,7 @@ class History:
         return iframe(render(self._payload(None, compact=True)), 640)
 
     def _payload(self, name: Optional[str], compact: bool = False) -> dict:
-        runs = self.runs(name)
+        runs = self.latest(name)
         if not runs:
             raise ValueError(f"No runs stored in {self.store}")
         return over_time(runs, compact)
