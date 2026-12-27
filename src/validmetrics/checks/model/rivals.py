@@ -101,21 +101,27 @@ class BaselineComparison(ModelCheck):
     def _certainty(y, mine, rival, classify, seed: int, rounds: int = 200) -> float:
         """How often the model wins on resampled rows.
 
-        Both are scored on the same rows, so that luck they share cancels out.
+        Both are scored on the same rows, so that luck they share cancels out. Nothing beats a rival
+        without a mistake, so to equal that one is half a win.
         """
         rng, size = np.random.default_rng(seed), min(len(y), 20000)
-        wins = 0
         if classify:
             truth, a, b, k = codes(y, mine, rival)
-            for _ in range(rounds):
-                i = rng.integers(0, len(y), size)
-                wins += fast_f1(truth[i], a[i], k) > fast_f1(truth[i], b[i], k)
+
+            def lost(answers, i):
+                return 1 - fast_f1(truth[i], answers[i], k)
         else:
             a, b = (mine - y) ** 2, (rival - y) ** 2
-            for _ in range(rounds):
-                i = rng.integers(0, len(y), size)
-                wins += a[i].mean() < b[i].mean()
-        return float(wins / rounds)
+
+            def lost(errors, i):
+                return errors[i].mean()
+
+        wins = 0.0
+        for _ in range(rounds):
+            i = rng.integers(0, len(y), size)
+            ours, theirs = lost(a, i), lost(b, i)
+            wins += 1 if ours < theirs else 0.5 * (ours == theirs == 0)
+        return wins / rounds
 
     @staticmethod
     def _constant_scores(ctx, s: Scored, guess, learned) -> dict:
@@ -240,7 +246,9 @@ class ModelComparison(ModelCheck):
             word, fmt, way = "RMSE", "num", "lower is better"
         a, b = table.index[:2]
         summary = f"{a} is ahead of {b}, but the lead could be chance."
-        if sure >= 0.95:
+        if not found.metrics["lead"]:
+            summary = f"{a} and {b} do equally well."
+        elif sure >= 0.95:
             summary = f"{a} beats {b} with {fmt_value(sure, 'pct')} confidence."
         items = [
             B.item(str(k), score, low=low, high=high, muted=i > 0)
