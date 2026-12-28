@@ -13,9 +13,9 @@ from ...calc.scores import Chances, brier, others
 from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
-from ...wording import fmt_value, not_counted
+from ...wording import fmt_value, not_counted, small
 from .base import ModelCheck
-from .scoring import if_there, rows_rated
+from .scoring import if_there, never_learned, rows_rated
 
 NEEDS = ("label", "predictions", "classification")
 
@@ -245,6 +245,20 @@ class GainsCurve(ModelCheck):
         )
 
 
+class _Gap(NamedTuple):
+    """How far probabilities are from how often they came true."""
+
+    of: Optional[str]  # the class, or None when they are of the one that is most likely
+    size: float  # on average
+    chance: float  # that of perfect probabilities, on average
+    points: list  # (predicted, observed), for the chart
+
+    @property
+    def beyond(self) -> float:
+        """How much of it chance does not explain."""
+        return max(0.0, self.size - self.chance)
+
+
 class Calibration(ModelCheck):
     name = "Calibration"
     aka = "calibration score, reliability diagram, Brier score"
@@ -268,66 +282,59 @@ class Calibration(ModelCheck):
 
     def measure(self, ctx):
         (y, proba), classes = ctx.predictions.chances(), ctx.classes
-        y, two = y.astype(str), len(classes) == 2
-        if two:
-            said, right = proba[:, 1], y == classes[1]
+        y = y.astype(str)
+        new = {c: int((y == c).sum()) for c in others(classes, y)}
+        if len(classes) == 2:
+            # One of them is what the other leaves over, unless a row can be of neither class.
+            either = [(proba, classes), (proba[:, ::-1], classes[::-1])][: 2 if new else 1]
+            gaps = [self._gap(names[1], p[:, 1], y == names[1], ctx.seed) for p, names in either]
+            worst = max(range(len(gaps)), key=lambda k: gaps[k].beyond)
+            gap, score = gaps[worst], brier(y, *either[worst])
         else:
-            said, right = proba.max(axis=1), np.array(classes)[proba.argmax(axis=1)] == y
-        bins = np.clip((said * 10).astype(int), 0, 9)
-        gap, points = self._gap(said, right, bins)
-        chance = self._chance_gap(said, bins, ctx.seed)
+            right = np.array(classes)[proba.argmax(axis=1)] == y
+            gap = self._gap(None, proba.max(axis=1), right, ctx.seed)
+            score = brier(y, proba, classes)
         return Measured(
             {
-                "calibration_error": gap,
-                "chance_gap": chance,
-                "excess_gap": max(0.0, gap - chance),
-                "brier": brier(y, proba, classes),
+                "calibration_error": gap.size,
+                "chance_gap": gap.chance,
+                "excess_gap": gap.beyond,
+                "brier": score,
                 **rows_rated(ctx),
             },
-            points=points,
-            positive=classes[1] if two else None,
+            gap=gap,
+            new=new,
         )
 
     @staticmethod
-    def _gap(said, right, bins) -> tuple:
-        """Average distance between probabilities and what happened, and the points to draw."""
-        points, gap = [], 0.0
-        for b in range(10):
-            m = bins == b
-            if not m.any():
-                continue
-            x, y = said[m].mean(), right[m].mean()
-            gap += m.mean() * abs(x - y)
-            if m.sum() >= 10:  # tiny bins only add noise to the picture
-                points.append([float(x), float(y)])
-        return float(gap), points
-
-    @staticmethod
-    def _chance_gap(said, bins, seed: int, rounds: int = 50) -> float:
-        """The gap that perfect probabilities would show on a sample of this size, by simulation."""
-        rng = np.random.default_rng(seed)
-        size = np.bincount(bins, minlength=10)
-        weight, some = size / len(said), np.maximum(1, size)
+    def _gap(of, said: np.ndarray, right: np.ndarray, seed: int, rounds: int = 50) -> _Gap:
+        """Average distance between probabilities and what happened, next to that of perfect
+        probabilities in a sample of this size, by simulation."""
+        bins = np.clip((said * 10).astype(int), 0, 9)
+        rows = np.bincount(bins, minlength=10)
+        some = np.maximum(1, rows)
         mean = np.bincount(bins, said, minlength=10) / some
-        gaps = []
-        for _ in range(rounds):
-            fake = np.bincount(bins, rng.random(len(said)) < said, minlength=10) / some
-            gaps.append(float((weight * np.abs(mean - fake)).sum()))
-        return float(np.mean(gaps))
+
+        def observed(came_true) -> np.ndarray:
+            return np.bincount(bins, came_true, minlength=10) / some
+
+        def distance(share: np.ndarray) -> float:
+            return float((rows * np.abs(mean - share)).sum() / len(said))
+
+        rng, seen = np.random.default_rng(seed), observed(right)
+        perfect = [distance(observed(rng.random(len(said)) < said)) for _ in range(rounds)]
+        # Fewer rows only add noise to the picture.
+        points = [[float(mean[k]), float(seen[k])] for k in np.flatnonzero(rows >= 10)]
+        return _Gap(of, distance(seen), float(np.mean(perfect)), points)
 
     def show(self, found):
-        gap, chance = (
-            fmt_value(found.metrics[k], "pct") for k in ("calibration_error", "chance_gap")
-        )
-        blocks = []
-        if len(found.points) > 1:
-            said = "Confidence in the top class"
-            if found.positive is not None:
-                said = f"Predicted probability of {found.positive}"
-            axes, series = (
-                (said, "Observed frequency"),
-                [{"role": "current", "points": found.points}],
-            )
-            blocks.append(B.line("Calibration curve", series, *axes, "pct", "pct", diagonal=True))
-        summary = f"Predicted probabilities are off by {gap} on average. Chance alone would give "
-        return Shown([f"{summary}{chance}.", _unrated(found)], blocks)
+        gap, blocks, what = found.gap, [], "Confidence in the top class"
+        if gap.of is not None:
+            what = f"Predicted probability of {gap.of}"
+        if len(gap.points) > 1:
+            series = [{"role": "current", "points": gap.points}]
+            axes = what, "Observed frequency", "pct", "pct"
+            blocks.append(B.line("Calibration curve", series, *axes, diagonal=True))
+        size, chance = (fmt_value(v, "pct") for v in (gap.size, gap.chance))
+        said = f"The {small(what)} is off by {size} on average. Chance alone would give {chance}."
+        return Shown([said, never_learned(found.new), _unrated(found)], blocks)

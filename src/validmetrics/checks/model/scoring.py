@@ -10,6 +10,7 @@ from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
+from ...wording import says
 from .base import PROBA, ROWS, ModelCheck, rows_behind
 
 
@@ -35,6 +36,14 @@ def rows_used(ctx, scored: Optional[int] = None, which: str = "current") -> dict
 def rows_rated(ctx, which: str = "current") -> dict:
     """The same for a score that needs probabilities."""
     return rows_behind(ctx.has_label(which), ctx.predictions.with_proba(which), names=PROBA)
+
+
+def never_learned(new: dict) -> str:
+    """A sentence about rows of classes that the model does not know. ``new``: {class: rows}"""
+    if not new:
+        return ""
+    many = says(sum(new.values()), "row", "have")
+    return f"{many} a label that the model never learned ({', '.join(new)})."
 
 
 def can_compare(ctx) -> bool:

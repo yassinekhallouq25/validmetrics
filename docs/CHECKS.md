@@ -116,6 +116,8 @@ F1, precision and recall are averages over every class that occurs in the labels
 
 ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class. A batch with a single class has a log loss, but no ROC AUC.
 
+`Calibration` looks at the probability of the positive class of two, and at that of the most likely one of three or more. Of two classes, the probability of one is what the other leaves over. That is no longer so when a row can be of a class that the model never learned. Then both are looked at, and the one that is further off counts.
+
 `ThresholdExplorer` looks for the best F1 among all probabilities that occur. Its slider has the threshold that gives it, and yours, besides every hundredth. With more than 15 classes, `ConfusionMatrix` shows the 15 most common ones, and all other predictions in one last column.
 
 The mean absolute percentage error leaves out rows whose true value is 0, because nothing is a percentage of that. The report says how many, and `mape_coverage` is the share of rows that are left. Once you set a limit on `mape`, the check warns about any such row, also in the reference when your limit compares with it. A limit of yours on `mape_coverage` takes the place of that warning.

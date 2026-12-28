@@ -10,12 +10,13 @@ from ...calc.scores import classification_scores, f1_noise, for_scorers, others
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
-from ...wording import capital, fmt_value, not_counted, plural, rows_of, says
+from ...wording import capital, fmt_value, not_counted, plural, rows_of
 from .base import PROBA, SCORERS, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
     QualityCheck,
     if_there,
+    never_learned,
     rows_rated,
     true_and_predicted,
     unanswered,
@@ -173,10 +174,7 @@ class ClassificationQuality(QualityCheck):
         if found.compared:
             old = fmt_value(metrics["reference_f1"], "score")
             summary += f", against {old} on the reference"
-        said = [f"{summary}.", *self._about_gaps(found)]
-        if found.new:
-            many, names = says(sum(found.new.values()), "row", "have"), ", ".join(found.new)
-            said.append(f"{many} a label that the model never learned ({names}).")
+        said = [f"{summary}.", *self._about_gaps(found), never_learned(found.new)]
         return Shown(
             [*said, *self._about_reference(found), *self._about_yours(found)],
             [

@@ -31,6 +31,29 @@ def test_calibration_allows_for_chance():
     assert vm.Calibration().run(ds(too_sure, proba="p")).status == "warn"
 
 
+@pytest.mark.parametrize("positive", ["a", "b"])
+def test_a_class_that_a_model_of_two_never_learned(positive):
+    """The model is always sure of a. What it says about b is right, because there is none. But
+    half of the rows are c."""
+    df = pd.DataFrame({"x": range(200), "y": ["a"] * 100 + ["c"] * 100, "pa": 1.0, "pb": 0.0})
+    settings = dict(proba={"a": "pa", "b": "pb"}, features=["x"])
+    res = vm.Calibration().run(ds(df, **settings), positive=positive)
+    assert res.status == "warn" and res.metrics["calibration_error"] == 0.5 == res.metrics["brier"]
+    assert res.summary == (
+        "The predicted probability of a is off by 50% on average. Chance alone would give 0%. "
+        "100 rows have a label that the model never learned (c)."
+    )
+    known = vm.Calibration().run(ds(df[:100], **settings), positive=positive)
+    assert known.status == "pass" and "never learned" not in known.summary
+    assert known.summary.startswith(f"The predicted probability of {positive} is off by 0%")
+    three = df.assign(pc=0.0).assign(y=["a"] * 100 + ["d"] * 100)
+    three = ds(three, proba={"a": "pa", "b": "pb", "c": "pc"}, features=["x"])
+    assert vm.Calibration().run(three).summary == (
+        "The confidence in the top class is off by 50% on average. Chance alone would give 0%. "
+        "100 rows have a label that the model never learned (d)."
+    )
+
+
 @pytest.mark.parametrize("only", [0, 1])
 def test_rows_of_one_class_say_nothing_about_a_threshold(only):
     """Such as a day without any fraud."""
