@@ -116,7 +116,8 @@ class WeakSegments(ModelCheck):
         self.cost = cost
 
     def default_conditions(self, found):
-        return [Condition("worst_ratio", gte(found.limit), WARN)]
+        limits = [Condition("worst_ratio", gte(found.limit), WARN)]
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         stick, frames = yardstick(ctx, self.cost), ctx.frames
@@ -290,6 +291,9 @@ class SegmentHeatmap(ModelCheck):
     ):
         super().__init__()
         self.x, self.y, self.bins, self.min_rows, self.cost = x, y, bins, min_rows, cost
+
+    def default_conditions(self, found):
+        return self._on_most_rows(found)
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)

@@ -106,6 +106,24 @@ def test_every_score_tells_how_many_rows_stand_behind_it():
         vm.ClassificationQuality({"evaluated_rows": lambda *_: 1})
 
 
+def test_every_judged_score_needs_most_of_the_rows():
+    """However good it is for the others, wherever a check tells how many rows are behind it."""
+    heatmap = vm.SegmentHeatmap("a", "b", bins=3).expect("lowest_cell", vm.gte(0))
+    checks = [*vm.performance_suite().checks, vm.GroupFairness("g"), heatmap]
+    suite = vm.Suite("All", [check for check in checks if check.id != "MissingPredictions"])
+
+    def warnings(without):
+        df = frame(1000).assign(when=pd.date_range("2026-01-01", periods=1000))
+        said = df["y"].where(df.index % 25 > 0, "no").where(df.index >= without)
+        data = ds(df.assign(p=said), prediction="p", datetime="when", features=["a", "b", "g"])
+        rep = suite.run(data, data)
+        judged = [r for r in rep.results if "prediction_coverage" in r.metrics and r.conditions]
+        assert len(judged) == 5
+        return [r for r in judged if "prediction_coverage" in warned(r)]
+
+    assert len(warnings(60)) == 5 and not warnings(50)
+
+
 def rated(n, first):
     """Rows with a good prediction, of which only the first ones have a probability as well."""
     df = frame(n)

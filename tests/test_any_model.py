@@ -158,9 +158,8 @@ def test_a_model_and_its_stored_answers_give_one_report(data, kind, classes, thr
             if f"{name}_coverage" in res.metrics and res.id != "PredictionDrift":
                 found = tuple(res.metrics[k] for k in (f"{name}_coverage", f"missing_{name}s"))
                 assert found == want, res.id
-    quality = live["RegressionQuality" if kind == "regression" else "ClassificationQuality"]
-    assert quality.status != "pass" or quality.metrics["prediction_coverage"] >= 0.95
     for res in live.results:
+        assert res.status != "pass" or res.metrics.get("prediction_coverage", 1) >= 0.95, res
         if res.id not in (*BY_PROBA, "PredictionDrift") and res.status != "skip":
             assert ("no prediction" in res.summary) == (missing["prediction"] > 0), res
     if nothing:
@@ -243,16 +242,17 @@ def test_every_part_of_the_data_is_judged_or_named(shares, kind, least):
     scored = df[["y", "p"]].notna().all(axis=1).groupby(part).sum()
 
     res = vm.GroupFairness("g", min_rows=least).run(data)
-    assert res.status == ("skip" if (scored >= least).sum() < 2 else "pass"), res
-    if res.status == "pass":
+    fine = "pass" if scored.sum() >= 0.95 * df["y"].notna().sum() else "warn"
+    assert res.status == ("skip" if (scored >= least).sum() < 2 else fine), res
+    if res.status != "skip":
         judged = {row[0]: row[2] for row in res.blocks[1]["rows"]}
         assert judged == {"abcd"[k]: n for k, n in scored.items() if n >= least}
         assert {*judged} | {*res.left_out} == {*"abcd"} and not {*judged} & {*res.left_out}
         assert res.metrics["coverage"] == len(judged) / 4
 
     res = vm.QualityOverTime(periods=4, min_rows=least).run(data)
-    assert res.status in ("skip", "pass"), res
-    if res.status == "pass":
+    assert res.status in ("skip", fine), res
+    if res.status != "skip":
         chart, known = res.blocks[0], df["when"][df["y"].notna()]
         judged = [chart["x_labels"][x] for x, _ in chart["series"][0]["points"]]
         assert not {*judged} & {*res.left_out} and len(chart["x_labels"]) == 4

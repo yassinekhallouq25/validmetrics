@@ -97,8 +97,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
-| `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25% |
-| `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80% |
+| `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25%; Share of labelled rows with a prediction: warns below 95% |
+| `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80%; Share of labelled rows with a prediction: warns below 95% |
 | `SegmentHeatmap` | How does quality vary across two features at once? | For information |
 | `ConfusionMatrix` | Which classes get mistaken for which? | For information |
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
@@ -140,7 +140,7 @@ No suite includes these, because they need something from you.
 | Check | What it does |
 |---|---|
 | `RowRules({"age": [rules.in_range(0, 120)]})` | Tests every row against rules for ranges, lists, patterns, words, JSON, SQL, Python and your own functions |
-| `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. It also measures how often each group gets the positive class, and the recall of that class. Those two have no limit until you set one on `selection_gap` or `recall_gap` |
+| `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. Also warns when fewer than 95% of the labelled rows have a prediction. It also measures how often each group gets the positive class, and the recall of that class. Those two have no limit until you set one on `selection_gap` or `recall_gap` |
 | `ModelComparison({"old": a, "new": b})` | Ranks models and says how sure the lead is |
 | `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
 | `MultilabelQuality("labels", "predicted_labels")` | Several labels per row. Warns when fewer than 95% of the labelled rows have a prediction |
@@ -177,7 +177,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 
 `ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on. `PredictionDrift` needs no label, so there `prediction_coverage` is a share of all rows, on both sides.
 
-`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
+`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So all of these also warn when fewer than 95% of the labelled rows are behind a score that they judge, by a limit of yours or their own. `BaselineComparison`, `RegressionErrors` and `ConfusionMatrix` only say how many rows have no prediction. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

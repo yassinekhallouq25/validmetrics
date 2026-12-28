@@ -45,7 +45,8 @@ class QualityOverTime(ModelCheck):
         self.periods, self.min_rows, self.cost = periods, min_rows, cost
 
     def default_conditions(self, found):
-        return [Condition("decline", lt(0.1), WARN), Condition("decline", lt(0.25), FAIL)]
+        limits = [Condition("decline", lt(0.1), WARN), Condition("decline", lt(0.25), FAIL)]
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)

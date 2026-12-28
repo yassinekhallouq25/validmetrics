@@ -75,7 +75,8 @@ class GroupFairness(ModelCheck):
         return f"GroupFairness.{self.column}"
 
     def default_conditions(self, found):
-        return [Condition("worst_gap", lt(0.1), WARN), Condition("worst_gap", lt(0.2), FAIL)]
+        limits = [Condition("worst_gap", lt(0.1), WARN), Condition("worst_gap", lt(0.2), FAIL)]
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)
