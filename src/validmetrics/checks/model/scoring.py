@@ -57,6 +57,11 @@ class QualityCheck(ModelCheck):
         """
         super().__init__()
         self.scorers = dict(scorers or {})
+        for name in self.scorers:
+            if name in self.labels or name.startswith(
+                ("reference_", "noise.", "f1.", "precision.", "recall.", "roc_auc.")
+            ):
+                raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
     def _tiles(self, found) -> dict:
         """The headline numbers, next to those of the reference."""

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 from sklearn.ensemble import (
     RandomForestClassifier,
 )
@@ -97,3 +98,11 @@ def test_rare_prediction_kept_in_matrix():
     matrix = r.blocks[0]["items"][0]
     assert matrix["labels"][matrix["rows"].index("0")][-1] == 20
     assert all(sum(row) == 1 for row in matrix["values"])
+
+
+def test_scorers_need_a_name_of_their_own():
+    for name in ("f1", "f1.yes", "reference_accuracy", "noise.f1", "roc_auc.yes"):
+        with pytest.raises(ValueError, match="Reserved"):
+            vm.ClassificationQuality({name: lambda *_: 1})
+    with pytest.raises(ValueError, match="Reserved"):
+        vm.RegressionQuality({"rmse": lambda *_: 0})
