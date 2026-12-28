@@ -59,6 +59,28 @@ def test_a_threshold_that_can_not_be_one(method):
     assert measure_drift(a, a, "num", method, np.float32(0.01))
 
 
+def test_exactly_at_the_limit():
+    """It has drifted, and has the strength 1. The charts say so, and so does every check."""
+    rng = np.random.default_rng(0)
+    a, b = pd.Series(rng.normal(size=400)), pd.Series(rng.normal(0.2, 1, 400))
+    for method in ("wasserstein", "psi", "ks", "mann_whitney"):
+        found = measure_drift(a, b, "num", method)
+        limit = found.p_value if found.is_test else found.score
+        at = measure_drift(a, b, "num", method, limit)
+        assert at.drifted and at.strength == 1 and not at.within_chance
+        beyond = limit * (0.999 if found.is_test else 1.001)
+        assert not measure_drift(a, b, "num", method, beyond).drifted
+
+
+@pytest.mark.parametrize("method", ["auto", "wasserstein", "psi", "js"])
+def test_no_distance_is_allowed_at_all(method):
+    """That is what a threshold of 0 says. The same data are still the same."""
+    a = pd.Series(np.arange(300.0))
+    same, moved = (measure_drift(a, b, "num", method, 0) for b in (a, a + 200))
+    assert not same.drifted and same.strength == 0 and not same.within_chance
+    assert moved.drifted and moved.strength > 1
+
+
 @pytest.mark.parametrize("n", [100, 400, 3000])
 def test_drift_false_alarms_are_rare(n):
     rng = np.random.default_rng(0)

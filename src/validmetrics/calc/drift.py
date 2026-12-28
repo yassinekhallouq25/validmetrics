@@ -82,7 +82,7 @@ class Drift:
     method: str
     threshold: float
     p_value: Optional[float]
-    strength: float  # 1.0 is exactly at the threshold, whatever the method
+    strength: float  # 1.0 is exactly at the threshold, whatever the method. It counts as drifted
 
     @property
     def title(self) -> str:
@@ -95,7 +95,8 @@ class Drift:
     @property
     def within_chance(self) -> bool:
         """Whether the change is large, and still no more than chance explains."""
-        return not self.is_test and not self.drifted and self.score > self.threshold
+        too_far = _times(self.score, self.threshold) >= 1
+        return too_far and not self.is_test and not self.drifted
 
     def beyond(self, usual: float) -> Drift:
         """The same measurement, where a strength of up to ``usual`` is normal."""
@@ -134,7 +135,8 @@ def measure_drift(
     1%, divided by ``comparisons``)? A distance alone raises false alarms on small
     samples, and a test alone flags trivial changes on large ones.
 
-    A method you name decides on its own, at its usual threshold.
+    A method you name decides on its own, at its usual threshold. A column that is exactly at the
+    threshold has drifted, whichever way it is measured.
     """
     if isinstance(method, dict):
         method = method.get(kind, "auto")
@@ -155,14 +157,16 @@ def measure_drift(
         return _by_size_and_evidence(ref, cur, kind, None, comparisons)
     limit = how.threshold if threshold is None else threshold
     if not how.is_test:
+        limit = _checked_distance(limit)
         return _by_size(how.measure(*_as_wanted(how, kind, a, b)), method, limit)
-    limit = _p_value(limit, how.title) / max(1, comparisons)
+    limit = _checked_p_value(limit, how.title) / max(1, comparisons)
     if S.least_p(len(a), len(b)) >= limit:
         raise Unavailable("too few rows to tell")
     score, p = how.measure(*_as_wanted(how, kind, a, b), comparisons)
     if math.isnan(p):  # such as from a test that wants the spread of a single row
         raise Unavailable("too few rows to tell")
-    return Drift(score, p < limit, method, limit, p, math.log(max(p, 1e-300)) / math.log(limit))
+    strength = math.log(max(p, 1e-300)) / math.log(limit)
+    return Drift(score, strength >= 1, method, limit, p, strength)
 
 
 def _as_wanted(how: Method, kind: str, a, b) -> tuple:
@@ -176,7 +180,7 @@ def _as_wanted(how: Method, kind: str, a, b) -> tuple:
     return found.before, found.now
 
 
-def _p_value(threshold, test: str) -> float:
+def _checked_p_value(threshold, test: str) -> float:
     if not (isinstance(threshold, Real) and 0 < threshold < 1):
         raise ValueError(
             f"The threshold of the {test} test is a p-value such as 0.05, between 0 and 1. "
@@ -185,38 +189,43 @@ def _p_value(threshold, test: str) -> float:
     return threshold
 
 
-def _by_size(score: float, method: str, limit: float) -> Drift:
-    if not (isinstance(limit, Real) and 0 <= limit < math.inf):
+def _checked_distance(threshold) -> float:
+    if not (isinstance(threshold, Real) and 0 <= threshold < math.inf):
         raise ValueError(
             "The threshold is the distance from which a column has drifted, such as 0.1. "
-            f"{limit!r} is none"
+            f"{threshold!r} is none"
         )
-    strength = score / limit if limit else math.inf
-    return Drift(score, score > limit, method, limit, None, strength)
+    return threshold
+
+
+def _times(score: float, limit: float) -> float:
+    """A distance as a multiple of its limit. When the limit is 0, any distance is far beyond it."""
+    if score <= 0:
+        return 0.0
+    return score / limit if limit else 99.0
+
+
+def _by_size(score: float, method: str, limit: float) -> Drift:
+    strength = _times(score, limit)
+    return Drift(score, strength >= 1, method, limit, None, strength)
 
 
 def _by_size_and_evidence(ref, cur, kind, threshold, comparisons) -> Drift:
     distance, test = {NUM: ("wasserstein", "ks"), CAT: ("js", "chi2")}[kind]
     size = measure_drift(ref, cur, kind, distance, threshold)
     sure = measure_drift(ref, cur, kind, test, 0.01, comparisons)
-    return Drift(
-        size.score,
-        size.drifted and sure.drifted,
-        size.method,
-        size.threshold,
-        sure.p_value,
-        min(size.strength, sure.strength),
-    )
+    strength = min(size.strength, sure.strength)
+    return Drift(size.score, strength >= 1, size.method, size.threshold, sure.p_value, strength)
 
 
 def _by_function(fn: Callable, a, b, threshold) -> Drift:
     if threshold is None:
         raise ValueError("A custom drift function needs a threshold")
-    name = getattr(fn, "__name__", "custom")
+    limit, name = _checked_distance(threshold), getattr(fn, "__name__", "custom")
     score = number_or_none(fn(a, b), f"The drift function {name!r}")
     if score is None or math.isnan(score):
         raise Unavailable(f"{name} gave no number")
-    return _by_size(score, name, threshold)
+    return _by_size(score, name, limit)
 
 
 class ClassChange(NamedTuple):

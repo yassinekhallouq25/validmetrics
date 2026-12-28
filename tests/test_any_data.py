@@ -138,6 +138,23 @@ def test_a_number_of_yours_passes_only_when_it_is_one(value, limit, compare):
     )
 
 
+DRIFT = (vm.FeatureDrift, vm.LabelDrift, vm.PredictionDrift)
+
+
+@given(st.none() | st.floats(), st.floats() | st.sampled_from([0, 0.0, 1, 5e-324, 1e-300]))
+def test_a_drift_measure_of_yours_gets_one_verdict_everywhere(score, limit):
+    data = ds(frame(60).assign(p=lambda d: d["a"]), label="b", prediction="p", features=["a"])
+    found = [check(lambda ref, cur: score, threshold=limit).run(data, data) for check in DRIFT]
+    if not 0 <= limit < math.inf:
+        assert {r.status for r in found} == {"error"}
+    elif score is None or math.isnan(score):
+        assert {r.status for r in found} == {"skip"}
+    else:
+        drifted = score >= limit if limit else score > 0
+        assert [r.status != "pass" for r in found] == [drifted] * 3, found
+    assert all(json.loads(r._as_report().to_json()) for r in found)
+
+
 @given(st.lists(st.floats(), min_size=3, max_size=3))
 def test_a_cost_is_a_finite_number_or_an_error(costs):
     data = ds(frame(300).assign(p="yes"), prediction="p")

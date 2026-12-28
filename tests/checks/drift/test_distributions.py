@@ -44,6 +44,19 @@ def test_a_measure_without_a_number_checked_nothing():
         assert res.status == "skip" and "<lambda> gave no number" in res.summary, res
 
 
+@pytest.mark.parametrize(
+    "score,limit,drifted", [(1, 1, True), (0.99, 1, False), (0, 0, False), (0.01, 0, True)]
+)
+def test_all_drift_checks_agree_at_the_limit(score, limit, drifted):
+    df = pd.DataFrame({"x": np.arange(300.0), "y": np.arange(300.0), "p": np.arange(300.0)})
+    data = ds(df, features=["x"], prediction="p")
+    for check in (vm.FeatureDrift, vm.LabelDrift, vm.PredictionDrift):
+        res = check(lambda ref, cur: score, threshold=limit).run(data, data)
+        assert (res.status != "pass") == drifted, res
+        stable = "0 of 1 feature drifted" if check is vm.FeatureDrift else "is stable"
+        assert (stable not in res.summary) == drifted, res.summary
+
+
 def test_unique_names_are_no_drift():
     """The order of the rows must not leak into the codes of categories."""
     df = frame(1000).assign(name=[f"customer {i:04d}" for i in range(1000)])
