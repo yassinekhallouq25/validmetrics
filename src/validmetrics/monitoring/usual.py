@@ -19,7 +19,8 @@ import pandas as pd
 
 from ..calc.dates import length_of_time, timestamps
 from ..checks.batch import BatchCheck
-from ..core import INFO, SKIP, WARN, Check
+from ..checks.model.base import counts_rows
+from ..core import INFO, PASS, SKIP, WARN, Check
 from ..data import Context
 
 _OF_EVERY_CHECK = {*dir(Check), *vars(Check())}
@@ -68,7 +69,7 @@ def usual_moves(reference, every, checks: List[Check]) -> dict:
             context = Context(*sides, None, *settings)
             for key, check in list(todo.items()):
                 result = check.evaluate(context)
-                if result.status in (SKIP, INFO):
+                if result.status in (SKIP, INFO) or not _rests_on_enough(result):
                     continue
                 if all(c.severity == WARN for c in result.conditions):
                     del todo[key]  # it never makes an alert, so this can save the time
@@ -80,11 +81,20 @@ def usual_moves(reference, every, checks: List[Check]) -> dict:
     return {k: {m: _ends(v) for m, v in of.items()} for k, of in found.items()}
 
 
+def _rests_on_enough(result) -> bool:
+    """Whether the scores of a batch speak for it. A few rows can have any score, and that would
+    move the limit to where nothing breaks it any more."""
+    here = (c for c in result.conditions if not c.metric.startswith("reference_"))
+    few = result.metrics.get("evaluated_rows", ROWS) < ROWS
+    return not few and all(c.status == PASS for c in here if counts_rows(c.metric))
+
+
 def _judged(result) -> set:
     """The numbers with a limit. For drift, that is one for each feature. Then the number of
-    features that drifted needs no room of its own, or a real change could hide in it."""
+    features that drifted needs no room of its own, or a real change could hide in it. How many rows
+    are behind a score gets none either: a few don't speak for all, however usual that is."""
     features = {m for m in result.metrics if m.startswith("strength.")}
-    return features or {c.metric for c in result.conditions}
+    return features or {c.metric for c in result.conditions if not counts_rows(c.metric)}
 
 
 def _ends(values: List[float]) -> tuple:

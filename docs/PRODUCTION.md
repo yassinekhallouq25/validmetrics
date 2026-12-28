@@ -44,7 +44,7 @@ reference = vm.Reference(train, model, every="7D")
 reference.save("reference.json.gz")
 ```
 
-**Say how often a batch will come.** One week never looks like four months. The weather is another one, and so are the sales, although nothing is wrong. With `every`, each week of the training data is checked against all others. That shows how much normal weeks differ, and only more than that counts as a problem. It needs dates and at least four such weeks, better ten or more, and it can take a minute.
+**Say how often a batch will come.** One week never looks like four months. The weather is another one, and so are the sales, although nothing is wrong. With `every`, each week of the training data is checked against all others. That shows how much normal weeks differ, and only more than that counts as a problem. It needs dates and at least four such weeks, better ten or more, and it can take a minute. What a normal score is, it only learns from weeks with at least 30 scored rows, and a prediction for 95% of the rows with a label.
 
 The file holds 10,000 random rows of your training data (`rows=` changes that), what the model said about them, and how much it relies on each feature. Keep it with the model. Then nobody can compare a batch with the wrong data.
 

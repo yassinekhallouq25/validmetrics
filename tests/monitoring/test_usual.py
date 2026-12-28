@@ -63,6 +63,47 @@ def test_a_reference_remembers_what_is_usual(tmp_path):
     assert vm.Reference(train.df, every="7D").usual == {}  # nobody said which column has the dates
 
 
+def answered(first, weeks):
+    """Weeks in which the model is right about nine of ten rows."""
+    df = seasons(first, weeks)[["a", "b", "y", "when"]]
+    right = np.random.default_rng(first).random(len(df)) < 0.9
+    return df.assign(p=df["y"].where(right, 1 - df["y"]))
+
+
+QUALITY = vm.Suite("Quality", [vm.ClassificationQuality()])
+
+
+def learned(df, suite=QUALITY):
+    train = vm.Dataset(df, "y", prediction="p", datetime="when")
+    return vm.Reference(train, every="7D", suite=suite)
+
+
+@pytest.mark.parametrize("lost", ["y", "p"])
+def test_a_week_with_few_answers_is_no_example_of_a_normal_one(lost):
+    """Its few rows can have any score, and then no other score would ever be too low."""
+    train = answered(0, 8)
+    ago = (train["when"].max() - train["when"]) / pd.Timedelta("7D")
+    week = train.index[np.floor(ago) == 3]
+    normal = learned(train).usual["ClassificationQuality"]["f1"]
+    train.loc[week, "p"] = 1 - train["y"]  # wrong, and only five of them can be scored
+    train[lost] = train[lost].astype(object)
+    train.loc[week[5:], lost] = None
+    low, high = learned(train).usual["ClassificationQuality"]["f1"]
+    assert 0.8 < low <= high <= 1 and normal[0] == pytest.approx(low, abs=0.05)
+
+
+def test_rows_without_an_answer_are_never_usual(tmp_path):
+    """Half of the rows can't speak for all, however long that has been so."""
+    train, batch = answered(0, 8), answered(8, 1)
+    train["p"], batch["p"] = (df["p"].where(df.index % 2 == 0) for df in (train, batch))
+    loose = vm.ClassificationQuality().expect("prediction_coverage", vm.gte(0.1))
+    for suite in (QUALITY, vm.Suite("Quality", [loose])):
+        monitor = vm.Monitor(learned(train, suite), history=tmp_path, suite=QUALITY)
+        res = monitor.check(batch).report["ClassificationQuality"]
+        broken = [c.metric for c in res.conditions if c.status == "warn"]
+        assert broken == ["prediction_coverage", "reference_prediction_coverage"]
+
+
 def test_a_reference_that_does_not_know_says_so(tmp_path):
     train = vm.Dataset(seasons(0, 6), "y", datetime="when")
     with pytest.warns(UserWarning, match='every="7D"'):
