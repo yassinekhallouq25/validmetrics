@@ -71,6 +71,12 @@ class Predictions:
         pred, proba, _ = self._every_row(which)
         return np.zeros(len(pred), dtype=bool) if proba is None else np.isfinite(proba).all(axis=1)
 
+    def mostly_with_proba(self, which: str = "current") -> bool:
+        """Whether nearly all predictions come with probabilities. A few of them say less about
+        this dataset than the classes do."""
+        there = self.there(which)
+        return bool(there.any() and self.with_proba(which)[there].mean() >= NEARLY_ALL)
+
     def scored(self, which: str = "current") -> Scored:
         """The rows with both a label and a prediction, for F1, accuracy and the like."""
         if which not in self._scored:

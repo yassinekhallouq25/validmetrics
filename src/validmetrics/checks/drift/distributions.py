@@ -234,11 +234,10 @@ class PredictionDrift(_SingleDrift):
         return [pd.Series(said[there]) for said, there in both]
 
     def _probabilities(self, ctx):
-        both = [ctx.predictions.raw(k)[1] for k in SIDES]
-        if any(p is None for p in both) or len(ctx.classes) != 2:
+        if len(ctx.classes) != 2 or not all(map(ctx.predictions.mostly_with_proba, SIDES)):
             return None
         what = f"The predicted probability of {ctx.classes[1]}"
-        return what, *(pd.Series(p[:, 1]) for p in both)
+        return what, *(pd.Series(ctx.predictions.raw(k)[1][:, 1]) for k in SIDES)
 
 
 class _Average(NamedTuple):

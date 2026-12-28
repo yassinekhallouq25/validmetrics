@@ -66,6 +66,23 @@ def test_a_rare_class_that_triples_is_noticed():
     assert "rows predicted as fraud went from 1% to 3%" in res.summary
 
 
+@pytest.mark.parametrize("side", ["now", "before"])
+@pytest.mark.parametrize("rated", [0, 1, 300, 400])
+def test_missing_probabilities_do_not_hide_a_shift(rated, side):
+    """They say more than classes, but only when nearly all rows have some."""
+
+    def batch(share, rated):
+        yes = np.arange(400) < share * 400
+        df = pd.DataFrame({"x": range(400), "p": np.where(yes, "yes", "no")})
+        df["q"] = np.where(np.arange(400) < rated, np.where(yes, 0.9, 0.1), np.nan)
+        return vm.Dataset(df, prediction="p", proba="q", features=["x"])
+
+    rows = {"now": 400, "before": 400, side: rated}
+    res = vm.PredictionDrift().run(batch(0.9, rows["now"]), batch(0.5, rows["before"]))
+    what = "The predicted probability of yes" if rated == 400 else "The prediction"
+    assert res.status == "fail" and res.summary.startswith(f"{what} shifted (")
+
+
 def test_drift_of_numbers_has_no_classes():
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"x": range(400), "y": rng.normal(size=400)})
