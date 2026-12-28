@@ -13,6 +13,7 @@ import ssl
 from contextlib import contextmanager
 from dataclasses import replace
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Iterator, Optional, Sequence, Union
 from urllib import request
 from urllib.error import URLError
@@ -41,9 +42,7 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
     name = ".delivery-" + hashlib.sha256(token).hexdigest()  # a webhook is a secret
     receipt = store.path / name
     with alone(store.path / (name + ".lock")):
-        told, checked = {"checked": "", "open": {}}, result.report.created.isoformat()
-        if receipt.exists():
-            told = json.loads(receipt.read_text(encoding="utf8"))
+        told, checked = _told(receipt), result.report.created.isoformat()
         before, now = told["open"], {key: list(since) for key, since in result.unresolved.items()}
         is_old = checked < told["checked"]  # and says what was open at that time
         # Of a check that was taken out of the suite, nobody can say that it is fine again.
@@ -62,6 +61,16 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
             part = store.path / (name + ".tmp")
             part.write_text(json.dumps({"checked": checked, "open": now}), encoding="utf8")
             part.replace(receipt)
+
+
+def _told(receipt: Path) -> dict:
+    """What a receipt says. One that can't be read says that nothing was told, because to hear of
+    an alert twice is better than never."""
+    nothing = {"checked": "", "open": {}}
+    try:
+        return {**nothing, **json.loads(receipt.read_text(encoding="utf8"))}
+    except (FileNotFoundError, TypeError, ValueError):
+        return nothing
 
 
 def to_slack(result: Watched, webhook: str, link: str = "", always: bool = False) -> bool:

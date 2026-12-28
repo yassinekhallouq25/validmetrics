@@ -184,6 +184,24 @@ def test_an_older_result_says_nothing_after_a_newer_one(tmp_path, monkeypatch):
     assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
 
 
+def test_a_receipt_in_another_form_does_not_stop_a_message(tmp_path, monkeypatch):
+    data, post = frame01(200), MagicMock()
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    monitor = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Volume", [vm.BatchSize()]))
+    broken = monitor.check(data.iloc[:0], at="2026-01-01")
+    assert messages.to_slack(broken, HOOK) and not messages.to_slack(broken, HOOK)
+    (receipt,) = (p for p in tmp_path.glob(".delivery-*") if not p.suffix)
+    known = json.loads(receipt.read_text())["open"]
+    receipt.write_text(json.dumps({"at": "2026-01-01", "open": known}))  # as an older draft had it
+    assert not messages.to_slack(broken, HOOK)
+    for unreadable in ("", "{", "null", "[1]"):  # better twice than never
+        receipt.write_text(unreadable)
+        assert messages.to_slack(broken, HOOK) and not messages.to_slack(broken, HOOK)
+    receipt.write_text(json.dumps({"at": "2026-01-01", "open": known}))
+    assert messages.to_slack(monitor.check(data, at="2026-01-02"), HOOK)
+    assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
+
+
 @pytest.mark.parametrize("folder", [True, False])
 def test_a_batch_that_comes_late_is_old_news(tmp_path, monkeypatch, folder):
     data, post = frame01(200), MagicMock()
