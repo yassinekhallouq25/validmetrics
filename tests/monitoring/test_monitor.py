@@ -7,6 +7,7 @@ import pytest
 
 import validmetrics as vm
 from samples import frame01, weekly
+from validmetrics.integrations import messages
 from validmetrics.monitoring.monitor import AlertRaised
 from validmetrics.report import locks
 
@@ -189,6 +190,47 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
 def test_settings_that_make_no_sense(tmp_path, bad):
     with pytest.raises(ValueError):
         vm.Monitor(weekly(0), history=tmp_path, **bad)
+
+
+def test_an_empty_batch_is_an_alert_for_any_suite(tmp_path, monkeypatch):
+    """No check but BatchSize has something to say about it, and not every suite has that one."""
+    data, said, where = pd.DataFrame({"x": range(200)}), [], "https://example.com/hook"
+    mine = vm.Suite("Mine", [vm.SchemaMatch()])
+    monkeypatch.setattr(messages, "_post", lambda result, *_: said.append(result.message()) or True)
+
+    def check(day, batch, suite=mine):
+        monitor = vm.Monitor(data, history=tmp_path, suite=suite)
+        result = monitor.check(batch, at=f"2026-01-{day:02}")
+        messages.to_slack(result, where)
+        return result
+
+    empty = data.iloc[:0]
+    assert not check(1, data).alerts and not said
+    first = check(2, empty)
+    assert names(first) == ["BatchSize"] and first.is_news and len(said) == 1
+    with pytest.raises(AlertRaised, match="The batch is empty"):
+        first.raise_if_alert()
+    again = check(3, empty)
+    assert names(again) == ["BatchSize"] and not again.is_news and len(said) == 1
+    fine = check(4, data)
+    assert not fine.alerts and not fine.unresolved and fine.cleared == ["Batch size"]
+    assert said[1:] == ["Mine: no alerts\nFine again: Batch size"]
+    assert [r.id for r in fine.report.results] == ["SchemaMatch"]  # your report stays yours
+
+    check(5, empty)
+    assert not check(5, data).unresolved and "Fine again" in said[-1]  # the job ran again
+    check(7, data)
+    late = check(6, empty)  # which was over before it came
+    assert late.late and names(late) == ["BatchSize"] and not late.unresolved and len(said) == 4
+
+    # An alert of a check that was taken out is dropped, and an empty batch still is one.
+    assert names(check(8, data.rename(columns={"x": "z"}))) == ["SchemaMatch"]
+    other = check(9, empty, vm.Suite("Mine", [vm.MissingValues()]))
+    assert [*other.unresolved] == ["BatchSize"]
+    # Whoever expects empty batches can say so, with the code in the report.
+    code = {"suite": mine, "vm": vm}
+    exec(other.report["BatchSize"].accept, code)
+    assert not check(10, empty, code["suite"]).unresolved.keys() & {"BatchSize"}
 
 
 def test_an_alert_waits_for_its_recovery(tmp_path):

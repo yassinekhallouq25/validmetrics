@@ -19,7 +19,7 @@ from ..report.export import as_run
 from ..snippets import source
 from ..suites import Suite, monitoring_suite
 from ..wording import plural, some
-from .alerts import Alert, alert_state
+from .alerts import SIZE, Alert, alert_state
 from .reference import Reference
 from .usual import moving, settings_of, spans_enough
 
@@ -111,18 +111,19 @@ class Monitor:
                 about=about,
             )
         else:  # nothing in it to compare, and one thing to say
-            sized = [c for c in suite.checks if isinstance(c, BatchSize)] or [BatchSize()]
-            report = Suite(suite.name, sized).run(now, about=about)
+            sized = [c for c in suite.checks if isinstance(c, BatchSize)]
+            report = Suite(suite.name, sized or [BatchSize()]).run(now, about=about)
+            if not sized:  # so the code that accepts an empty batch has to add the check first
+                report.results[0].accept = 'suite += vm.BatchSize().expect("rows", vm.gte(0))'
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
-        watched = {c.key for c in self.suite.checks}
-        alerts, cleared, unresolved = alert_state(runs, self.after, watched)
+        alerts, cleared, unresolved = alert_state(runs, self.after, self._watched)
         if later:  # what is open is up to the latest batch, and not up to one that came late
             runs += later
-            cleared, unresolved = [], alert_state(runs, self.after, watched)[2]
+            cleared, unresolved = [], alert_state(runs, self.after, self._watched)[2]
         state = alerts, cleared, unresolved, bool(later)
-        return Watched(report, *state, self.history.store, watched)
+        return Watched(report, *state, self.history.store, self._watched)
 
     def overdue(self, now=None) -> str:
         """A sentence when the next batch should be here by now, and empty when all is well. Run
@@ -134,6 +135,13 @@ class Monitor:
     def save_html(self, path) -> str:
         """The page with all batches over time."""
         return self.history.save_html(path, self.suite.name)
+
+    @property
+    def _watched(self) -> set:
+        """The names of the checks that can raise an alert. That a batch is empty is one for any
+        suite, because no other check has something to say about it."""
+        sized = any(isinstance(c, BatchSize) for c in self.suite.checks)
+        return {c.key for c in self.suite.checks} | (set() if sized else {SIZE})
 
     def _advice(self, every, suite) -> str:
         """What to say when the reference could know better how much a normal batch differs."""
@@ -187,7 +195,7 @@ class Watched:
     unresolved: dict = field(default_factory=dict)
     late: bool = False
     _store: Any = field(default=None, repr=False)
-    _watched: set = field(default_factory=set, repr=False)  # the checks of the suite
+    _watched: set = field(default_factory=set, repr=False)  # see ``Monitor``
 
     @property
     def pending(self) -> List[str]:

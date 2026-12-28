@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import List, Optional, Tuple
 
-from ..core import ERROR, FAIL, INFO, SKIP
+from ..checks import BatchSize
+from ..core import ERROR, FAIL, INFO, PASS, SKIP
 
 BAD = (FAIL, ERROR)
+SIZE = BatchSize.__name__
 # What a broken batch keeps other checks from: {what they lack: the checks that explain it}. Any
 # other error has a cause of its own.
 EXPLAINED = {
@@ -111,23 +113,32 @@ class _Story:
                 self.failed = 0
 
 
+def _with_size(run: dict) -> list:
+    """The results of a run, and whether there were rows at all when no check of the suite looks at
+    the size. An empty batch is judged by that alone, and the next one with rows ends the alert."""
+    rows = (run.get("meta") or {}).get("current_rows")
+    if rows is None or any(c.get("id") == SIZE for c in run["checks"]):
+        return run["checks"]
+    size = {"id": SIZE, "key": SIZE, "name": BatchSize.name, "certain": True}
+    return [*run["checks"], {**size, "status": PASS if rows else FAIL}]
+
+
 def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
     """(its latest result, how it got there) for each check of the latest run."""
     stories: dict = {}
     latest = {}
     for run in runs:
-        broken = {
-            c.get("id", "") for c in run["checks"] if c["status"] == FAIL and c.get("certain")
-        }
+        checks = _with_size(run)
+        broken = {c.get("id", "") for c in checks if c["status"] == FAIL and c.get("certain")}
         for key in latest:
             latest[key] = {**latest[key], "status": SKIP}
-        for c in run["checks"]:
+        for c in checks:
             status = SKIP if c["status"] == ERROR and _explained(c, broken) else c["status"]
             latest[c["key"]] = {**c, "status": status}
             certain = bool(c.get("certain")) or status == ERROR
             at = run.get("local", run["at"])
             stories.setdefault(c["key"], _Story()).go_on(status, at, certain, after)
-        for key in stories.keys() - {c["key"] for c in run["checks"]}:
+        for key in stories.keys() - {c["key"] for c in checks}:
             stories[key].changed = False
     return [(c, stories[c["key"]]) for c in latest.values()]
 

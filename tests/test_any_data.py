@@ -237,12 +237,16 @@ EVENTS = st.lists(
 )
 
 
-@given(EVENTS)
-def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
-    """Batches come in any order and again, and some messages don't arrive."""
+@given(EVENTS, st.booleans())
+def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events, sized):
+    """Batches come in any order and again, and some messages don't arrive.
+
+    sized: whether the suite looks at the size of a batch. An empty one is an alert anyway
+    """
     fine = pd.DataFrame({"x": np.zeros(120)})
     batches = {"fine": fine, "high": fine + 5, "empty": fine.iloc[:0]}
-    suite, known, lost, results = vm.Suite("Daily", [vm.BatchSize(), Low()]), {}, [], []
+    suite, known, lost, results = vm.Suite("Daily", [Low()]), {}, [], []
+    suite = suite + vm.BatchSize() if sized else suite
 
     def post(result, webhook, link):
         if lost[-1]:
@@ -265,6 +269,7 @@ def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
             except ConnectionError:
                 continue
             assert known == results[-1].unresolved
+            assert (kind == "empty") == ("BatchSize" in {a.key for a in results[-1].alerts})
             assert not any(messages.to_slack(old, "https://example.com/hook") for old in results)
     with tempfile.TemporaryDirectory() as folder:
         monitor = vm.Monitor(fine, history=folder, suite=suite)
