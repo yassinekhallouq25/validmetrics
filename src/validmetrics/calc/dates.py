@@ -67,6 +67,14 @@ def date_of(v: Any) -> Optional[pd.Timestamp]:
         return None
 
 
+def batch_dates(values, at=None):
+    """Allow a day of clock skew after the batch date or the current time."""
+    dates = timestamps(values)
+    end = pd.Timestamp.now(tz="UTC") if at is None else utc(at)
+    future = dates > end + pd.Timedelta("1D")
+    return dates[~future].max(), int(future.sum())
+
+
 def utc(when) -> pd.Timestamp:
     """One date, with a time zone. Without one it counts as UTC."""
     when = pd.Timestamp(when)

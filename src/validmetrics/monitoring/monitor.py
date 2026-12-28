@@ -10,7 +10,7 @@ from typing import Any, List, Optional
 
 import pandas as pd
 
-from ..calc.dates import length_of_time, timestamps, utc
+from ..calc.dates import batch_dates, length_of_time, utc
 from ..checks import BatchDates, BatchSize, FeatureDrift
 from ..core import FAIL
 from ..data import Dataset
@@ -88,7 +88,7 @@ class Monitor:
             now = self.reference.dataset.with_df(self.reference.dataset.df.iloc[:0])
         else:
             now = self.reference.like(batch)
-        newest = _newest(now)
+        newest = _newest(now, at)
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         runs = self._runs(before=when)
@@ -213,13 +213,12 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
 
 
-def _newest(ds: Dataset) -> Optional[pd.Timestamp]:
+def _newest(ds: Dataset, at=None) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    when = timestamps(ds.df[ds.datetime])
-    when = when[when <= utc(datetime.now(timezone.utc)) + pd.Timedelta("1D")]
-    return when.max() if when.notna().any() else None
+    newest, _ = batch_dates(ds.df[ds.datetime], at)
+    return newest if pd.notna(newest) else None
 
 
 def _sizes(runs: List[dict]) -> List[int]:

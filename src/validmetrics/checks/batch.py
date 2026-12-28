@@ -11,7 +11,7 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.dates import length_of_time, timestamps, utc
+from ..calc.dates import batch_dates, length_of_time, utc
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, gt, gte, lte
 from ..display import blocks as B
 from ..errors import NotApplicable, Unavailable
@@ -109,6 +109,7 @@ class BatchDates(BatchCheck):
     )
     requires = ("datetime",)
     labels = {
+        "future_rows": ("Future-dated rows", "int"),
         "since_last": ("Time since the last batch, in periods", "num"),
         "behind": ("Age of the newest row, in periods", "num"),
     }
@@ -125,15 +126,18 @@ class BatchDates(BatchCheck):
         self.every = None if every is None else length_of_time(every)
 
     def measure(self, ctx):
-        if self.previous is None and (self.at is None or self.every is None):
+        newest, future = batch_dates(ctx.current.df[ctx.current.datetime], self.at)
+        if not future and self.previous is None and (self.at is None or self.every is None):
             raise NotApplicable("Needs an earlier batch to compare with")
-        newest = timestamps(ctx.current.df[ctx.current.datetime]).max()
+        if pd.isna(newest) and future:
+            return Measured({"future_rows": future}, newest=None)
         if pd.isna(newest):
             raise Unavailable("No row has a date")
         period = pd.Timedelta("1D") if self.every is None else self.every
         last = None if self.previous is None else utc(self.previous)
         at = None if self.at is None or self.every is None else utc(self.at)
         metrics = {
+            "future_rows": future,
             "since_last": None if last is None else (newest - last) / period,
             "behind": None if at is None else (at - newest) / period,
         }
@@ -144,7 +148,9 @@ class BatchDates(BatchCheck):
         return Measured(metrics, no_value=no_value, newest=newest, last=last)
 
     def default_conditions(self, found):
-        limits = [Condition("since_last", gt(0), FAIL)]
+        if found.newest is None:
+            return [Condition("future_rows", lte(0), FAIL)]
+        limits = [Condition("future_rows", lte(0), WARN), Condition("since_last", gt(0), FAIL)]
         if self.every is not None:
             limits += [
                 Condition("since_last", lte(1.5), WARN),
@@ -154,8 +160,14 @@ class BatchDates(BatchCheck):
         return limits
 
     def show(self, found):
+        future = found.metrics["future_rows"]
+        note = f"{plural(future, 'future-dated row')} excluded from freshness."
+        if found.newest is None:
+            return Shown(f"{note} No usable date remains.")
         since, newest = found.metrics["since_last"], day(found.newest)
         said = [f"The newest row is from {newest}."]
+        if future:
+            said.append(note)
         if since is not None and since <= 0:
             said.append(f"The batch before went up to {day(found.last)}, so nothing here is new.")
         elif since is not None and self.every is not None and since > 1.5:

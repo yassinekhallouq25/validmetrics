@@ -59,3 +59,14 @@ def test_batch_dates_need_a_date_and_something_to_compare_it_with():
     assert vm.BatchDates(previous="2026-01-01").run(gone).summary == "No row has a date"
     with pytest.raises(ValueError, match="length of time"):
         vm.BatchDates(previous="2026-01-01", every="7")
+
+
+def test_future_dates_do_not_mask_stale_rows():
+    def run(days):
+        ds = vm.Dataset(pd.DataFrame({"when": days, "x": range(len(days))}), datetime="when")
+        return vm.BatchDates(previous="2024-12-31", every="1D", at="2025-01-02").run(ds)
+
+    mixed = run(["2025-01-01", "2099-01-01"])
+    assert mixed.status == "warn" and mixed.metrics["since_last"] == 1
+    assert "future" in mixed.summary and "missing between" not in mixed.summary
+    assert run(["2099-01-01"]).status == "fail"
