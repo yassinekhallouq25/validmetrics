@@ -13,6 +13,7 @@ from .export import as_condition
 from .gauges import figures, gauges, zones
 
 LEVEL = {FAIL: 2, ERROR: 2, WARN: 1, PASS: 0, INFO: 0}  # how serious a result is
+QUIET = {"coverage": 1, "disguised_rows": 0}  # a number that is always this needs no chart
 
 
 def over_time(runs: List[dict], compact: bool = False) -> dict:
@@ -159,8 +160,8 @@ def _chart(metric: str, seen: dict, label, conditions, ticks: list, called) -> O
     now, ref = points(metric), points(f"reference_{metric}")
     if label is None or not now:
         return None
-    if metric == "coverage" and not conditions and all(share == 1 for _, share in now):
-        return None  # nothing was ever left out
+    if not conditions and all(v == QUIET.get(metric) for _, v in now):
+        return None  # nothing was ever left out, or found
     if metric in ROWS and not conditions:
         return None  # ``MissingPredictions`` has these charts
     series = [{"name": called.of("current"), "role": "current", "points": now}]

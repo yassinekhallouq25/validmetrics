@@ -1,6 +1,7 @@
 """Rows without a prediction or a probability."""
 
 import numpy as np
+import pytest
 
 import validmetrics as vm
 from samples import ds, frame
@@ -24,3 +25,24 @@ def test_rows_without_a_prediction_are_reported():
     assert [i["value"] for i in res.blocks[0]["items"]] == [1000, 795]
     loose = vm.MissingPredictions().expect("missing_share", vm.lte(0.05))
     assert loose.run(ds(some, prediction="p")).status == "pass"
+
+
+@pytest.mark.parametrize("word, sure", [("nan", True), ("None", False), (" ", True)])
+def test_a_gap_that_became_a_text(word, sure):
+    """As ``astype(str)`` makes it. It counts as a class, so nothing else would notice."""
+    df = frame(400)
+    gone = df["g"] == "x"
+    df["p"] = df["y"].mask(gone, word)
+    check = vm.MissingPredictions()
+    res = check.run(ds(df, prediction="p"))
+    assert res.status == "warn" and f'looks like a gap ("{word}")' in res.summary
+    assert res.metrics["disguised_rows"] == gone.sum() and res.rows.equals(gone)
+    assert res.blocks[-1]["title"] == "Rows without a prediction"
+    assert (
+        res.metrics["missing_rows"] == 0
+        and check.expect("disguised_rows", vm.lte(400)).run(ds(df, prediction="p")).status == "pass"
+    )
+    real = df.assign(y=df["y"].mask(gone, word.upper()))  # a class of the label is no gap
+    assert vm.MissingPredictions().run(ds(real, prediction="p")).metrics["disguised_rows"] == 0
+    alone = vm.MissingPredictions().run(vm.Dataset(df.drop(columns="y"), prediction="p"))
+    assert (alone.status == "warn") == sure  # without a label, "None" can be the name of a class

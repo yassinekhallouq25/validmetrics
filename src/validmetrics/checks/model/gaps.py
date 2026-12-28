@@ -4,12 +4,25 @@ count for all of them."""
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
+from ...calc.placeholders import can_be_a_gap, is_a_gap
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq, lte
 from ...display import blocks as B
 from ...display.examples import Rows
-from ...wording import fmt_value, says
+from ...snippets import source
+from ...wording import fmt_value, says, some
 from .base import NO_ANSWER, ModelCheck
+
+
+def _in_disguise(ctx) -> list:
+    """The predicted classes that look like a gap, the most common one first. Turning a column into
+    texts makes a class called 'nan' of its gaps. One that the label or the model knows is real."""
+    said, known = pd.Series(ctx.predictions.raw()[0], dtype=object), ctx.target.expected
+    names = pd.Series(said.value_counts().index, dtype=object)
+    looks = can_be_a_gap(names) if known else is_a_gap(names)
+    real = names.str.casefold().isin([name.casefold() for name in known])
+    return [*names[looks & ~real]]
 
 
 class MissingPredictions(ModelCheck):
@@ -24,6 +37,7 @@ class MissingPredictions(ModelCheck):
     labels = {
         "missing_share": ("Share of rows without a prediction", "pct"),
         "missing_rows": ("Rows without a prediction", "int"),
+        "disguised_rows": ("Rows with a prediction that looks like a gap", "int"),
         "no_proba_share": ("Share of rows with a prediction but no probability", "pct"),
         "no_proba_rows": ("Rows with a prediction but no probability", "int"),
         "invalid_label_rows": ("Rows with a label that is no finite number", "int"),
@@ -38,6 +52,8 @@ class MissingPredictions(ModelCheck):
             Condition("missing_share", eq(0), WARN),
             Condition("missing_share", lte(0.05), FAIL),
         ]
+        if found.metrics.get("disguised_rows"):
+            limits.append(Condition("disguised_rows", eq(0), WARN))
         if "no_proba_share" in found.metrics:
             limits.append(Condition("no_proba_share", eq(0), WARN))
         if "invalid_label_rows" in found.metrics:
@@ -48,6 +64,11 @@ class MissingPredictions(ModelCheck):
         said, sure = ctx.predictions.there(), ctx.predictions.with_proba()
         metrics = {"missing_share": float((~said).mean()), "missing_rows": int((~said).sum())}
         lacks = np.where(said, "", "prediction").astype(object)  # what each row lacks
+        disguised = _in_disguise(ctx) if ctx.task == "classification" else []
+        if ctx.task == "classification":
+            hidden = pd.Series(ctx.predictions.raw()[0], dtype=object).isin(disguised).to_numpy()
+            metrics["disguised_rows"] = int(hidden.sum())
+            lacks[hidden] = "prediction"
         if ctx.predictions.raw()[1] is not None:
             unsure = said & ~sure
             metrics["no_proba_share"] = float(unsure.mean())
@@ -66,7 +87,7 @@ class MissingPredictions(ModelCheck):
                 metrics["chances_rows"] = int((known & sure).sum())
         both = len({*lacks} - {""}) > 1
         rows = Rows(lacks != "", beside={"Missing": lacks} if both else {})
-        return Measured(metrics, rows, size=len(said))
+        return Measured(metrics, rows, size=len(said), disguised=disguised)
 
     def show(self, found):
         metrics, blocks = found.metrics, []
@@ -76,6 +97,11 @@ class MissingPredictions(ModelCheck):
         if missing:
             share = fmt_value(metrics["missing_share"], "pct")
             summary = f"{says(missing, 'row', 'have')} no prediction, {share} of all."
+        if found.disguised:
+            words = some([source(name) for name in found.disguised])
+            many = says(metrics["disguised_rows"], "row", "have")
+            looks = f"{many} a prediction that looks like a gap ({words})."
+            summary = f"{summary} {looks}" if missing else looks
         if unsure:
             summary += f" {says(unsure, 'row', 'have')} a prediction but no probability."
         if invalid:
@@ -92,6 +118,7 @@ class MissingPredictions(ModelCheck):
         items = [B.item(k, n) for k, n in counts.items() if n is not None]
         if min(i["value"] for i in items) < found.size:
             blocks.append(B.bars("Rows behind the scores", items, "int"))
-        lacks = ("a prediction", missing), ("a probability", unsure), ("a usable label", invalid)
+        said = missing or found.disguised
+        lacks = ("a prediction", said), ("a probability", unsure), ("a usable label", invalid)
         what = " or ".join(word for word, n in lacks if n)
         return Shown(summary, blocks, rows=f"Rows without {what}")

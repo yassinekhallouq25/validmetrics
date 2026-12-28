@@ -267,6 +267,8 @@ A check with nothing left to check is skipped, so it never passes on empty colum
 
 Rows without a prediction count for no score, so `MissingPredictions` tells how many there are. It warns as soon as there is one, and fails above 5%. To allow more: `suite["MissingPredictions"].expect("missing_share", vm.lte(0.2))`. A row with a prediction but no probability still counts for F1, only not for scores such as ROC AUC, and you get a warning. Rows without a label are only counted, because labels often arrive later.
 
+`astype(str)` turns every gap into the text "nan", which is a class like any other. `MissingPredictions` warns about it when the label has no such class.
+
 ## Values that can't be right
 
 Among numbers, `integrity_suite()` finds the few that are far beyond the rest of their column, such as an age of 999. The long tail of incomes or prices is left alone.

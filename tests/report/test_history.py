@@ -176,14 +176,20 @@ def test_monitor_cache_refreshes_replaced_and_removed_files(tmp_path, monkeypatc
 
 def test_trends_have_no_chart_of_rows_that_nobody_judges(tmp_path):
     check = vm.ClassificationQuality().expect("prediction_coverage", vm.gte(0.9))
-    suite = vm.Suite("Daily", [check, vm.GroupFairness("c")])
-    data, hist = frame01().assign(p=lambda d: d["y"]), vm.History(tmp_path)
-    for day in (1, 2):
-        hist.add(suite.run(ds(data, prediction="p")), at=datetime(2026, 1, day))
-    quality, fair = hist._payload("Daily")["checks"]
-    titles = [[b["title"] for b in c["blocks"]] for c in (quality, fair)]
-    assert "Share of labelled rows with a prediction" in titles[0]
-    assert not [t for t in titles[1] if "ows" in t]
+    suite = vm.Suite("Daily", [check, vm.GroupFairness("c"), vm.MissingPredictions()])
+    data, hist = frame01().assign(p=lambda d: d["y"].map(str)), vm.History(tmp_path)
+
+    def charts(day, batch):
+        hist.add(suite.run(ds(batch, prediction="p")), at=datetime(2026, 1, day))
+        return [[b["title"] for b in c["blocks"]] for c in hist._payload("Daily")["checks"]]
+
+    charts(1, data)
+    quality, fair, missing = charts(2, data)
+    assert "Share of labelled rows with a prediction" in quality
+    assert not [title for title in fair if "ows" in title]
+    odd = "Rows with a prediction that looks like a gap"  # which there never was
+    assert odd not in missing
+    assert odd in charts(3, data.assign(p=data["p"].where(data.index > 9, "nan")))[2]
 
 
 @pytest.mark.parametrize(

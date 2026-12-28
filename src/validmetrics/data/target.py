@@ -161,14 +161,25 @@ class Target:
     @cached_property
     def learned(self) -> list:
         """The classes that the model can predict, if it or its probabilities tell."""
+        if self._told:
+            return self._told
+        said = {*self.named([*_names(self._predictions)])}  # of two, when there is a single column
+        return in_order(said) if self._single and len(said) == 2 else []
+
+    @cached_property
+    def _told(self) -> list:
+        """The same from their names alone, without a look at the predictions."""
         own = classes_of(self._model)
         if own is not None and np.ndim(own) == 1:
             return list(self.named(own))
-        by_name = [c for ds in self._sides if isinstance(ds.proba, dict) for c in ds.proba]
-        if by_name:
-            return in_order({*self.named(by_name)})
-        said = {*self.named([*_names(self._predictions)])}  # of two, when there is a single column
-        return in_order(said) if self._single and len(said) == 2 else []
+        return in_order(
+            {*self.named([c for ds in self._sides if isinstance(ds.proba, dict) for c in ds.proba])}
+        )
+
+    @property
+    def expected(self) -> set:
+        """The classes that the label has or the model tells. Any other prediction is odd."""
+        return self._in_label | {*self._told}
 
     @property
     def _single(self) -> bool:
