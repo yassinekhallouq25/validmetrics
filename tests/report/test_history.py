@@ -190,6 +190,13 @@ def test_trends_have_no_chart_of_rows_that_nobody_judges(tmp_path):
     odd = "Rows with a prediction that looks like a gap"  # which there never was
     assert odd not in missing
     assert odd in charts(3, data.assign(p=data["p"].where(data.index > 9, "nan")))[2]
+    amounts = ds(data.assign(y=data["a"], p=data["b"]), prediction="p", task="regression")
+    for day in (1, 2):
+        run = vm.Suite("Amounts", [vm.RegressionQuality()]).run(amounts)
+        hist.add(run, at=datetime(2026, 1, day))
+    (page,) = hist._payload("Amounts")["checks"]
+    titles = {b["title"] for b in page["blocks"]}
+    assert "Mean absolute percentage error" in titles and not [t for t in titles if "MAPE" in t]
 
 
 @pytest.mark.parametrize(

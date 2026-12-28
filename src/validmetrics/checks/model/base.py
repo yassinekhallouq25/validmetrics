@@ -19,6 +19,8 @@ ROWS = {
     "missing_predictions": ("Labelled rows without a prediction", "int"),
     "proba_coverage": ("Share of labelled rows with a probability", "pct"),
     "missing_probas": ("Labelled rows without a probability", "int"),
+    "mape_coverage": ("Scored rows used for MAPE", "pct"),
+    "mape_excluded_rows": ("Zero targets excluded from MAPE", "int"),
     "charted_rows": ("Rows in the periods of the chart", "int"),
     "compared_rows": ("Rows in the groups that were compared", "int"),
 }
@@ -28,6 +30,11 @@ NO_ANSWER = (
     "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "
     "Until then, the scores say nothing about them, and they are often the hard ones."
 )
+
+
+def counts_rows(metric: str) -> bool:
+    """Whether it tells how many rows are behind a score, and not how good that one is."""
+    return metric in ROWS
 
 
 def rows_behind(

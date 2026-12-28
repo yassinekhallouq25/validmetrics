@@ -7,7 +7,7 @@ from collections import Counter
 from itertools import permutations
 from typing import NamedTuple, Optional
 
-from ..checks.model.base import ROWS
+from ..checks.model.base import counts_rows
 from ..core import (
     FAIL,
     INFO,
@@ -119,8 +119,8 @@ def _said_of_columns(schema: CheckResult, metrics: tuple) -> str:
 
 def _broken_limits(result: CheckResult) -> list:
     """Those that are about how good the model is, and not about how many rows tell it."""
-    others = {*ROWS, "coverage", "mape_coverage", "mape_excluded_rows"}
-    return [c for c in result.conditions if c.status in (FAIL, WARN) and c.metric not in others]
+    broken = (c for c in result.conditions if c.status in (FAIL, WARN))
+    return [c for c in broken if c.metric != "coverage" and not counts_rows(c.metric)]
 
 
 def _drift_story(quality: list) -> list:

@@ -40,8 +40,6 @@ class RegressionQuality(QualityCheck):
         "r2": ("R²", "num"),
         "bias": ("Average bias", "num"),
         "mape": ("Mean absolute percentage error", "pct"),
-        "mape_coverage": ("Scored rows used for MAPE", "pct"),
-        "mape_excluded_rows": ("Zero targets excluded from MAPE", "int"),
         "max_error": ("Largest error", "num"),
         "median_error": ("Median error", "num"),
     }
