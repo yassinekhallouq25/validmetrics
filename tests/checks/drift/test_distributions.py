@@ -75,6 +75,23 @@ def test_the_unit_does_not_matter(unit):
     assert res.metrics["std.a"] == pytest.approx(unit, rel=0.15)
 
 
+def test_the_last_digit_is_no_drift():
+    """It changes when a number is worked out in another way, or goes through a file."""
+    old, new = frame(400, seed=1), frame(400, seed=2)
+    ulp = np.random.default_rng(0).integers(-4, 5, 400) * 2.0**-53
+    before = old.assign(fixed=0.3, rate=np.where(old["a"] > 0, 0.3, 0.7), total=1.0, top=100.0)
+    now = new.assign(fixed=0.1 + 0.2, rate=np.where(new["a"] > 0, 0.1 + 0.2, 0.7), total=1 + ulp)
+    before["total"], before["top"] = 1 + ulp[::-1], np.minimum(100, 99 + old["b"].abs())
+    now["top"] = np.minimum(100, 99 + new["b"].abs())
+    now.loc[now["top"] == 100, "top"] = 100.00000000000001
+    checks = [vm.FeatureDrift(), vm.NewCategories(), vm.OutOfRange(), vm.MultivariateDrift()]
+    rep = vm.Suite("Drift", checks).run(ds(now), ds(before))
+    assert rep.counts["pass"] == len(checks), rep
+    moved = now.assign(fixed=0.31, top=now["top"] + 0.001)
+    rep = vm.Suite("Drift", checks[:3]).run(ds(moved), ds(before))
+    assert rep.counts["pass"] == 0, rep
+
+
 def test_unique_names_are_no_drift():
     """The order of the rows must not leak into the codes of categories."""
     df = frame(1000).assign(name=[f"customer {i:04d}" for i in range(1000)])

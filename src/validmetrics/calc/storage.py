@@ -15,7 +15,7 @@ import pandas as pd
 from pandas.api import types as pt
 
 from .damage import mended
-from .values import EXACT, is_number, is_yes_or_no, stored_as_numbers
+from .values import EXACT, finite, is_number, is_yes_or_no, stored_as_numbers
 
 _NUMBERS = ("integer", "floating", "mixed-integer-float", "decimal")
 _DATES = ("date", "datetime", "datetime64")
@@ -124,6 +124,30 @@ def alike(s: pd.Series, other: pd.Series) -> Optional[pd.Series]:
             v = s.to_numpy(dtype=float, na_value=np.nan).astype(f"f{_size(other)}")
         return pd.Series(v, index=s.index)
     return None
+
+
+def noise(s: pd.Series) -> float:
+    """What two numbers of a column can differ by, as a part of them, and still say the same thing.
+    0.1 + 0.2 is not quite 0.3, and with 32 bits still less. Whole numbers are exact."""
+    return {8: 1e-12, 4: 1e-6}.get(_size(s), 0.0) if s.dtype.kind == "f" else 0.0
+
+
+def like_known(s: pd.Series, known: pd.Series, most: int = 1000) -> Optional[pd.Series]:
+    """The column with the numbers of another one wherever it has nearly the same, or None when
+    that changes nothing. As a category, 0.1 + 0.2 would be a new one next to 0.3.
+
+    most: with more different numbers, a column is no list of categories
+    """
+    if not (noise(s) and noise(known)) or known.head(2 * most).nunique() > most:
+        return None
+    ours, theirs = s.to_numpy(dtype=float, na_value=np.nan), np.unique(finite(known))
+    if not 0 < len(theirs) <= most:
+        return None
+    place = np.searchsorted(theirs, ours)
+    below, above = theirs[np.maximum(place - 1, 0)], theirs[np.minimum(place, len(theirs) - 1)]
+    near = np.where(np.abs(ours - below) < np.abs(ours - above), below, above)
+    odd = (ours != near) & (np.abs(ours - near) <= noise(s) * np.abs(near))
+    return pd.Series(np.where(odd, near, ours), index=s.index) if odd.any() else None
 
 
 def _size(s: pd.Series) -> int:

@@ -15,7 +15,7 @@ from . import distances as D
 from . import significance as S
 from .counts import binned, counts_of
 from .kinds import CAT, NUM
-from .values import categories, finite, near_one, number_or_none, shown
+from .values import categories, finite, from_the_smallest, near_one, number_or_none, shown
 
 # ---- the methods. To add one, write a distance or a test, and give it a line here ----
 
@@ -155,6 +155,8 @@ def measure_drift(
     how = METHODS[method]
     if kind not in how.kinds:  # the threshold was meant for the other kind of column
         return _by_size_and_evidence(ref, cur, kind, None, comparisons)
+    if kind == NUM:
+        a, b = from_the_smallest(ref, cur)  # which is all the same to each of them
     limit = how.threshold if threshold is None else threshold
     if not how.is_test:
         limit = _checked_distance(limit)

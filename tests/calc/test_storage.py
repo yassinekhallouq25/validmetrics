@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from validmetrics.calc.storage import alike, plain, with_columns
+from validmetrics.calc.storage import alike, like_known, plain, with_columns
 
 
 def objects(*values):
@@ -95,3 +95,20 @@ def test_a_column_is_stored_like_the_one_it_is_compared_with():
     assert not (exact[:2] == coarse[:2]).any() and alike(coarse, exact) is None
     assert (alike(exact, coarse)[:2] == coarse[:2]).all()
     assert alike(exact, ones) is None and alike(ones, coarse).tolist() == [1, 0, 1]
+
+
+def test_the_last_digit_of_a_number_says_nothing():
+    """0.1 + 0.2 is not quite 0.3. As a category it would be a new one."""
+    rates = pd.Series([0.3, 0.7, np.nan, 0.3], index=[4, 4, 5, 6])
+    ours = pd.Series([0.1 + 0.2, np.nan, 0.7, 0.71, 1e9, np.inf], index=[1, 1, 2, 3, 4, 5])
+    out = like_known(ours, rates)
+    assert out.index.equals(ours.index) and out.iloc[0] == 0.3 != ours.iloc[0]
+    pd.testing.assert_series_equal(out.iloc[1:], ours.iloc[1:])
+    small = [s.astype("float32") for s in (ours[2:] * 0 + 0.3, rates)]
+    small[0] = small[0].map(lambda v: np.nextafter(v, np.float32(1)))
+    assert (like_known(*small).dropna() == np.float32(0.3)).all()
+    assert like_known(rates, rates) is None  # nothing to change
+    assert like_known(pd.Series([2**50 + 1]), pd.Series([2**50])) is None  # whole ones are exact
+    many = pd.Series(np.random.default_rng(0).random(5000))
+    assert like_known(many + 1e-14, many) is None  # no list of categories
+    assert like_known(ours, pd.Series([np.nan, np.nan])) is None

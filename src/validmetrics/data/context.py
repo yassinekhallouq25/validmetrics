@@ -9,7 +9,7 @@ from typing import Any, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.storage import alike, with_columns
+from ..calc.storage import alike, like_known, with_columns
 from ..errors import Unavailable
 from ..wording import Names
 from .dataset import Dataset
@@ -207,6 +207,9 @@ def _stored_alike(current: Dataset, reference: Dataset) -> tuple:
     pairs.update((c, d) for c, d in roles if c is not None and d is not None)
     ours = {c: alike(now[c], old[d]) for c, d in pairs.items()}
     theirs = {d: alike(old[d], now[c]) for c, d in pairs.items()}
+    for c, d in pairs.items():
+        if ours[c] is None and theirs[d] is None:
+            ours[c] = like_known(now[c], old[d])
     return (
         current.with_df(with_columns(now, ours), current.given),
         reference.with_df(with_columns(old, theirs), reference.given),

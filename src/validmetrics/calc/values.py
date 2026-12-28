@@ -65,6 +65,18 @@ def finite(s: pd.Series) -> np.ndarray:
     return v[np.isfinite(v)]
 
 
+def from_the_smallest(*columns: pd.Series) -> list:
+    """The finite numbers of some columns. Whole ones are counted from the smallest of all, because
+    long IDs only differ in digits for which a float has no room."""
+    if all(s.dtype.kind in "iu" for s in columns):
+        known = [s.dropna() for s in columns]
+        start, end = min(int(s.min()) for s in known), max(int(s.max()) for s in known)
+        if end - start < EXACT:
+            form = np.dtype("int64" if start < 0 else "uint64")
+            return [(s.to_numpy(dtype=form) - form.type(start)).astype(float) for s in known]
+    return [finite(s) for s in columns]
+
+
 def near_one(*samples: np.ndarray) -> tuple:
     """(the samples in a unit where their largest number is about 1, the power of 2 of that unit).
 

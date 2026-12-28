@@ -7,6 +7,7 @@ from scipy import stats as sps
 
 from ...calc.kinds import NUM
 from ...calc.ranges import plausible_range
+from ...calc.storage import noise
 from ...calc.values import finite, numbers
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display.examples import Rows
@@ -58,7 +59,8 @@ class OutOfRange(DriftCheck):
                 left_out[c] = few if size else "no values in the current data"
                 continue
             lo, hi = old.min(), old.max()
-            hit = (now < lo) | (now > hi)
+            room = noise(ctx.reference.df[c]) * max(abs(lo), abs(hi))  # 100.00000000000001 is 100
+            hit = (now < lo - room) | (now > hi + room)
             if not hit.any():
                 continue
             low, high = plausible_range(old, size)

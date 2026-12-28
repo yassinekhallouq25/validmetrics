@@ -170,6 +170,19 @@ def test_drift_and_averages_do_not_depend_on_the_unit(method, power, shift, seed
     assert other["mean"] == one["mean"] * unit and other["std"] == one["std"] * unit
 
 
+STARTS = st.sampled_from([-(2**62), -7, 0, 2**31, 2**53, 2**57, 2**63])
+
+
+@given(NUMERIC, STARTS, st.sampled_from([0, 5, 90]), st.integers(0, 99))
+def test_drift_of_whole_numbers_does_not_depend_on_where_they_start(method, start, shift, seed):
+    """Long IDs differ in digits for which a float has no room."""
+    rng, form = np.random.default_rng(seed), np.dtype("int64" if start < 0 else "uint64")
+    small = rng.integers(0, 60, 200), rng.integers(0, 60, 90) + shift
+    far = (pd.Series(v.astype(form) + form.type(start)) for v in small)
+    found = measure_drift(*map(pd.Series, small), "num", method)
+    assert measure_drift(*far, "num", method) == found and (shift < 90 or found.drifted)
+
+
 @given(st.lists(st.floats(), min_size=3, max_size=3))
 def test_a_cost_is_a_finite_number_or_an_error(costs):
     data = ds(frame(300).assign(p="yes"), prediction="p")
