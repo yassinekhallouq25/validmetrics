@@ -149,6 +149,21 @@ def test_cli_says_when_two_columns_have_one_name(ending, tmp_path, capsys):
     assert run("x", "label", "Label", "p") == run("", "label", "", "p") == (0, "")
 
 
+def test_cli_keeps_all_digits_of_long_ids(tmp_path, capsys):
+    """With one gap, pandas reads whole numbers as floats, and 2**53 + 1 became 2**53."""
+    paths = [tmp_path / name for name in ("cur.csv", "ref.csv")]
+    for path, odd in zip(paths, (1, 0)):
+        ids = ["", *(str(2**53 + 2 * i + odd) for i in range(200))]
+        rows = [f"{k},{odd * 300 + i},{i % 2 or 1e300}" for i, k in enumerate(ids)]
+        path.write_text("\n".join(["id,x,z", *rows]), encoding="utf-8")
+    args = ["run", "--current", str(paths[0]), "--reference", str(paths[1]), "--index", "id"]
+    main([*args, "--suite", "split", "--json", str(tmp_path / "out.json")])
+    out = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    ids = next(c for c in out["checks"] if c["id"] == "IndexOverlap")
+    assert ids["status"] == "pass" and ids["metrics"]["shared_ids"] == 0
+    assert "1 row has no ID" in ids["summary"]
+
+
 def test_cli_knows_its_version(capsys):
     with pytest.raises(SystemExit) as end:
         main(["--version"])

@@ -9,9 +9,12 @@ import argparse
 import sys
 import warnings
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 
+from .calc.storage import with_columns
+from .calc.values import EXACT
 from .data import Dataset
 from .monitoring import Monitor, Reference
 from .monitoring.monitor import overdue
@@ -281,7 +284,19 @@ def _read_text(path: str, sep: str) -> pd.DataFrame:
     twice = next((name for name in names if name and names.count(name) > 1), None)
     if twice:  # pandas would call the second one "label.1", and the first one would count
         raise ValueError(f"{path} has more than one column called {twice!r}. Rename them")
-    return pd.read_csv(path, sep=sep)
+    df = pd.read_csv(path, sep=sep)
+    long = [c for c in df if df[c].dtype == float and (df[c].abs() >= EXACT).any()]
+    if long:  # with one gap, pandas makes floats of long IDs, which don't know their last digits
+        texts = pd.read_csv(path, sep=sep, dtype=str)
+        df = with_columns(df, {c: _whole(texts[c]) for c in long})
+    return df
+
+
+def _whole(texts: pd.Series) -> Optional[pd.Series]:
+    """Whole numbers with all their digits. None when some are something else, such as 1e300."""
+    if not texts.dropna().str.fullmatch(r"\s*[+-]?\d+\s*").all():
+        return None
+    return pd.Series([None if pd.isna(t) else int(t) for t in texts], texts.index, object)
 
 
 COMMANDS = {
