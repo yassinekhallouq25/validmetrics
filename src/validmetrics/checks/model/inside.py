@@ -12,7 +12,7 @@ import pandas as pd
 from ...calc.kinds import CAT, NUM
 from ...calc.relations import associations
 from ...calc.scores import f1, rmse
-from ...core import WARN, Condition, Measured, Shown, lt
+from ...core import WARN, Condition, Measured, Shown, finite_or_none, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
 from ...wording import fmt_value, not_counted, plural
@@ -157,15 +157,25 @@ class TrainingCurve(ModelCheck):
         classify, curves = ctx.task == "classification", {}
         for side in ("current", "reference"):
             curves[side], total = self._curve(ctx, side, classify)
-        now = curves["current"]
-        rounds, best = (max if classify else min)(now, key=lambda p: p[1])
-        end = now[-1][1]
-        lost = float(max(0.0, best - end if classify else end - best) / best) if best else 0.0
-        metrics = {"decline": lost, "best_rounds": rounds, "rounds": total}
-        return Measured(metrics, curves=curves, classify=classify)
+        known = [point for point in curves["current"] if point[1] is not None]
+        if not known:
+            raise Unavailable("Some rows have no prediction after any number of rounds")
+        rounds, best = (max if classify else min)(known, key=lambda p: p[1])
+        end = curves["current"][-1][1]
+        lost = np.inf  # nothing is as bad as no answer
+        if end is not None:
+            lost = abs(best - end) / best if best else 0.0
+        return Measured(
+            {"decline": lost, "best_rounds": rounds, "rounds": total},
+            no_value={"decline": "some rows have no prediction in the end"} if end is None else {},
+            curves=curves,
+            classify=classify,
+            broken=end is None,
+        )
 
     def _curve(self, ctx, which: str, classify: bool) -> tuple:
-        """(points of (rounds, score), rounds trained) for one side."""
+        """(points of (rounds, score), rounds trained) for one side. There is no score when some
+        rows have no prediction, or one beyond all bounds."""
         df = ctx.sample(ctx.labelled(which), 10000)
         y = ctx.target.comparable(df[ctx.side(which).label])
         total, predict_at = self._stages(
@@ -173,8 +183,9 @@ class TrainingCurve(ModelCheck):
         )
         points = []
         for k in np.unique(np.linspace(1, total, min(self.steps, total)).astype(int)):
-            p = ctx.target.comparable(predict_at(int(k)))
-            points.append([int(k), f1(y, p) if classify else rmse(y, p)])
+            p, there = ctx.predictions.in_one_form(predict_at(int(k)))
+            score = (f1 if classify else rmse)(y, p) if there.all() else None
+            points.append([int(k), finite_or_none(score)])
         return points, total
 
     @staticmethod
@@ -200,8 +211,14 @@ class TrainingCurve(ModelCheck):
     def show(self, found):
         lost = found.metrics["decline"]
         summary = "Quality peaks at {best_rounds} of {rounds} rounds".format(**found.metrics)
-        summary += f" and then drops by {fmt_value(lost, 'pct')}." if lost > 0.001 else "."
-        series = [{"role": side, "points": points} for side, points in found.curves.items()]
+        if found.broken:  # the numbers of a model that learns too fast can grow without end
+            summary += ". In the end, some rows have no prediction."
+        else:
+            summary += f" and then drops by {fmt_value(lost, 'pct')}." if lost > 0.001 else "."
+        series = [
+            {"role": side, "points": [p for p in points if p[1] is not None]}
+            for side, points in found.curves.items()
+        ]
         title = f"Training curve: {'F1 (macro)' if found.classify else 'RMSE'} by rounds"
         return Shown(summary, [B.line(title, series, "Rounds")])
 

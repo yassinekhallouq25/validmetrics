@@ -95,6 +95,51 @@ def test_training_curve(kind):
     assert in_one_step.status == "n/a"
 
 
+class Rounds:
+    """A boosted model of ``a``, as its answers after each round."""
+
+    def __init__(self, *rounds):
+        self.rounds = rounds
+
+    def staged_predict(self, X):
+        return [np.full(len(X), v) if isinstance(v, float) else v(X["a"]) for v in self.rounds]
+
+    def predict(self, X):
+        return self.staged_predict(X)[-1]
+
+
+@pytest.mark.parametrize("gone", [np.nan, np.inf, 1e200])
+def test_a_model_that_learns_until_its_numbers_explode(gone):
+    """1e200 is a number, but nobody can work out its square."""
+    df = frame(300)
+    sides = [ds(df.assign(y=df["a"]), task="regression")] * 2
+
+    def learned(*rounds):
+        return vm.TrainingCurve().run(*sides, model=Rounds(*rounds))
+
+    better, good = (lambda a: a * 0.5), (lambda a: a * 0.9)
+    assert learned(better, good).status == "pass"
+    assert learned(gone, better, good).status == "pass"
+    res = learned(better, good, gone)
+    assert res.status == "warn" and res.metrics["best_rounds"] == 2
+    assert res.metrics["decline"] is None
+    assert (
+        res.summary == "Quality peaks at 2 of 3 rounds. In the end, some rows have no prediction."
+    )
+    assert [x for x, _ in res.blocks[0]["series"][0]["points"]] == [1, 2]
+    assert learned(gone, gone).status == "skip"
+
+
+def test_rounds_of_a_model_that_answers_in_a_column():
+    """As CatBoost does with more than two classes."""
+
+    def said(a):
+        return np.where(a > 0, "yes", "no").reshape(-1, 1)
+
+    res = vm.TrainingCurve().run(ds(frame(300)), ds(frame(300, seed=1)), model=Rounds(said, said))
+    assert res.status == "pass" and res.metrics["decline"] == 0, res
+
+
 def test_speed_settings_and_map():
     df = frame(600)
     model = LogisticRegression(max_iter=77).fit(df[["a", "b"]], df["y"])
