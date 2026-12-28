@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple, Optional
 
 import pandas as pd
@@ -244,7 +245,7 @@ class _Average(NamedTuple):
     column: str
     before: float
     now: float
-    moved: Optional[float]  # undefined for a constant reference
+    moved: Optional[float]  # in spreads. None when a column that was constant moved
     spread_before: float
     spread_now: float
 
@@ -270,21 +271,19 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
             metrics.update({f"{k}.{c}": v for k, v in here.items()})
             metrics.update({f"reference_{k}.{c}": v for k, v in before.items()})
             if "mean" in here and "mean" in before:
-                move = None
-                if before["std"]:
-                    move = (here["mean"] - before["mean"]) / before["std"]
+                move = 0.0
+                if not math.isclose(here["mean"], before["mean"], rel_tol=1e-12):
+                    far = here["mean"] - before["mean"]
+                    move = far / before["std"] if before["std"] else None
                 metrics[f"mean_shift.{c}"] = None if move is None else abs(move)
                 spreads = before["std"], here["std"]
                 averages.append(_Average(str(c), before["mean"], here["mean"], move, *spreads))
         if not averages:
             raise Unavailable("Needs a column of numbers")
-        averages.sort(key=lambda a: -abs(a.moved) if a.moved is not None else 1)
-        missing = {
-            f"mean_shift.{a.column}": "the reference spread is zero"
-            for a in averages
-            if a.moved is None
-        }
-        return Measured(metrics, averages=averages, no_value=missing, constant=bool(missing))
+        averages.sort(key=lambda a: -math.inf if a.moved is None else -abs(a.moved))
+        was_constant = (f"mean_shift.{a.column}" for a in averages if a.moved is None)
+        no_value = dict.fromkeys(was_constant, "the reference spread is zero")
+        return Measured(metrics, averages=averages, no_value=no_value)
 
     def show(self, found):
         cols = [
@@ -295,10 +294,13 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
             ("Spread before", "num"),
             ("Spread now", "num"),
         ]
-        top, was, is_now = found.averages[0][:3]
-        rows = [list(a) for a in found.averages]
-        most = "" if found.constant else " most"
-        summary = f"The average of {top} moved{most}, from {fmt_value(was)} to {fmt_value(is_now)}."
-        if found.constant:
-            summary += " Standardized change is unavailable where the reference spread is zero."
+        top, rows = found.averages[0], [list(a) for a in found.averages]
+        went = f"from {fmt_value(top.before)} to {fmt_value(top.now)}"
+        if top.moved == 0:
+            summary = "No average moved."
+        elif top.moved is None:
+            summary = f"The average of {top.column} moved, {went}. "
+            summary += "Standardized change is unavailable where the reference spread is zero."
+        else:
+            summary = f"The average of {top.column} moved most, {went}."
         return Shown(summary, [B.table("Averages before and now", cols, rows, limit=100)])

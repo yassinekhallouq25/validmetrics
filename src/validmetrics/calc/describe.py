@@ -25,7 +25,7 @@ def statistics(s: pd.Series, quantiles=()) -> dict:
     if len(v):
         out.update(
             mean=float(v.mean()),
-            std=float(v.std(ddof=1)) if len(v) > 1 else 0.0,
+            std=float(v.std(ddof=1)) if v.min() < v.max() else 0.0,  # no 1e-17 by rounding
             min=float(v.min()),
             max=float(v.max()),
             sum=float(v.sum()),

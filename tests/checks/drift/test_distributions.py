@@ -93,3 +93,17 @@ def test_constant_reference_has_a_mean():
     )
     assert result.metrics["mean.x"] == 99.5 and result.metrics["reference_mean.x"] == 0
     assert result.metrics["mean_shift.x"] is None and "zero" in result.summary
+
+
+def test_a_constant_column_that_did_not_move():
+    old = pd.DataFrame({"same": [0.1] * 200, "x": np.arange(200) % 7})
+    res = vm.StatisticsChange().run(old.head(130), old)
+    assert res.metrics["std.same"] == res.metrics["mean_shift.same"] == 0
+    assert "Standardized" not in res.summary and res.summary.startswith(
+        "The average of x moved most"
+    )
+    assert vm.StatisticsChange().run(old, old).summary == "No average moved."
+    # One that was constant and moved did so by more than any spread, so it comes first.
+    res = vm.StatisticsChange().run(old.assign(same=0.2, x=old["x"] + 1), old)
+    assert res.summary.startswith("The average of same moved, from 0.1 to 0.2.")
+    assert [row[0] for row in res.blocks[0]["rows"]] == ["same", "x"]
