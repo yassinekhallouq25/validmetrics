@@ -70,3 +70,22 @@ def test_future_dates_do_not_mask_stale_rows():
     assert mixed.status == "warn" and mixed.metrics["since_last"] == 1
     assert "future" in mixed.summary and "missing between" not in mixed.summary
     assert run(["2099-01-01"]).status == "fail"
+
+
+@pytest.mark.parametrize(
+    "at, every",
+    [
+        ("2026-06-01", "7D"),
+        ("2026-06-07", "7D"),
+        ("2026-06-08", "7D"),
+        ("2026-06-01", None),  # nobody knows how long the period is
+        ("2026-05-31", None),
+    ],
+)
+def test_a_batch_can_be_called_by_any_day_of_its_period(at, every):
+    """A scheduler often gives the first day of a week, and its rows go up to the last one."""
+    when = pd.date_range("2026-06-01", periods=7 * 24, freq="60min")
+    week = vm.Dataset(pd.DataFrame({"when": when, "x": range(len(when))}), datetime="when")
+    res = vm.BatchDates(previous="2026-05-31 23:00", every=every, at=at).run(week)
+    assert res.status == "pass" and res.metrics["future_rows"] == 0
+    assert res.summary == "The newest row is from 07 Jun 2026."

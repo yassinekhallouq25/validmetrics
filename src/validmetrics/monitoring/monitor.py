@@ -92,7 +92,7 @@ class Monitor:
             now = self.reference.dataset.with_df(self.reference.dataset.df.iloc[:0])
         else:
             now = self.reference.like(batch)
-        newest = _newest(now, at)
+        newest = _newest(now, at, self.every)
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         runs = self._runs(before=when)
@@ -233,11 +233,11 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
 
 
-def _newest(ds: Dataset, at=None) -> Optional[pd.Timestamp]:
+def _newest(ds: Dataset, at, every) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    newest, _ = batch_dates(ds.df[ds.datetime], at)
+    newest, _ = batch_dates(ds.df[ds.datetime], at, every)
     return newest if pd.notna(newest) else None
 
 

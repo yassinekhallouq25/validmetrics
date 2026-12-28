@@ -67,10 +67,17 @@ def date_of(v: Any) -> Optional[pd.Timestamp]:
         return None
 
 
-def batch_dates(values, at=None):
-    """Allow a day of clock skew after the batch date or the current time."""
-    dates = timestamps(values)
-    end = pd.Timestamp.now(tz="UTC") if at is None else utc(at)
+def batch_dates(s: pd.Series, at=None, every: Optional[pd.Timedelta] = None) -> tuple:
+    """(the newest date of a batch, how many of its rows are dated in the future).
+
+    at:    the date the batch is for. That can be the first day of its period as well as the last
+    every: how long a period is. When nobody says so, only a date after today is in the future
+
+    The future starts a day later than it could, because clocks and time zones differ.
+    """
+    dates, end = timestamps(s), pd.Timestamp.now(tz="UTC")
+    if at is not None:
+        end = max(utc(at), end) if every is None else utc(at) + every
     future = dates > end + pd.Timedelta("1D")
     return dates[~future].max(), int(future.sum())
 

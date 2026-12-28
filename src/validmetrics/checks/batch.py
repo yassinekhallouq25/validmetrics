@@ -117,7 +117,7 @@ class BatchDates(BatchCheck):
     def __init__(self, previous=None, every=None, at=None):
         """previous: the newest date of the batch before
         every:    how often a batch comes, such as "7D"
-        at:       the date this batch is for
+        at:       the date this batch is for, such as the first or the last day of its period
 
         ``Monitor`` fills in all of them.
         """
@@ -126,7 +126,7 @@ class BatchDates(BatchCheck):
         self.every = None if every is None else length_of_time(every)
 
     def measure(self, ctx):
-        newest, future = batch_dates(ctx.current.df[ctx.current.datetime], self.at)
+        newest, future = batch_dates(ctx.current.df[ctx.current.datetime], self.at, self.every)
         if not future and self.previous is None and (self.at is None or self.every is None):
             raise NotApplicable("Needs an earlier batch to compare with")
         if pd.isna(newest) and future:
