@@ -134,7 +134,8 @@ class BaselineComparison(ModelCheck):
             scores = {k: v for k, v in scores.items() if "." not in k}  # not those of each class
         else:
             scores = regression_scores(Scored(s.y, guess, None))
-        return {f"constant.{k}": v for k, v in scores.items()}
+        same = ("mape_coverage", "mape_excluded_rows")  # as those of any other model
+        return {f"constant.{k}": v for k, v in scores.items() if k not in same}
 
     def show(self, found):
         metrics = found.metrics

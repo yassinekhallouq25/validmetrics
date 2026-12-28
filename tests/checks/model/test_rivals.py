@@ -52,3 +52,11 @@ def test_nothing_beats_a_simple_model_without_a_mistake(amount):
     assert nearly.metrics["certainty"] < 0.2 and nearly.status == "fail"
     useless = judged(lambda d: d["y"].mode()[0] if not amount else 5.0)
     assert useless.metrics["certainty"] == 0 and useless.status == "fail"
+
+
+def test_what_a_constant_scores_is_only_scores():
+    df = frame(600)
+    amounts = ds(df.assign(y=df["b"] + 5, p=df["b"] + 5.1), prediction="p", task="regression")
+    metrics = vm.BaselineComparison().run(amounts, amounts).metrics
+    assert metrics["constant.mape"] > 0
+    assert not [k for k in metrics if k.startswith("constant.mape_")]
