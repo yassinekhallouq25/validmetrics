@@ -114,7 +114,9 @@ Check batches in the order of their dates. When one comes late, after a batch fo
 
 Two jobs can use the same folder. The second one waits, and stops with an error after a minute. With another store, such as MLflow, you have to make sure that only one job runs at a time.
 
-Give the history a folder of its own. When a file in there can't be read, the monitor stops, because an open alert could be in it. The page with all batches only leaves that file out, with a warning.
+Give the history a folder of its own, and one to each model. Runs belong together by the name of the suite and the date of the batch. So with two models in one folder, a batch of the second would take the place of the one that the first had on that day.
+
+When a file in there can't be read, the monitor stops, because an open alert could be in it. The page with all batches only leaves that file out, with a warning.
 
 ## Notice what never came
 
