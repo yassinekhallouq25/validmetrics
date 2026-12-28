@@ -8,13 +8,14 @@ import numpy as np
 import pandas as pd
 
 from .dates import seconds
-from .values import EXACT, categories, is_number
+from .values import EXACT, categories, is_number, names_of_numbers
 
 
-def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
-    """One hash per row, the same for int, float and category versions of a column.
+def row_keys(df: pd.DataFrame, dates: Sequence = (), numbers: Sequence = ()) -> pd.Series:
+    """One hash per row, the same for int and float versions of a column.
 
-    dates: the columns to read as dates, so that it doesn't matter how each one is written
+    dates, numbers: the columns to read as such, also where they are texts or categories. A table
+    to compare with needs the same ones
     """
     plain, rest = {}, {}
     for i, c in enumerate(df.columns):
@@ -25,6 +26,8 @@ def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
                 when,
                 categories(s).where(when.isna(), ""),
             )
+        elif c in numbers:
+            plain[i] = names_of_numbers(s)
         elif is_number(s):
             v = s.to_numpy(dtype=float, na_value=np.nan) + 0.0  # which makes 0.0 of -0.0
             plain[i] = pd.Series(v, index=s.index)

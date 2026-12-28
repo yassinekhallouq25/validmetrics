@@ -41,6 +41,14 @@ def test_overlap_survives_a_dtype_change():
     ref = pd.DataFrame({"a": range(100), "c": ["k"] * 100})
     cur = pd.DataFrame({"a": np.arange(95.0, 195), "c": pd.Categorical(["k"] * 100)})
     assert vm.RowOverlap().run(vm.Dataset(cur), vm.Dataset(ref)).metrics["overlap_rows"] == 5
+    # One file can hold the same numbers as text, or as categories.
+    for start in (0, 2**60):
+        old = pd.DataFrame({"a": start + np.arange(100), "b": np.arange(100) / 8})
+        for form in (str, "string", "category"):
+            new = old[60:].astype(form).reset_index(drop=True)
+            for sides in ((new, old), (old, new)):
+                res = vm.RowOverlap().run(*map(vm.Dataset, sides))
+                assert res.metrics["overlap_rows"] == 40, (form, res.summary)
 
 
 @pytest.mark.parametrize("form", ["%Y-%m-%d", "%d/%m/%Y", "%Y-%m-%dT%H:%M:%S"])

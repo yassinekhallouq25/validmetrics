@@ -8,7 +8,7 @@ import pandas as pd
 from ..calc.dates import on_one_clock
 from ..calc.kinds import DATE
 from ..calc.rows import mixed_up, most_by_chance, row_keys
-from ..calc.values import as_str, with_places
+from ..calc.values import as_str, is_number, with_places
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, no_more_than_chance
 from ..display import blocks as B
 from ..display.examples import Rows, marked, row_names
@@ -117,8 +117,10 @@ class RowOverlap(SplitCheck):
 
     @staticmethod
     def _keys(ctx, table: pd.DataFrame) -> np.ndarray:
-        # One file can hold a date as text, and the other as a date.
-        return row_keys(table, dates=ctx.features_of(DATE)).to_numpy()
+        # One file can hold a date or a number as text, and the other one not.
+        now, before = ctx.current.df, ctx.reference.df
+        numbers = [c for c in table if is_number(now[c]) != is_number(before[c])]
+        return row_keys(table, dates=ctx.features_of(DATE), numbers=numbers).to_numpy()
 
     def show(self, found):
         metrics = found.metrics

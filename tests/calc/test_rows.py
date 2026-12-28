@@ -35,3 +35,13 @@ def test_the_ends_of_every_type():
 
 def test_a_zero_has_no_sign():
     assert repeats([0.0, -0.0, 1.0]) == [False, True, False]
+
+
+def test_numbers_that_the_other_table_holds_as_text():
+    df = pd.DataFrame({"id": [1, END + 1, -3], "price": [0.5, 2.0, -0.0]})
+    words = pd.DataFrame({"id": ["1", str(END + 1), "-3"], "price": ["0.50", "2.0", "0"]})
+    keys = [row_keys(d, numbers=["id", "price"]) for d in (df, words, df.astype("category"))]
+    assert keys[0].equals(keys[1]) and keys[0].equals(keys[2])
+    codes, numbers = pd.DataFrame({"id": ["01", "1.10"]}), pd.DataFrame({"id": [1, 1.1]})
+    same = row_keys(codes, numbers=["id"]) == row_keys(numbers, numbers=["id"])
+    assert same.tolist() == [False, True]  # 01 can be a code

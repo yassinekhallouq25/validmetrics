@@ -31,6 +31,7 @@ WORDS = ["a", "b", "(missing)", "(other)", "(missing value)", "nan", "None", "",
 NUMBERS = [np.inf, -np.inf, np.nan, None, 0, 1, 0.1, -1e300, 5e-324, 2**60]
 NESTED = [[1], ["a"], [], {"k": 1}, (1, 2), True, pd.NaT]
 CLASSES = [["yes", "no"], [0, 1], ["(missing)", "b"], [1, "1", 2], [True, False], "amounts"]
+WHOLE = [0, 1, -1, 7, 2**53 - 1, 2**53, 2**53 + 1, -(2**53), -(2**53) - 1, 2**60 + 1, 2**63 - 1]
 
 
 def some_of(*values):
@@ -93,6 +94,36 @@ def test_any_table_gives_a_report_that_agrees_with_itself(sides):
         assert all(c.value is not None for c in res.conditions if c.status == "pass"), res.id
         if res.conditions:
             assert res.status == verdict(res.conditions) == kept["status"], res.id
+
+
+def stored(values, form):
+    """The same whole numbers and gaps in one of the ways to store them."""
+    if form == "float" and all(v is None or float(v) == v for v in values):
+        return pd.Series([np.nan if v is None else float(v) or -0.0 for v in values])
+    if form == "text":
+        return pd.Series([None if v is None else str(v) for v in values], dtype=object)
+    if form == "category":
+        return pd.Series(values, dtype="Int64").astype("category")
+    return pd.Series(values, dtype="Int64" if form == "Int64" else object)
+
+
+FORMS = st.sampled_from(["float", "text", "category", "Int64", "objects"])
+COLUMNS = st.lists(st.sampled_from([*WHOLE, None]), min_size=2, max_size=30)
+
+
+@given(COLUMNS, COLUMNS, FORMS, FORMS)
+def test_equal_rows_have_the_same_numbers_however_they_are_stored(now, old, form, other):
+    sides = [
+        vm.Dataset(pd.DataFrame({"id": stored(*s), "x": 1})) for s in ((now, form), (old, other))
+    ]
+    shared = vm.RowOverlap().run(*sides)
+    assert shared.metrics["overlap_rows"] == sum(v in old for v in now)
+    if shared.metrics["overlap_rows"]:
+        assert shared.rows.tolist() == [v in old for v in now]
+    repeats = vm.DuplicateRows().run(sides[0])
+    assert repeats.metrics["duplicate_rows"] == len(now) - len({*now})
+    for i, v in enumerate(now if repeats.metrics["duplicate_rows"] else []):
+        assert repeats.rows[i] == (v in now[:i])
 
 
 @given(st.none() | st.floats(), st.floats(-1e6, 1e6), st.sampled_from([vm.lt, vm.gte, vm.eq]))

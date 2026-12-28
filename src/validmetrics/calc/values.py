@@ -98,6 +98,12 @@ def categories(s: pd.Series) -> pd.Series:
     return pd.Series(names[code], index=s.index, dtype=object)
 
 
+def names_of_numbers(s: pd.Series) -> pd.Series:
+    """Like ``categories``, but the text "8.0" has the name of the number 8. The code 007 keeps its
+    own."""
+    return categories(s).map(lambda v: name_of(float(v)) if _PLAIN_NUMBER.fullmatch(v) else v)
+
+
 def name_of_gap(names: Iterable[str]) -> str:
     """What to call the missing values beside these categories: "(missing)", unless one of them is
     a text of yours with that name."""
