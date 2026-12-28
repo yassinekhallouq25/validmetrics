@@ -144,7 +144,7 @@ When the history is a folder, it also remembers what each channel and each addre
 - **Nobody hears the same twice.** A new channel first hears of all that is open.
 - **"Fine again" only goes to those who heard of the alert.**
 
-The same message can still come twice when a job breaks off right after sending it, or when the mail server took it for only some of the people. With another store than a folder, such as MLflow, nothing is remembered. Then `result.is_news` decides, so a message that got lost doesn't come again, and a job that runs twice can repeat one.
+The same message can still come twice when a job breaks off right after sending it, when one of these files is damaged, or when the mail server took it for only some of the people. With another store than a folder, such as MLflow, nothing is remembered. Then `result.is_news` decides, so a message that got lost doesn't come again, and a job that runs twice can repeat one.
 
 A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
 

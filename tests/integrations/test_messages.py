@@ -202,6 +202,38 @@ def test_a_receipt_in_another_form_does_not_stop_a_message(tmp_path, monkeypatch
     assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
 
 
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"checked": None, "open": {}},
+        {"checked": 5, "open": {}},
+        {"checked": "bad", "open": {}},
+        {"checked": "2026-01-01", "open": {}},  # in which time zone?
+        {"checked": "2099-01-01T00:00:00+00:00", "open": {}},
+        {"checked": "2026-01-01T00:00:00+00:00"},
+        {"open": None},
+        {"open": []},
+        {"open": {"BatchSize": None}},
+        {"open": {"BatchSize": []}},
+        {"open": {"Another": [None, None]}},
+        {"open": {"Another": "no"}},
+    ],
+    ids=str,
+)
+def test_a_receipt_that_can_not_be_right_is_none(tmp_path, monkeypatch, receipt):
+    data, post = frame01(200), MagicMock()
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    monitor = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Volume", [vm.BatchSize()]))
+    assert not messages.to_slack(monitor.check(data, at="2026-01-01"), HOOK)
+    (path,) = (p for p in tmp_path.glob(".delivery-*") if not p.suffix)
+    path.write_text(json.dumps(receipt))
+    broken = monitor.check(data.iloc[:0], at="2026-01-02")
+    assert messages.to_slack(broken, HOOK) and not messages.to_slack(broken, HOOK)
+    assert post.call_count == 1
+    assert messages.to_slack(monitor.check(data, at="2026-01-03"), HOOK)
+    assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
+
+
 @pytest.mark.parametrize("folder", [True, False])
 def test_a_batch_that_comes_late_is_old_news(tmp_path, monkeypatch, folder):
     data, post = frame01(200), MagicMock()

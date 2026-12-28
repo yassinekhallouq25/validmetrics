@@ -12,9 +12,10 @@ import smtplib
 import ssl
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
-from typing import Iterator, Optional, Sequence, Union
+from typing import Any, Iterator, Optional, Sequence, Union
 from urllib import request
 from urllib.error import URLError
 
@@ -24,6 +25,7 @@ from ..report.history import Folder
 from ..report.locks import alone
 
 WAIT = 15  # seconds
+NEVER = datetime.min.replace(tzinfo=timezone.utc)
 
 
 @contextmanager
@@ -42,9 +44,9 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
     name = ".delivery-" + hashlib.sha256(token).hexdigest()  # a webhook is a secret
     receipt = store.path / name
     with alone(store.path / (name + ".lock")):
-        told, checked = _told(receipt), result.report.created.isoformat()
-        before, now = told["open"], {key: list(since) for key, since in result.unresolved.items()}
-        is_old = checked < told["checked"]  # and says what was open at that time
+        last, before = _told(receipt)
+        checked, now = result.report.created, {k: [*v] for k, v in result.unresolved.items()}
+        is_old = checked < last  # and says what was open at that time
         # Of a check that was taken out of the suite, nobody can say that it is fine again.
         over = [k for k in before if k not in now and is_watched(k, result._watched)]
         news = over or any(before.get(k) != since for k, since in now.items())
@@ -59,18 +61,34 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
             yield None
         if not is_old:  # and nothing failed, because that stops at yield
             part = store.path / (name + ".tmp")
-            part.write_text(json.dumps({"checked": checked, "open": now}), encoding="utf8")
+            kept = {"checked": checked.isoformat(), "open": now}
+            part.write_text(json.dumps(kept), encoding="utf8")
             part.replace(receipt)
 
 
-def _told(receipt: Path) -> dict:
-    """What a receipt says. One that can't be read says that nothing was told, because to hear of
-    an alert twice is better than never."""
-    nothing = {"checked": "", "open": {}}
+def _told(receipt: Path) -> tuple:
+    """(when that was checked which a destination heard of last, the alerts that it knows of).
+
+    A receipt that can't be right counts as none, because to hear of an alert twice is better than
+    never.
+    """
     try:
-        return {**nothing, **json.loads(receipt.read_text(encoding="utf8"))}
-    except (FileNotFoundError, TypeError, ValueError):
-        return nothing
+        kept = json.loads(receipt.read_text(encoding="utf8"))
+        last = datetime.fromisoformat(kept["checked"]) if "checked" in kept else NEVER
+        in_time = last <= datetime.now(timezone.utc) + timedelta(days=1)  # clocks can differ
+        if in_time and _are_alerts(kept["open"]):
+            return last, kept["open"]
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    return NEVER, {}
+
+
+def _are_alerts(known: Any) -> bool:
+    """Whether this has the form {check: [its name, since when]}."""
+    return isinstance(known, dict) and all(
+        isinstance(pair, list) and len(pair) == 2 and all(isinstance(text, str) for text in pair)
+        for pair in known.values()
+    )
 
 
 def to_slack(result: Watched, webhook: str, link: str = "", always: bool = False) -> bool:
