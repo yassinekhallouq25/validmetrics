@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterable, List, NamedTuple
 import numpy as np
 import pandas as pd
 from pandas.api import types as pt
+from pandas.api.types import is_list_like
 
 from .calc.dates import date_of, timestamps
 from .calc.storage import with_columns
@@ -27,7 +28,8 @@ from .wording import numbered
 
 
 class Rule:
-    """A name and a function of (frame, column) that returns True for good rows.
+    """A name and a function of (frame, column) that returns True for good rows. A row without an
+    answer, such as nan, is not good.
 
     Missing values are left out of every rule except ``not_null``: whether a value
     may be missing and whether it is valid are separate questions.
@@ -39,17 +41,35 @@ class Rule:
     def __call__(self, df: pd.DataFrame, column) -> pd.Series:
         s = df[column]
         if self.on_missing == "judge":
-            good = np.asarray(self.fn(df, column), dtype=bool)
+            good = _verdicts(self.fn(df, column))
             return pd.Series(good, index=s.index).astype("boolean")
         here = s.notna()
         out = pd.Series(pd.NA, index=s.index, dtype="boolean")
         if here.any():
             known = df if here.all() else _without_gaps(df, column, here)
-            out[here] = np.asarray(self.fn(known, column), dtype=bool)
+            out[here] = _verdicts(self.fn(known, column))
         return out
 
 
 # ---- shared by the rules below ----
+
+
+def _verdicts(answers) -> np.ndarray:
+    """What a rule said about each row, as True and False."""
+    said = np.asarray(answers)
+    return said if said.dtype == bool else np.array([_is_good(v) for v in said], dtype=bool)
+
+
+def _is_good(answer) -> bool:
+    """To Python, nan and the text "False" would both count as True."""
+    if isinstance(answer, str):
+        raise TypeError(f"a rule has to say True or False, and not {str(answer)!r}")
+    return not _is_gap(answer) and bool(answer)
+
+
+def _is_gap(v) -> bool:
+    """Whether there is no value. A list is one, whatever is in it."""
+    return not is_list_like(v) and pd.isna(v)
 
 
 def _without_gaps(df: pd.DataFrame, column, here: pd.Series) -> pd.DataFrame:
@@ -164,8 +184,9 @@ def not_in_list(values: Iterable) -> Rule:
 
 
 def custom(name: str, fn: Callable) -> Rule:
-    """``fn`` takes one value and returns True when it is good."""
-    return Rule(name, lambda df, c: [bool(fn(v)) for v in df[c]])
+    """``fn`` takes one value and returns True when it is good. None and nan are not good, and a
+    text is an error, because "False" would count as good too."""
+    return Rule(name, lambda df, c: [_is_good(fn(v)) for v in df[c]])
 
 
 # ---- text ----

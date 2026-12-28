@@ -1,8 +1,10 @@
 """Rules for rows."""
 
+import re
 from datetime import date
 from decimal import Decimal
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -85,6 +87,32 @@ def test_a_range_of_dates(form):
     assert follow(None, "2026-01-01 00:00") == [True, True, False]
     assert follow(date(2026, 1, 2), None) == [False, False, True]
     assert r.in_range("2026-01-01", "2026-01-31").name == "is from 2026-01-01 to 2026-01-31"
+
+
+@pytest.mark.parametrize(
+    "answer,good",
+    [
+        *((v, True) for v in (True, np.True_, 1, 2.5, ["x"], re.match("x", "x"))),
+        *((v, False) for v in (False, np.False_, 0, None, np.nan, pd.NA, pd.NaT, [], ())),
+    ],
+)
+def test_what_counts_as_a_yes(answer, good):
+    """nan does to Python, so a rule that could not tell let every row pass."""
+    df = pd.DataFrame({"x": [1, 2, None]})
+    rule = r.custom("mine", lambda v: answer)
+    assert rule(df, "x").tolist() == [good, good, pd.NA]
+    assert vm.RowRules({"x": rule}).run(df).status == ("pass" if good else "fail")
+    if not isinstance(answer, (list, tuple)):
+        own = r.Rule("mine", lambda df, column: [answer, True])
+        assert own(df, "x").tolist() == [good, True, pd.NA]
+
+
+@pytest.mark.parametrize("rule", [r.custom("mine", str), r.Rule("mine", lambda df, c: ["no"] * 2)])
+def test_a_text_is_no_answer(rule):
+    df = pd.DataFrame({"x": [False, True]})
+    with pytest.raises(ValueError, match="a rule has to say True or False, and not '(False|no)'"):
+        r.apply(df, {"x": rule})
+    assert vm.RowRules({"x": rule}).run(df).status == "error"
 
 
 def test_a_range_needs_two_ends_of_one_kind():
