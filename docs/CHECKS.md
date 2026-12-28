@@ -94,8 +94,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | Check | Question | Default limits |
 |---|---|---|
 | `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0 |
-| `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference |
-| `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference |
+| `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference; Share of labelled rows with a prediction: warns below 95% |
+| `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction: warns below 95% |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
 | `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25% |
 | `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80% |
@@ -103,7 +103,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `ConfusionMatrix` | Which classes get mistaken for which? | For information |
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
-| `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5% |
+| `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Share of labelled rows with a probability: warns below 95% |
 | `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 50% |
 | `FeatureImportance` | Which features does the model actually rely on? | For information |
 | `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
@@ -171,8 +171,9 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 - `total_rows`, `evaluated_rows` and `excluded_rows`: all rows, those that were scored, and those that were left out.
 - `label_coverage`: the share of all rows that have a label.
 - `prediction_coverage` and `missing_predictions`: of the rows with a label, the share that has a prediction, and how many have none.
+- `proba_coverage` and `missing_probas`: the same for probabilities, in `ClassificationQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve`. The last three only score rows with a probability, so these are their `evaluated_rows`.
 
-`MissingPredictions` is the check that judges them. It can't see the two columns of `MultilabelQuality`, so that one has a limit of its own. Be as strict as you like: `.expect("prediction_coverage", vm.gte(0.99))`.
+`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. You can move that limit like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

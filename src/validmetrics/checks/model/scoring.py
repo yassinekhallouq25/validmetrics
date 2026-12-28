@@ -10,7 +10,7 @@ from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
-from .base import ROWS, ModelCheck, rows_behind
+from .base import PROBA, ROWS, ModelCheck, most_rows, rows_behind
 
 
 def if_there(rows: Callable, which: str = "reference") -> Any:
@@ -30,6 +30,11 @@ def unanswered(ctx) -> int:
 def rows_used(ctx, scored: Optional[int] = None) -> dict:
     """How many rows stand behind a score, as metrics (see ``rows_behind``)."""
     return rows_behind(ctx.has_label(), ctx.predictions.there(), scored)
+
+
+def rows_rated(ctx) -> dict:
+    """The same for a score that needs probabilities."""
+    return rows_behind(ctx.has_label(), ctx.predictions.with_proba(), names=PROBA)
 
 
 def true_and_predicted(ctx) -> dict:
@@ -54,6 +59,7 @@ class QualityCheck(ModelCheck):
         "model. For a drop since an earlier batch, look at the drift checks for the cause."
     )
     headline: tuple = ()  # the metrics shown first
+    by_proba: tuple = ()  # the scores that need probabilities
 
     def __init__(self, scorers=None):
         """scorers: extra metrics by name.
@@ -72,6 +78,17 @@ class QualityCheck(ModelCheck):
                 )
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
+
+    def _on_most_rows(self, found) -> list:
+        """What comes with a limit on a score, yours or the one against the reference: a score of a
+        few rows says nothing about the others."""
+        judged, rated = self._limited(), set()
+        if found.metrics.get(f"reference_{self.headline[0]}") is not None:
+            judged.add(self.headline[0])
+        if found.metrics.get("proba_coverage"):  # your own functions get the rows that have some
+            rated = judged & {*self.by_proba, *self.scorers}
+        limits = most_rows(found, "proba_coverage") if rated else []
+        return limits + (most_rows(found, "prediction_coverage") if judged - rated else [])
 
     def _no_value(self, scores: dict) -> dict:
         """{a metric of yours that came to nothing: why}"""

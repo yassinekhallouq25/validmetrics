@@ -11,11 +11,12 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_r
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...wording import fmt_value, not_counted, plural, rows_of, says
-from .base import ModelCheck
+from .base import PROBA, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
     QualityCheck,
     if_there,
+    rows_rated,
     rows_used,
     true_and_predicted,
     unanswered,
@@ -34,6 +35,7 @@ class ClassificationQuality(QualityCheck):
     aka = "train test single dataset performance, ROC report, PR curve, accuracy, metrics"
     requires = NEEDS
     headline = ("f1", "accuracy", "precision", "recall", "roc_auc")
+    by_proba = ("roc_auc", "average_precision", "log_loss")
     goal = ("f1", gte)
     finds_rows = True
     labels = {
@@ -63,6 +65,7 @@ class ClassificationQuality(QualityCheck):
         return [
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
+            *self._on_most_rows(found),
         ]
 
     def measure(self, ctx):
@@ -93,12 +96,14 @@ class ClassificationQuality(QualityCheck):
         why = "the rows with a probability are all of one class"
         if not rated:
             why = "no row has a probability" if given else "there are no probabilities"
-        no_value = dict.fromkeys(("roc_auc", "average_precision", "log_loss"), why)
+        no_value = dict.fromkeys((*self.by_proba, *PROBA), why)
         no_value.update(self._no_value(scores["current"]))
         for c in (c for c, n in rows.items() if not n):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
+        behind = rows_rated(ctx) if given else dict.fromkeys(PROBA)
+        behind = {**rows_used(ctx), **{k: behind[k] for k in PROBA}}
         return Measured(
-            {**with_reference(scores["current"], old), **rows_used(ctx)},
+            {**with_reference(scores["current"], old), **behind},
             self._mistakes(ctx, s),
             no_value=no_value,
             basis=rows_of(rows),

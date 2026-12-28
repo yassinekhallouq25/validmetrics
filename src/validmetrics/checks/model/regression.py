@@ -52,7 +52,7 @@ class RegressionQuality(QualityCheck):
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
         if any(c.metric == "mape" for c in self._custom):
             limits.append(Condition("mape_coverage", gte(1), WARN))
-        return limits
+        return limits + self._on_most_rows(found)
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)

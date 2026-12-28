@@ -100,3 +100,72 @@ def test_every_score_tells_how_many_rows_stand_behind_it():
     assert (found["evaluated_rows"], found["excluded_rows"]) == (800, 20)  # z is too small
     with pytest.raises(ValueError, match="Reserved"):
         vm.ClassificationQuality({"evaluated_rows": lambda *_: 1})
+
+
+def rated(n, first):
+    """Rows with a good prediction, of which only the first ones have a probability as well."""
+    df = frame(n)
+    p = np.where(df["y"] == "yes", 0.9, 0.1)
+    df["p"], df["q"] = df["y"], np.where(np.arange(n) < first, p, np.nan)
+    return ds(df, prediction="p", proba="q", features=["a", "b"])
+
+
+ONLY_PROBA = {
+    vm.Calibration: ("excess_gap", vm.lt(0.5)),
+    vm.ThresholdExplorer: ("best_f1", vm.gte(0.9)),
+    vm.GainsCurve: ("lift_at_10", vm.gte(1)),
+}
+
+
+@pytest.mark.parametrize("check", ONLY_PROBA)
+def test_a_few_probabilities_do_not_speak_for_all_rows(check):
+    few, most = rated(400, 10), rated(400, 390)
+    for data, rows in ((few, 10), (most, 390)):
+        res = check().run(data)
+        assert res.metrics["evaluated_rows"] == rows and res.metrics["missing_probas"] == 400 - rows
+        assert res.metrics["proba_coverage"] == rows / 400
+        assert f"{400 - rows} rows have no probability and don't count." in res.summary
+    limit = ONLY_PROBA[check]
+    assert check().expect(*limit).run(most).status == "pass"
+    res = check().expect(*limit).run(few)
+    assert res.status == "warn"
+    assert [c.metric for c in res.conditions if c.status == "warn"] == ["proba_coverage"]
+    fine = check().expect(*limit).expect("proba_coverage", vm.gte(0.02))  # you know better
+    assert fine.run(few).status == "pass"
+    about_rows = check().expect("evaluated_rows", vm.gte(5)).run(few)
+    assert about_rows.status == ("warn" if check is vm.Calibration else "pass")
+
+
+def test_which_rows_a_limit_needs():
+    """One on a score of classes needs predictions, and one on ROC AUC needs probabilities too."""
+    few = rated(400, 10)
+
+    def judged(*limits, data=few, before=None, **scorers):
+        check = vm.ClassificationQuality(scorers)
+        for metric in limits:
+            check.expect(metric, vm.gte(0.9))
+        res = check.run(data, before)
+        assert res.metrics["evaluated_rows"] + res.metrics["missing_predictions"] == 400
+        return res.status, [c.metric for c in res.conditions if c.status == "warn"]
+
+    def mine(true, said, proba):
+        return 1.0
+
+    assert judged() == ("info", [])
+    assert judged("f1") == ("pass", []) and judged("f1.yes") == ("pass", [])
+    assert judged("roc_auc") == judged("f1", "average_precision") == ("warn", ["proba_coverage"])
+    assert judged("mine", mine=mine) == ("warn", ["proba_coverage"])
+    assert judged("roc_auc", data=rated(400, 390)) == ("pass", [])
+    unsaid = few.df.assign(p=few.df["p"].where(few.df.index < 20))
+    without = ds(unsaid, prediction="p", features=["a", "b"])
+    assert judged("f1", data=without) == ("warn", ["prediction_coverage"])
+    assert judged(data=without) == ("info", []) and judged(before=few) == ("pass", [])
+    assert judged(data=without, before=few) == ("warn", ["prediction_coverage"])
+    assert judged("mine", data=without, mine=mine) == ("warn", ["prediction_coverage"])
+    amounts = unsaid.assign(y=unsaid["a"], p=unsaid["a"].where(unsaid.index < 20))
+    amounts = ds(amounts, prediction="p", task="regression", features=["a", "b"])
+    assert vm.RegressionQuality().expect("rmse", vm.lt(1)).run(amounts).status == "warn"
+    assert vm.RegressionQuality().run(amounts).status == "info"
+    whole = ds(few.df.assign(y=few.df["a"], p=few.df["a"]), prediction="p", features=["a", "b"])
+    assert vm.RegressionQuality().run(amounts, whole).status == "warn"
+    assert vm.RegressionQuality().run(whole, amounts).status == "pass"

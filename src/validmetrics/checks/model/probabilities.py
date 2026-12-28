@@ -13,9 +13,9 @@ from ...calc.scores import Chances, brier, others
 from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
-from ...wording import fmt_value
-from .base import ModelCheck
-from .scoring import if_there
+from ...wording import fmt_value, not_counted
+from .base import ModelCheck, most_rows
+from .scoring import if_there, rows_rated
 
 NEEDS = ("label", "predictions", "classification")
 
@@ -32,6 +32,11 @@ def _negative(ctx, y: np.ndarray) -> str:
     """What to call the rows that are not of the positive class."""
     no, yes = ctx.classes
     return f"not {yes}" if others(ctx.classes, y) else no
+
+
+def _unrated(found) -> str:
+    """A sentence about the rows with a label that have no probability."""
+    return not_counted(found.metrics["missing_probas"], "probability")
 
 
 def separation_of(p: np.ndarray, yes: np.ndarray) -> Optional[dict]:
@@ -87,6 +92,9 @@ class ThresholdExplorer(ModelCheck):
         "best_f1": ("Best F1", "score"),
     }
 
+    def default_conditions(self, found):
+        return most_rows(found, "proba_coverage") if self._limited() else []
+
     def measure(self, ctx):
         truth, proba = _two_classes(ctx)
         y, p = truth.astype(str) == ctx.classes[1], proba[:, 1]
@@ -111,7 +119,7 @@ class ThresholdExplorer(ModelCheck):
             grid.add(ctx.threshold)
         curve = [at(float(t)) for t in sorted(grid)]
         return Measured(
-            {"best_f1_threshold": best.threshold, "best_f1": best.f1},
+            {"best_f1_threshold": best.threshold, "best_f1": best.f1, **rows_rated(ctx)},
             classes=(_negative(ctx, truth), ctx.classes[1]),
             curve=curve,
             yours=None if ctx.threshold is None else at(ctx.threshold),
@@ -131,7 +139,8 @@ class ThresholdExplorer(ModelCheck):
             peak, here = (fmt_value(v, "score") for v in (found.metrics["best_f1"], yours.f1))
             compared = "the same" if here == peak else here
             summary += f", at {peak}. At yours, {yours.threshold}, it is {compared}"
-        return Shown(f"{summary}. Choose the final value on validation data.", blocks)
+        more = "Choose the final value on validation data."
+        return Shown([f"{summary}.", _unrated(found), more], blocks)
 
 
 class _Top(NamedTuple):
@@ -155,6 +164,9 @@ class GainsCurve(ModelCheck):
         "separation": ("Largest separation of the classes (KS)", "pct"),
     }
 
+    def default_conditions(self, found):
+        return most_rows(found, "proba_coverage") if self._limited() else []
+
     def measure(self, ctx):
         s, r, pos = _two_classes(ctx), if_there(ctx.predictions.chances), ctx.classes[1]
         now = self._gains(s, pos)
@@ -174,7 +186,12 @@ class GainsCurve(ModelCheck):
         tenth = float(caught(0.1))
         both = {"current": now, "reference": before}
         return Measured(
-            {"lift_at_10": tenth / 0.1, "captured_at_10": tenth, "separation": now[2]},
+            {
+                "lift_at_10": tenth / 0.1,
+                "captured_at_10": tenth,
+                "separation": now[2],
+                **rows_rated(ctx),
+            },
             positive=pos,
             top=top,
             curves={
@@ -215,9 +232,10 @@ class GainsCurve(ModelCheck):
         series = [{"role": side, "points": points} for side, points in found.curves.items()]
         x_title = "Share of rows, highest scores first"
         title = f"Gains curve: share of {pos} caught"
+        summary = f"The top 10% of scores holds {fmt_value(metrics['captured_at_10'], 'pct')} of "
+        summary += f"all {pos}, {fmt_value(metrics['lift_at_10'])} times as many as a random pick."
         return Shown(
-            f"The top 10% of scores holds {fmt_value(metrics['captured_at_10'], 'pct')} of all "
-            f"{pos}, {fmt_value(metrics['lift_at_10'])} times as many as a random pick.",
+            [summary, _unrated(found)],
             [
                 B.line(title, series, x_title, "", "pct", "pct", diagonal=True),
                 B.table("What acting on the top scores gives", cols, rows),
@@ -242,7 +260,7 @@ class Calibration(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return [Condition("excess_gap", lt(0.05), WARN)]
+        return [Condition("excess_gap", lt(0.05), WARN), *most_rows(found, "proba_coverage")]
 
     def measure(self, ctx):
         (y, proba), classes = ctx.predictions.chances(), ctx.classes
@@ -260,6 +278,7 @@ class Calibration(ModelCheck):
                 "chance_gap": chance,
                 "excess_gap": max(0.0, gap - chance),
                 "brier": brier(y, proba, classes),
+                **rows_rated(ctx),
             },
             points=points,
             positive=classes[1] if two else None,
@@ -306,8 +325,5 @@ class Calibration(ModelCheck):
                 [{"role": "current", "points": found.points}],
             )
             blocks.append(B.line("Calibration curve", series, *axes, "pct", "pct", diagonal=True))
-        return Shown(
-            f"Predicted probabilities are off by {gap} on average. Chance alone would give "
-            f"{chance}.",
-            blocks,
-        )
+        summary = f"Predicted probabilities are off by {gap} on average. Chance alone would give "
+        return Shown([f"{summary}{chance}.", _unrated(found)], blocks)

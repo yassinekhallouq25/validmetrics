@@ -15,6 +15,9 @@ from . import mixups
 from .dataset import Dataset
 from .target import Target, classes_of
 
+# So many of the rows speak for all of them. ``MissingPredictions`` fails below that too.
+NEARLY_ALL = 0.95
+
 
 class Predictions:
     """The predictions for both datasets. The model runs once for each of them."""
