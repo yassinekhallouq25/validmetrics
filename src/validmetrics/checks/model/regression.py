@@ -117,6 +117,8 @@ class RegressionErrors(ModelCheck):
     )
     requires = _NEEDS
     labels = {
+        "confirmed_relative_bias": ("Statistically confirmed relative bias", "pct"),
+        "bias_p_value": ("Bias p-value", "num"),
         "relative_bias": ("Bias relative to typical error", "pct"),
         "bias": ("Average bias", "num"),
         "heavy_tails": ("Heaviness of tails (kurtosis)", "num"),
@@ -124,7 +126,9 @@ class RegressionErrors(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return [Condition("relative_bias", lt(0.5), WARN)]
+        if any(c.metric == "relative_bias" for c in self._custom):
+            return []
+        return [Condition("confirmed_relative_bias", lt(0.5), WARN)]
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
@@ -141,7 +145,9 @@ class RegressionErrors(ModelCheck):
         before = None if r is None else pd.Series(r.pred - r.y)
         return Measured(
             {
-                "relative_bias": abs(bias) / typical if typical and sure else 0.0,
+                "relative_bias": abs(bias) / typical if typical else 0.0,
+                "confirmed_relative_bias": abs(bias) / typical if typical and sure else 0.0,
+                "bias_p_value": chance,
                 "bias": bias,
                 "lean_is_real": chance,
                 "heavy_tails": float(sps.kurtosis(err)) if len(err) > 3 and spread else None,

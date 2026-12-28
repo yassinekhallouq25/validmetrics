@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 from sklearn.linear_model import LinearRegression
 
 import validmetrics as vm
@@ -73,3 +74,13 @@ def test_error_directions():
     assert [v["name"] for v in high.blocks[-1]["items"]] == ["Too high"]
     perfect = vm.RegressionErrors().run(amounts(y, y))
     assert "zero" in perfect.summary and len(perfect.blocks) == 1
+
+
+def test_observed_bias_is_separate_from_significance():
+    y = np.arange(4)
+    d = amounts(y, y + [3, 3, 3, -1])
+    r = vm.RegressionErrors().expect("relative_bias", vm.lt(0.1)).run(d)
+    assert r.status == "fail" and r.metrics["relative_bias"] == pytest.approx(0.8)
+    assert r.metrics["confirmed_relative_bias"] == 0 and r.metrics["bias_p_value"] > 0.01
+    views = r.blocks[-1]["items"]
+    assert [len(v["blocks"][0]["rows"]) for v in views] == [3, 1]
