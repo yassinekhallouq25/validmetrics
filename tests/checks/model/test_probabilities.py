@@ -68,3 +68,11 @@ def test_threshold_survives_export():
     r = vm.Suite("Cutoff", [vm.ThresholdExplorer()]).run(yes_or_no([0, 1] * 50, p))
     cutoff = r.to_dict()["checks"][0]["metrics"]["best_f1_threshold"]
     assert f1_score([0, 1] * 50, np.array(p) >= cutoff) == 1
+
+
+def test_single_class_loss():
+    r = vm.ClassificationQuality().run(
+        yes_or_no([1] * 100, [0.01] * 100), yes_or_no([0, 1] * 50, [0.01, 0.99] * 50)
+    )
+    assert r.metrics["log_loss"] == pytest.approx(-np.log(0.01))
+    assert r.metrics["roc_auc"] is None and r.metrics["average_precision"] is None

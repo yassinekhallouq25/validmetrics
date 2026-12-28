@@ -165,13 +165,13 @@ def _probability_scores(y: np.ndarray, proba: np.ndarray, classes: list) -> dict
     A class that the model can't predict had the probability 0. Its rows are part of the rest.
     """
     hits = _of_each_class(y, classes)
-    if len(np.unique(y)) < 2 or not hits.any():
-        return {}
     mixed = [k for k in range(len(classes)) if 0 < hits[:, k].sum() < len(y)]
     auc = {classes[k]: M.roc_auc_score(hits[:, k], proba[:, k]) for k in mixed}
     ap = {classes[k]: M.average_precision_score(hits[:, k], proba[:, k]) for k in mixed}
     share = proba / np.clip(proba.sum(axis=1, keepdims=True), 1e-12, None)
     log_loss = -np.log(np.clip((share * hits).sum(axis=1), 1e-15, 1)).mean()
+    if not mixed:
+        return {"log_loss": log_loss}
     if len(classes) == 2:  # the positive one may not occur
         pos = classes[1]
         return {"roc_auc": auc.get(pos), "average_precision": ap.get(pos), "log_loss": log_loss}
