@@ -132,6 +132,23 @@ def test_cli_says_when_a_file_has_another_separator(ending, sep, said, tmp_path,
     assert main(["run", "--current", str(path), "--suite", "integrity"]) == 0
 
 
+@pytest.mark.parametrize("ending", ["csv", "tsv"])
+def test_cli_says_when_two_columns_have_one_name(ending, tmp_path, capsys):
+    """pandas calls the second one "label.1". Then the first one decided, whichever was right."""
+    path, sep = tmp_path / f"twice.{ending}", {"csv": ",", "tsv": "\t"}[ending]
+
+    def run(*names):
+        rows = [names, *([str(i), str(i % 2), str(1 - i % 2), str(i % 2)] for i in range(200))]
+        path.write_text("\n".join(map(sep.join, rows)), encoding="utf-8-sig")
+        args = ["run", "--current", str(path), "--label", "label", "--prediction", "p"]
+        return main([*args, "--suite", "performance"]), capsys.readouterr().err
+
+    for names in (("x", "label", "label", "p"), ("x", '"label"', "label", "p")):
+        code, said = run(*names)
+        assert code == 2 and "more than one column called 'label'" in said
+    assert run("x", "label", "Label", "p") == run("", "label", "", "p") == (0, "")
+
+
 def test_cli_knows_its_version(capsys):
     with pytest.raises(SystemExit) as end:
         main(["--version"])

@@ -272,11 +272,15 @@ def _read(path: str) -> pd.DataFrame:
 
 
 def _read_text(path: str, sep: str) -> pd.DataFrame:
-    head = pd.read_csv(path, sep=sep, nrows=0).columns
-    other = next((char for char in SEPARATORS if char in str(head[0])), None)
-    if len(head) == 1 and other:  # Excel writes a semicolon where 1.5 is 1,5
+    first = dict(sep=sep, header=None, nrows=1, dtype=str, keep_default_na=False)
+    names = [*pd.read_csv(path, **first).iloc[0]]
+    other = next((char for char in SEPARATORS if char in names[0]), None)
+    if len(names) == 1 and other:  # Excel writes a semicolon where 1.5 is 1,5
         found, wanted = SEPARATORS[other], SEPARATORS[sep]
         raise ValueError(f"{path} has {found} between its columns. Save it with {wanted}")
+    twice = next((name for name in names if name and names.count(name) > 1), None)
+    if twice:  # pandas would call the second one "label.1", and the first one would count
+        raise ValueError(f"{path} has more than one column called {twice!r}. Rename them")
     return pd.read_csv(path, sep=sep)
 
 
