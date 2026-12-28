@@ -1,5 +1,8 @@
 """MLflow, with a real server kept in a file. Skipped where MLflow is not installed."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import pytest
 
 pytest.importorskip("mlflow")
@@ -14,10 +17,15 @@ from validmetrics.integrations import mlflow as link  # noqa: E402
 def client(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     mlflow.set_tracking_uri(f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
-    mlflow.set_experiment("churn")
+    # Explicit file URIs escape special characters such as # in Windows temp paths.
     client = mlflow.MlflowClient()
-    client.create_registered_model("churn")
-    return client
+    # Keep artifact paths short enough for MLflow's temporary upload filenames.
+    with TemporaryDirectory() as root:
+        for i, name in enumerate(("churn", "churn, watched")):
+            client.create_experiment(name, artifact_location=(Path(root) / str(i)).as_uri())
+        mlflow.set_experiment("churn")
+        client.create_registered_model("churn")
+        yield client
 
 
 def new_version(client):
