@@ -172,6 +172,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 - `label_coverage`: the share of all rows that have a label.
 - `prediction_coverage` and `missing_predictions`: of the rows with a label, the share that has a prediction, and how many have none.
 - `proba_coverage` and `missing_probas`: the same for probabilities, in `ClassificationQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve`. The last three only score rows with a probability, so these are their `evaluated_rows`.
+- `scorer_coverage` and `missing_for_scorers` in `ClassificationQuality`: the same for the rows that your own metrics get. Where there are probabilities, those are the rows with both.
 - `charted_rows` in `QualityOverTime` and `compared_rows` in `GroupFairness`: the rows in the periods and groups that were not left out.
 
 `MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. You can move that limit like any other: `.expect("proba_coverage", vm.gte(0.8))`.

@@ -242,7 +242,7 @@ def f2(true, predicted, probabilities):
 vm.ClassificationQuality({"f2": f2}).expect("f2", vm.gte(0.6))
 ```
 
-It has to return one finite number. When it doesn't, such as `inf` after a division by zero, a result never passes because of it: the limit counts as not tested, and the check warns. The name has to be a new one: `f1`, `f1.yes` or `reference_f1` are taken, and give an error. `RegressionQuality` takes functions of `(true, predicted)`.
+It gets the rows with a label and a prediction, and where there are probabilities, only those that have one too. When that is less than 95% of the rows with a label, the check warns. It has to return one finite number. When it doesn't, such as `inf` after a division by zero, a result never passes because of it: the limit counts as not tested, and the check warns. The name has to be a new one: `f1`, `f1.yes` or `reference_f1` are taken, and give an error. `RegressionQuality` takes functions of `(true, predicted)`.
 
 ## Stop a pipeline
 

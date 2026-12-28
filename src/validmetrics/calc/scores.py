@@ -112,7 +112,7 @@ def classification_scores(
     classes: those the model can predict, with the positive one last if there are two
     chances: the rows with probabilities, for the scores that need them
     scorers: extra metrics by name, as functions of (true, predicted, probabilities). They get the
-        rows that have all three
+        rows of ``for_scorers``
     """
     y, p = s.y.astype(str), s.pred.astype(str)
     seen = [c for c in (*classes, *others(classes, y, p)) if (y == c).any() or (p == c).any()]
@@ -142,11 +142,11 @@ def classification_scores(
             known = i is not None and (score == "precision" or held[i])
             out[f"{score}.{c}"] = values[i] if known else None
     out["noise.f1"] = f1_noise(y, p, seed)
-    return {**_floats(out), **_yours(scorers, _without_gaps(s))}
+    return {**_floats(out), **_yours(scorers, for_scorers(s))}
 
 
-def _without_gaps(s: Scored) -> Scored:
-    """The rows that also have probabilities, if there are any."""
+def for_scorers(s: Scored) -> Scored:
+    """The rows that your own metrics get: those that also have probabilities, if there are any."""
     if s.proba is None:
         return s
     sure = np.isfinite(s.proba).all(axis=1)

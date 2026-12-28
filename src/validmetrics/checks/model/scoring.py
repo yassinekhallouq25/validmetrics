@@ -60,6 +60,7 @@ class QualityCheck(ModelCheck):
     )
     headline: tuple = ()  # the metrics shown first
     by_proba: tuple = ()  # the scores that need probabilities
+    yours_rest_on = "prediction_coverage"  # the share of rows that your own metrics get
 
     def __init__(self, scorers=None):
         """scorers: extra metrics by name.
@@ -79,16 +80,20 @@ class QualityCheck(ModelCheck):
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
+    def _rests_on(self, score: str) -> str:
+        """The share of rows that counts for this score."""
+        if score in self.scorers:
+            return self.yours_rest_on
+        return "proba_coverage" if score in self.by_proba else "prediction_coverage"
+
     def _on_most_rows(self, found) -> list:
         """What comes with a limit on a score, yours or the one against the reference: a score of a
         few rows says nothing about the others."""
-        judged, rated = self._limited(), set()
+        judged = self._limited()
         if found.metrics.get(f"reference_{self.headline[0]}") is not None:
             judged.add(self.headline[0])
-        if found.metrics.get("proba_coverage"):  # your own functions get the rows that have some
-            rated = judged & {*self.by_proba, *self.scorers}
-        limits = most_rows(found, "proba_coverage") if rated else []
-        return limits + (most_rows(found, "prediction_coverage") if judged - rated else [])
+        shares = sorted({*map(self._rests_on, judged)})
+        return [limit for share in shares for limit in most_rows(found, share)]
 
     def _no_value(self, scores: dict) -> dict:
         """{a metric of yours that came to nothing: why}"""

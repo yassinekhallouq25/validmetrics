@@ -6,12 +6,12 @@ import numpy as np
 import pandas as pd
 from sklearn import metrics as M
 
-from ...calc.scores import classification_scores, f1_noise, others
+from ...calc.scores import classification_scores, f1_noise, for_scorers, others
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...wording import fmt_value, not_counted, plural, rows_of, says
-from .base import PROBA, ModelCheck
+from .base import PROBA, SCORERS, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
     QualityCheck,
@@ -36,6 +36,7 @@ class ClassificationQuality(QualityCheck):
     requires = NEEDS
     headline = ("f1", "accuracy", "precision", "recall", "roc_auc")
     by_proba = ("roc_auc", "average_precision", "log_loss")
+    yours_rest_on = "scorer_coverage"
     goal = ("f1", gte)
     finds_rows = True
     labels = {
@@ -102,6 +103,9 @@ class ClassificationQuality(QualityCheck):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
         behind = rows_rated(ctx) if given else dict.fromkeys(PROBA)
         behind = {**rows_used(ctx), **{k: behind[k] for k in PROBA}}
+        if self.scorers:
+            got, labelled = len(for_scorers(s).y), int(ctx.has_label().sum())
+            behind.update(zip(SCORERS, (got / labelled, labelled - got)))
         return Measured(
             {**with_reference(scores["current"], old), **behind},
             self._mistakes(ctx, s),
@@ -161,12 +165,14 @@ class ClassificationQuality(QualityCheck):
         if found.compared:
             old = fmt_value(metrics["reference_f1"], "score")
             summary += f", against {old} on the reference"
-        said = [f"{summary}."]
-        said.append(not_counted(found.unanswered, "prediction", " for F1" if found.rated else ""))
+        yours = " or your own metrics" if self.scorers else ""
+        lost = f" for F1{yours}" if found.rated else ""
+        said = [f"{summary}.", not_counted(found.unanswered, "prediction", lost)]
         if found.unsure == found.scored:
             said.append("No row has a probability, so there is no ROC AUC.")
-        else:
-            lost = " for ROC AUC" + (" or your own metrics" if self.scorers else "")
+        else:  # when no row has both, your own metrics get those with a prediction
+            fewer = metrics.get("missing_for_scorers", 0) > found.unanswered
+            lost = f" for ROC AUC{yours if fewer else ''}"
             said.append(not_counted(found.unsure, "probability", lost))
         if found.new:
             many, names = says(sum(found.new.values()), "row", "have"), ", ".join(found.new)

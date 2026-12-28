@@ -165,14 +165,14 @@ def test_which_rows_a_limit_needs():
     assert judged() == ("info", [])
     assert judged("f1") == ("pass", []) and judged("f1.yes") == ("pass", [])
     assert judged("roc_auc") == judged("f1", "average_precision") == ("warn", ["proba_coverage"])
-    assert judged("mine", mine=mine) == ("warn", ["proba_coverage"])
+    assert judged("mine", mine=mine) == ("warn", ["scorer_coverage"])
     assert judged("roc_auc", data=rated(400, 390)) == ("pass", [])
     unsaid = few.df.assign(p=few.df["p"].where(few.df.index < 20))
     without = ds(unsaid, prediction="p", features=["a", "b"])
     assert judged("f1", data=without) == ("warn", ["prediction_coverage"])
     assert judged(data=without) == ("info", []) and judged(before=few) == ("pass", [])
     assert judged(data=without, before=few) == ("warn", ["prediction_coverage"])
-    assert judged("mine", data=without, mine=mine) == ("warn", ["prediction_coverage"])
+    assert judged("mine", data=without, mine=mine) == ("warn", ["scorer_coverage"])
     amounts = unsaid.assign(y=unsaid["a"], p=unsaid["a"].where(unsaid.index < 20))
     amounts = ds(amounts, prediction="p", task="regression", features=["a", "b"])
     assert vm.RegressionQuality().expect("rmse", vm.lt(1)).run(amounts).status == "warn"
@@ -180,3 +180,52 @@ def test_which_rows_a_limit_needs():
     whole = ds(few.df.assign(y=few.df["a"], p=few.df["a"]), prediction="p", features=["a", "b"])
     assert vm.RegressionQuality().run(amounts, whole).status == "warn"
     assert vm.RegressionQuality().run(whole, amounts).status == "pass"
+
+
+N = 200
+ROW, ALL = np.arange(N), np.ones(N, dtype=bool)
+
+
+def answers(said=ALL, rated=ALL):
+    """Rows of a model that is always right, where only some have a prediction or a probability."""
+    df = frame(N)
+    p = pd.Series(np.where(df["y"] == "yes", 0.9, 0.1))
+    df = df.assign(p=df["y"].where(said), q=p.where(rated))
+    return ds(df, prediction="p", proba="q", features=["a", "b"])
+
+
+def warned(res):
+    return [c.metric for c in res.conditions if c.status == "warn"]
+
+
+GAPS = pytest.mark.parametrize(
+    "said, rated, gets",
+    [
+        (ROW < 2, ALL, 2),
+        (ALL, ROW < 2, 2),
+        (ROW >= 10, ROW < 190, 180),  # 95% have one of them, but not the same rows
+        (ROW >= 10, ROW >= 10, 190),
+        (ROW < 190, ~ALL, 190),  # no row has both, so it gets those with a prediction
+    ],
+    ids=["few predictions", "few probabilities", "other rows", "the same rows", "one of them"],
+)
+
+
+@GAPS
+def test_your_own_metric_speaks_for_the_rows_that_it_gets(said, rated, gets):
+    got, data = [], answers(said, rated)
+
+    def mine(true, predicted, proba):
+        got.append(len(true))
+        return float((true == predicted).mean())
+
+    res = vm.ClassificationQuality({"mine": mine}).expect("mine", vm.gte(0.99)).run(data)
+    assert got == [gets] and res.metrics["mine"] == 1
+    rows = res.metrics["scorer_coverage"], res.metrics["missing_for_scorers"]
+    assert rows == (gets / N, N - gets)
+    enough = gets >= 0.95 * N
+    assert res.status == ("pass" if enough else "warn")
+    assert warned(res) == ([] if enough else ["scorer_coverage"])
+    assert ("or your own metrics" in res.summary) != enough
+    assert ("why these rows got no answer" in res.advice) != enough
+    assert "scorer_coverage" not in vm.ClassificationQuality().run(data).metrics

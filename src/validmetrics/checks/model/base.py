@@ -19,6 +19,8 @@ ROWS = {
     "missing_predictions": ("Labelled rows without a prediction", "int"),
     "proba_coverage": ("Share of labelled rows with a probability", "pct"),
     "missing_probas": ("Labelled rows without a probability", "int"),
+    "scorer_coverage": ("Share of labelled rows that your own metrics get", "pct"),
+    "missing_for_scorers": ("Labelled rows that your own metrics don't get", "int"),
     "mape_coverage": ("Scored rows used for MAPE", "pct"),
     "mape_excluded_rows": ("Zero targets excluded from MAPE", "int"),
     "charted_rows": ("Rows in the periods of the chart", "int"),
@@ -26,6 +28,7 @@ ROWS = {
 }
 PREDICTION = ("prediction_coverage", "missing_predictions")
 PROBA = ("proba_coverage", "missing_probas")
+SCORERS = ("scorer_coverage", "missing_for_scorers")
 NO_ANSWER = (
     "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "
     "Until then, the scores say nothing about them, and they are often the hard ones."
@@ -74,7 +77,7 @@ class ModelCheck(Check):
         res = super().evaluate(ctx)
         broken = {c.metric for c in res.conditions if c.status in (FAIL, WARN)}
         # What a check advises about a bad score is no help when only the answers are missing.
-        if broken and broken <= {*PREDICTION, *PROBA} and res.advice == self.advice:
+        if broken and broken <= {*PREDICTION, *PROBA, *SCORERS} and res.advice == self.advice:
             res.advice = NO_ANSWER
         return res
 
