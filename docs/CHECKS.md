@@ -160,6 +160,7 @@ These checks go through several things, and can't always check all of them. The 
 | `Outliers` | columns of numbers or dates | columns with fewer than 20 values |
 | `QualityOverTime` | periods | periods with fewer than 20 rows (`min_rows`) |
 | `GroupFairness` | groups | groups with fewer than 30 rows (`min_rows`), or without another one to compare with |
+| `ModelComparison` | models | models whose score is no finite number |
 | `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
 | `RowRules` | rules | rules for a column without any value |
 

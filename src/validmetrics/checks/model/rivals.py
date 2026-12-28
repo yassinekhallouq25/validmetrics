@@ -13,6 +13,7 @@ from ...calc.encode import encode
 from ...calc.scores import (
     Chances,
     Scored,
+    by_your_function,
     classification_scores,
     codes,
     f1,
@@ -20,10 +21,10 @@ from ...calc.scores import (
     regression_scores,
     rmse,
 )
-from ...core import FAIL, WARN, Condition, Measured, Shown, gte
+from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_none, gte
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value
+from ...wording import fmt_value, plural
 from .base import ModelCheck
 
 
@@ -199,27 +200,64 @@ class ModelComparison(ModelCheck):
             speed[name] = (time.perf_counter() - start) / len(X) * 1e6
 
         score, score_rows = self._scorers(y, answers, classify)
-        scores = {k: float(score(y, p)) for k, p in answers.items()}
-        rank = sorted(scores, key=lambda k: -scores[k])
-        draws = self._resample(rank, len(y), score_rows, ctx.seed)
-        a, b = rank[:2]
+        scores = {
+            k: by_your_function(score, (y, p), f"The score of the model {k!r}")
+            for k, p in answers.items()
+        }
+        broken = self._broken(scores, answers, classify)
+        ranked = sorted((k for k in scores if k not in broken), key=lambda k: -scores[k])
+        coverage = Coverage("model", len(ranked), broken)
+        draws = self._resample(ranked, len(y), score_rows, ctx.seed)
         # RMSE is scored as minus RMSE, so that higher is always better.
         flip = -1 if self.scorer is None and not classify else 1
-        metrics = {
-            "best_score": scores[a] * flip,
-            "lead": scores[a] - scores[b],
-            "lead_is_real": float((draws[a] > draws[b]).mean()),
-            **{f"score.{k}": v * flip for k, v in scores.items()},
-        }
+        rows = {k: [scores[k] * flip, *self._range(draws[k] * flip), speed[k]] for k in ranked}
+        rows.update({k: [np.nan, np.nan, np.nan, speed[k]] for k in broken})
         table = pd.DataFrame(
-            [
-                [scores[k] * flip, *sorted(np.quantile(draws[k], [0.025, 0.975]) * flip), speed[k]]
-                for k in rank
-            ],
-            index=pd.Index(rank, tupleize_cols=False),
+            list(rows.values()),
+            index=pd.Index(list(rows), tupleize_cols=False),
             columns=["score", "low", "high", "microseconds_per_row"],
         )
-        return Measured(metrics, models=table, classify=classify)
+        metrics = {
+            "best_score": scores[ranked[0]] * flip,
+            **self._lead(ranked, scores, draws),
+            **{f"score.{k}": rows[k][0] for k in scores},
+        }
+        alone = dict.fromkeys(("lead", "lead_is_real"), "only one model has a score")
+        few = {"lead_is_real": "most random samples of the rows have no score"}
+        return Measured(
+            metrics,
+            coverage=coverage,
+            no_value=alone if len(ranked) < 2 else few,
+            models=table,
+            ranked=len(ranked),
+            classify=classify,
+        )
+
+    @staticmethod
+    def _broken(scores: dict, answers: dict, classify: bool) -> dict:
+        """{a model whose score is no finite number: why}. No model is better or worse than that."""
+        out = {k: f"its score is {v}" for k, v in scores.items() if finite_or_none(v) is None}
+        for k in out:
+            gaps = 0 if classify else int((~np.isfinite(answers[k])).sum())
+            if gaps:
+                out[k] = f"no finite number for {plural(gaps, 'row')}"
+        return out
+
+    @staticmethod
+    def _lead(ranked: list, scores: dict, draws: dict) -> dict:
+        """How far the best model is ahead, and how often it still is on random rows."""
+        if len(ranked) < 2:
+            return {"lead": None, "lead_is_real": None}
+        a, b = ranked[:2]
+        known = np.isfinite(draws[a]) & np.isfinite(draws[b])
+        sure = float((draws[a] > draws[b])[known].mean()) if known.mean() >= 0.5 else None
+        return {"lead": scores[a] - scores[b], "lead_is_real": sure}
+
+    @staticmethod
+    def _range(draws: np.ndarray) -> list:
+        """Where the true score probably lies."""
+        known = draws[np.isfinite(draws)]
+        return list(np.quantile(known, [0.025, 0.975])) if len(known) else [np.nan, np.nan]
 
     def _scorers(self, y, answers: dict, classify: bool) -> tuple:
         """(score of all rows, score of one model on some rows)."""
@@ -238,22 +276,27 @@ class ModelComparison(ModelCheck):
         for _ in range(self.rounds):
             i = rng.integers(0, size, size)
             for k in names:
-                draws[k].append(score_rows(k, i))
-        return {k: np.array(v, dtype=float) for k, v in draws.items()}
+                try:
+                    draws[k].append(float(score_rows(k, i)))
+                except Exception:  # such as ROC AUC for rows that are all of one class
+                    draws[k].append(np.nan)
+        return {k: np.array(v) for k, v in draws.items()}
 
     def show(self, found):
-        table, sure = found.models, found.metrics["lead_is_real"]
+        table, sure = found.models.head(found.ranked), found.metrics["lead_is_real"]
         if self.scorer is not None:
             word, fmt, way = "Score", "num", "higher is better"
         elif found.classify:
             word, fmt, way = "F1 (macro)", "score", "higher is better"
         else:
             word, fmt, way = "RMSE", "num", "lower is better"
-        a, b = table.index[:2]
+        a, b = [*table.index, None][:2]
         summary = f"{a} is ahead of {b}, but the lead could be chance."
-        if not found.metrics["lead"]:
+        if found.ranked < 2:
+            summary = f"Only {a} has a score, so there is nothing to compare it with."
+        elif not found.metrics["lead"]:
             summary = f"{a} and {b} do equally well."
-        elif sure >= 0.95:
+        elif sure is not None and sure >= 0.95:
             summary = f"{a} beats {b} with {fmt_value(sure, 'pct')} confidence."
         items = [
             B.item(str(k), score, low=low, high=high, muted=i > 0)
@@ -261,7 +304,7 @@ class ModelComparison(ModelCheck):
         ]
         note = f"{word}, {way}. Thin lines show the range that the true score probably lies in."
         cols = [("Model", "str"), ("Microseconds per row", "num")]
-        speed = [[str(k), v] for k, v in table["microseconds_per_row"].items()]
+        speed = [[str(k), v] for k, v in found.models["microseconds_per_row"].items()]
         return Shown(
             summary,
             [

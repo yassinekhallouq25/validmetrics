@@ -34,6 +34,85 @@ def test_model_comparison():
     assert even.summary == "a and b do equally well."
 
 
+def share_right(least=0.0):
+    """A score that only exists from some share of right answers on."""
+
+    def score(true, said):
+        right = float((true == said).mean())
+        return right if right >= least else np.nan
+
+    return score
+
+
+@pytest.mark.parametrize("names", [("broken", "good"), ("good", "broken")])
+def test_a_model_without_a_score_never_wins(names):
+    df = frame(600)
+    models = {"broken": Fixed(df["y"], 0.3), "good": Fixed(df["y"], 0.9), "ok": Fixed(df["y"], 0.7)}
+
+    def compare(*names, least=0.6):
+        some = {name: models[name] for name in names}
+        return vm.ModelComparison(some, scorer=share_right(least)).run(ds(df))
+
+    res = compare(*names)
+    assert res.metrics["best_score"] > 0.85 and res.metrics["score.broken"] is None
+    assert res.metrics["lead"] is None and res.metrics["coverage"] == 0.5
+    assert res.summary == (
+        "Only good has a score, so there is nothing to compare it with. "
+        "Not checked: broken (its score is nan)."
+    )
+    res = compare(*names, "ok")
+    assert res.summary.startswith("good beats ok") and "broken (its score is nan)" in res.summary
+    assert [i["label"] for i in res.blocks[0]["items"]] == ["good", "ok"]
+    assert [row[0] for row in res.blocks[1]["rows"]] == ["good", "ok", "broken"]
+    none = compare(*names, least=1.1)
+    assert none.status == "skip" and none.summary.startswith("No model to check: ")
+    limited = vm.ModelComparison(models, scorer=share_right(1.1)).expect("lead", vm.gt(0))
+    assert limited.run(ds(df)).status == "skip"
+
+
+def test_a_score_that_random_rows_can_lack():
+    """Such as ROC AUC, which needs rows of two classes."""
+    df, asked = frame(400), []
+    models = {"a": Fixed(df["y"], 0.9), "b": Fixed(df["y"], 0.8)}
+
+    def compare(times):
+        """The score exists for all rows, and then for so many of ten samples."""
+
+        def score(true, said):
+            asked.append(1)
+            if len(asked) > 2 and len(asked) % 20 >= 2 * times:
+                raise ValueError("Only one class present")
+            return (true == said).mean()
+
+        asked.clear()
+        check = vm.ModelComparison(models, scorer=score).expect("lead_is_real", vm.gte(0.9))
+        return check.run(ds(df))
+
+    most, few = compare(8), compare(3)
+    assert most.status == "pass" and most.metrics["lead_is_real"] > 0.99
+    assert few.status == "warn" and few.metrics["lead_is_real"] is None
+    assert few.summary.startswith("a is ahead of b, but the lead could be chance.")
+    assert "most random samples of the rows have no score" in few.summary
+    for res in (most, few):
+        assert np.isfinite(res.data["models"][["score", "low", "high"]]).all(axis=None)
+
+
+def test_a_model_of_amounts_with_gaps_in_its_answers():
+    df = frame(300).assign(y=lambda d: d["b"])
+
+    class Shifted:
+        def __init__(self, by, gaps=0):
+            self.by, self.gaps = by, gaps
+
+        def predict(self, X):
+            return np.where(np.arange(len(X)) < self.gaps, np.nan, X["b"] + self.by)
+
+    models = {"gaps": Shifted(0, 5), "near": Shifted(0.1), "far": Shifted(1)}
+    res = vm.ModelComparison(models).run(ds(df, task="regression"))
+    assert res.metrics["best_score"] == pytest.approx(0.1) and res.metrics["score.gaps"] is None
+    assert "Not checked: gaps (no finite number for 5 rows)." in res.summary
+
+
 @pytest.mark.parametrize("amount", [False, True])
 def test_nothing_beats_a_simple_model_without_a_mistake(amount):
     """Then a perfect model is not to blame. One that brings nothing still is."""

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -234,21 +234,23 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
 
 
 def _yours(scorers: Optional[dict], rows: tuple) -> dict:
-    """The metrics of your own, each of them one number. It can also be none, or an infinite one:
-    whoever sets a limit on it is told."""
-    out = {}
-    for name, fn in (scorers or {}).items():
-        try:
-            v = fn(*rows)
-        except Exception as e:
-            raise ValueError(f"The metric {name!r} failed: {type(e).__name__}: {e}") from e
-        try:
-            out[name] = None if v is None or v is pd.NA else float(v)
-        except (TypeError, ValueError):
-            raise TypeError(
-                f"The metric {name!r} returned a {type(v).__name__}, not a number"
-            ) from None
-    return out
+    return {
+        name: by_your_function(fn, rows, f"The metric {name!r}")
+        for name, fn in (scorers or {}).items()
+    }
+
+
+def by_your_function(fn: Callable, rows: tuple, what: str) -> Optional[float]:
+    """The one number that a function of yours makes of these rows. It can also be none, or an
+    infinite one, which is for the caller to judge. ``what`` starts the message of an error."""
+    try:
+        v = fn(*rows)
+    except Exception as e:
+        raise ValueError(f"{what} failed: {type(e).__name__}: {e}") from e
+    try:
+        return None if v is None or v is pd.NA else float(v)
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} returned a {type(v).__name__}, not a number") from None
 
 
 def _floats(scores: dict) -> dict:
