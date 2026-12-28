@@ -19,6 +19,9 @@ _DAY, _TIME = r"([0-2]?\d|3[01])", r"((?:[T\s].*)?)"
 _YEAR_FIRST = rf"\s*(\d{{4}})[-/.]{_DAY}[-/.]{_DAY}{_TIME}"
 _YEAR_LAST = rf"\s*{_DAY}[-/.]{_DAY}[-/.](\d{{4}}){_TIME}"
 _DATE = re.compile(f"{_YEAR_FIRST}|{_YEAR_LAST}", re.S)
+_ZONE = re.compile(r":\d\d(?:\.\d+)?\s*(?:Z|UTC|GMT|[+-]\d\d(?::?\d\d)?)\s*$")
+_LAST_DAY = 3e7  # a larger number is no day such as 20240301, but the time since 1970
+DAY = pd.Timedelta("1D")
 # What programs write when there is no date, as year, month and day in one number. The years of the
 # others were never meant.
 _NO_DATE = (17530101, 18991230, 18991231, 19000101, 19691231, 19700101, 20991231)
@@ -75,13 +78,34 @@ def batch_dates(s: pd.Series, at=None, every: Optional[pd.Timedelta] = None) -> 
     at:    the date the batch is for. That can be the first day of its period as well as the last
     every: how long a period is. When nobody says so, only a date after today is in the future
 
-    The future starts a day later than it could, because clocks and time zones differ.
+    The future starts a day later than it could, because clocks differ, and a date without a time
+    zone can be from anywhere. Where all dates tell their zone, one period is enough: in a batch of
+    an hour, a row from the evening would make the next batches look old.
     """
-    dates, end = timestamps(s), pd.Timestamp.now(tz="UTC")
+    dates, end, later = timestamps(s), pd.Timestamp.now(tz="UTC"), DAY
+    if every is not None and tells_zone(s) and (at is None or pd.Timestamp(at).tzinfo is not None):
+        later = min(DAY, every)
     if at is not None:
         end = max(utc(at), end) if every is None else utc(at) + every
-    future = dates > end + pd.Timedelta("1D")
+    future = dates > end + later
     return dates[~future].max(), int(future.sum())
+
+
+def tells_zone(s: pd.Series) -> bool:
+    """Whether these dates can be compared with a clock. The seconds since 1970 can, and a day such
+    as 20240301 can't."""
+    if pt.is_datetime64_any_dtype(s):
+        return s.dt.tz is not None
+    if pt.is_numeric_dtype(s):
+        return bool(np.nanmax(np.abs(numbers(s)), initial=0) >= _LAST_DAY)
+    t = strings(s.dropna().head(2000))
+    return len(t) > 0 and bool(t.str.contains(_ZONE).all())
+
+
+def written(when: pd.Timestamp, every: Optional[pd.Timedelta]) -> str:
+    """The date of a batch, with the time when they come more often than once a day."""
+    often = every is not None and every < DAY
+    return when.strftime("%d %b %Y %H:%M" if often else "%d %b %Y")
 
 
 def utc(when) -> pd.Timestamp:
@@ -119,7 +143,7 @@ def _from_numbers(s: pd.Series) -> pd.Series:
     """Years, days such as 20240301, or the time that has passed since 1970."""
     v = pd.Series(numbers(s), index=s.index)
     most = v.abs().max()
-    for limit, form in ((3000, "%Y"), (3e7, "%Y%m%d")):
+    for limit, form in ((3000, "%Y"), (_LAST_DAY, "%Y%m%d")):
         if most < limit:
             return pd.to_datetime(v.map("{:.0f}".format), format=form, errors="coerce")
     unit = next((u for limit, u in ((1e11, "s"), (1e14, "ms"), (1e17, "us")) if most < limit), "ns")

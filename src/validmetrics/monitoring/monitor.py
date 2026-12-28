@@ -10,7 +10,7 @@ from typing import Any, List, Optional
 
 import pandas as pd
 
-from ..calc.dates import batch_dates, length_of_time, utc
+from ..calc.dates import DAY, batch_dates, length_of_time, utc, written
 from ..checks import BatchDates, BatchSize, FeatureDrift
 from ..core import FAIL
 from ..data import Dataset
@@ -246,17 +246,17 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     last, how = max(came)
     if (now - last) <= LATE * every:
         return ""
-    form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
-    due = (last + every).strftime(form)
-    return f"The last batch {how} {last.strftime(form)}. The next one was due on {due}."
+    due = written(last + every, every)
+    return f"The last batch {how} {written(last, every)}. The next one was due on {due}."
 
 
 def _came(run: dict, every) -> tuple:
     """(when a batch came, how to say it): the date it is for, or the time it was checked when that
-    date could not be yet. It was a slip then, or the batch predicts a time to come."""
+    date is further ahead than one period. It was a slip then, it has another time zone, or the
+    batch predicts a time to come. None of these says that the next batch can take longer."""
     date = utc(run["local"])
     checked = datetime.fromisoformat(run["created"]) if run.get("created") else date
-    if date <= _last_possible(every, checked):
+    if date <= checked + every:
         return date, "is for"
     return utc(checked.astimezone()), "came on"
 
@@ -265,7 +265,7 @@ def _last_possible(every, now=None) -> pd.Timestamp:
     """The latest date that a batch can be for today: the end of a period that begins now, and one
     day more because clocks and time zones differ."""
     now = utc(now or datetime.now(timezone.utc))
-    return now + (every or pd.Timedelta(0)) + pd.Timedelta("1D")
+    return now + (every or pd.Timedelta(0)) + DAY
 
 
 def _newest(ds: Dataset, at, every) -> Optional[pd.Timestamp]:

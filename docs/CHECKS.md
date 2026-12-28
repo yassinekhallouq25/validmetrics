@@ -133,7 +133,7 @@ These look at a batch as a whole, and at the batches before it. Only `monitoring
 | `BatchSize` | Is this batch as big as the ones before? | Size compared with the usual batch: warns below 50% or above 200%, fails below 20%. Sizes that came before are fine. An empty batch fails. With fewer than three earlier batches, it warns below 100 rows |
 | `BatchDates` | Does this batch go on where the last one ended? | Time since the last batch: warns above 1.5 periods, and fails when nothing is new; Age of the newest row: warns above 1 period, fails above 2; Future-dated rows: warns if it is not 0 |
 
-A row is dated in the future when that is more than a day after now. With `every`, it is more than a day after the period that the batch is for. Such a row doesn't count as the newest one. When a batch has no other dates, `BatchDates` fails.
+A row is dated in the future when that is more than a day after now. With `every`, it is more than a day after the period that the batch is for. That day is there because clocks differ, and because a date without a time zone can be from anywhere. When batches come more often than once a day, and all dates tell their time zone, one period takes its place. A row from the future doesn't count as the newest one. When a batch has no other dates, `BatchDates` fails.
 
 ### Checks that need settings
 

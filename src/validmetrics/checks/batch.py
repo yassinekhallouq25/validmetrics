@@ -11,7 +11,7 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.dates import batch_dates, length_of_time, utc
+from ..calc.dates import DAY, batch_dates, length_of_time, utc, written
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, gt, gte, lte
 from ..display import blocks as B
 from ..errors import NotApplicable, Unavailable
@@ -133,7 +133,7 @@ class BatchDates(BatchCheck):
             return Measured({"future_rows": future}, newest=None)
         if pd.isna(newest):
             raise Unavailable("No row has a date")
-        period = pd.Timedelta("1D") if self.every is None else self.every
+        period = DAY if self.every is None else self.every
         last = None if self.previous is None else utc(self.previous)
         at = None if self.at is None or self.every is None else utc(self.at)
         metrics = {
@@ -164,19 +164,17 @@ class BatchDates(BatchCheck):
         note = f"Left out: {plural(future, 'row')} with a date in the future."
         if found.newest is None:
             return Shown(f"{note} There is no other date.")
-        since, newest = found.metrics["since_last"], day(found.newest)
-        said = [f"The newest row is from {newest}."]
+        since = found.metrics["since_last"]
+        said = [f"The newest row is from {written(found.newest, self.every)}."]
         if future:
             said.append(note)
         if since is not None and since <= 0:
-            said.append(f"The batch before went up to {day(found.last)}, so nothing here is new.")
+            last = written(found.last, self.every)
+            said.append(f"The batch before went up to {last}, so nothing here is new.")
         elif since is not None and self.every is not None and since > 1.5:
-            said.append(f"The batch before ended on {day(found.last)}. One may be missing between.")
+            last = written(found.last, self.every)
+            said.append(f"The batch before ended on {last}. One may be missing between.")
         return Shown(said)
-
-
-def day(when: pd.Timestamp) -> str:
-    return when.strftime("%d %b %Y")
 
 
 def _round(share: float) -> float:

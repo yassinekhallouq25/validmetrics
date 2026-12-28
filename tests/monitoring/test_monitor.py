@@ -164,6 +164,44 @@ def test_a_date_in_the_future_is_a_slip(monitor):
     assert monitor.history.runs()[0]["at"].startswith("2026-01")
 
 
+@pytest.mark.parametrize("live", [True, False])
+def test_a_row_from_the_evening_in_a_batch_that_comes_every_hour(tmp_path, live):
+    """The batches after it are neither old nor late.
+
+    live: whether they are checked now, or long after with the date that each of them is for
+    """
+    suite = vm.Suite("Hourly", [vm.BatchDates()])
+    start = pd.Timestamp("2026-01-05 08:00", tz="Europe/Paris")
+    if live:
+        start = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=5)
+
+    def check(hour, *more):
+        when = [start + pd.Timedelta(hours=h) for h in (hour - 0.5, hour, *more)]
+        batch = vm.Dataset(pd.DataFrame({"when": when, "x": 0.0}), datetime="when")
+        return monitor.check(batch, at=None if live else when[1])
+
+    monitor = vm.Monitor(frame01(9), history=tmp_path, suite=suite, every="1h", after=1)
+    check(1)
+    found = [check(2), check(3, 13), check(4), check(5)]
+    assert not any(result.alerts or result.late for result in found)
+    results = [result.report["BatchDates"] for result in found]
+    assert [res.status for res in results] == ["pass", "warn", "pass", "pass"]
+    assert "Left out: 1 row with a date in the future." in results[1].summary
+
+
+@pytest.mark.parametrize("ahead", [timedelta(minutes=30), timedelta(hours=9), -timedelta(hours=2)])
+def test_a_missing_hour_is_noticed_on_any_clock(tmp_path, ahead):
+    """The dates come without a time zone, from a place where it is nine hours later."""
+    suite = vm.Suite("Hourly", [vm.BatchSize()])
+    monitor = vm.Monitor(frame01(200), history=tmp_path, suite=suite, every="1h")
+    report = suite.run(frame01(200))
+    for hour in (7, 8, 9):
+        report.created = datetime(2026, 1, 1, hour, tzinfo=timezone.utc)
+        monitor.history.add(report, at=report.created + ahead)
+    assert (monitor.overdue("2026-01-01 09:20") == "") == (ahead > timedelta(0))
+    assert "The next one was due on 01 Jan 2026" in monitor.overdue("2026-01-01 11:31")
+
+
 def test_one_wrong_date_does_not_make_all_other_batches_late(tmp_path):
     data, suite = frame01(200), vm.Suite("Volume", [vm.BatchSize()])
     monitor = vm.Monitor(data, history=tmp_path, suite=suite, every="7D")

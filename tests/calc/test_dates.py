@@ -13,6 +13,7 @@ from validmetrics.calc.dates import (
     names_of_periods,
     on_one_clock,
     seconds,
+    tells_zone,
     timestamps,
 )
 
@@ -102,6 +103,29 @@ def test_a_length_of_time_has_a_unit():
 def test_no_two_periods_have_the_same_name(first, last, second):
     names = names_of_periods(*(pd.Timestamp(t, tz="UTC") for t in (first, last)), 12)
     assert len({*names}) == 12 and names[1] == second
+
+
+@pytest.mark.parametrize(
+    "dates, known",
+    [
+        (["2026-01-01 10:00+01:00", None], True),
+        (["2026-01-01T10:00:00.5Z", "2026-01-01T10:00-0500"], True),
+        (["2026-01-01 10:00 UTC"], True),
+        (["2026-01-01 10:00+01:00", "2026-01-01 10:00"], False),  # nobody can tell for all
+        (["2026-01-01"], False),
+        (["01-02-2026 10:00"], False),
+        ([1767261600, None], True),  # seconds since 1970
+        ([20260101, 20260102], False),
+        ([pd.Timestamp("2026-01-01", tz="Asia/Tokyo")], True),
+        ([pd.Timestamp("2026-01-01")], False),
+        ([None], False),
+    ],
+    ids=str,
+)
+def test_which_dates_can_be_compared_with_a_clock(dates, known):
+    assert tells_zone(pd.Series(dates)) == known
+    if isinstance(dates[0], pd.Timestamp):
+        assert tells_zone(pd.Series(dates, dtype=object)) == known
 
 
 def test_an_hour_that_comes_twice():

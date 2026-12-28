@@ -66,7 +66,7 @@ result.raise_if_alert()            # stops the job
 
 - **`batch_df`** is a table with the same columns as the training data. The label may be missing, because it often comes weeks later. Has the batch the columns `prediction` and `proba`? Then you can leave out `model`.
 - **`history`** is where the results are kept: numbers and findings, never rows.
-- **`every`** is how often a batch comes, such as `"7D"` or `"12h"`.
+- **`every`** is how often a batch comes, such as `"7D"` or `"12h"`. For less than a day, give your dates a time zone, such as `2026-06-01 10:00+02:00`. Without one, a row from ten hours ahead can't be told from one of another place.
 - **The date of a batch** is its newest date. If it has none, say it: `monitor.check(batch_df, at="2026-06-01")`. A second check for the same date takes the place of the first one, so a job can safely run twice.
 
 You can use your own checks and limits: `Monitor(..., suite=my_suite)`. Without them, it runs `monitoring_suite()`. Then make the reference with them as well, `Reference(train, model, every="7D", suite=my_suite)`. How much a normal week differs depends on the settings of a check, such as the `threshold` of `FeatureDrift`. What was learned with others is not used, and a warning tells you.

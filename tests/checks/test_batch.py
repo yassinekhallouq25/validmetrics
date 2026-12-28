@@ -72,6 +72,35 @@ def test_future_dates_do_not_mask_stale_rows():
     assert run(["2099-01-01"]).status == "fail"
 
 
+def hours(*ahead, zone=None):
+    """Rows of a batch for 10 o'clock, and of the hours after it."""
+    when = [pd.Timestamp("2026-06-01 10:00", tz=zone) + pd.Timedelta(hours=h) for h in ahead]
+    return vm.Dataset(pd.DataFrame({"when": when, "x": range(len(when))}), datetime="when")
+
+
+@pytest.mark.parametrize("zone", [None, "UTC", "Asia/Tokyo"])
+def test_rows_ahead_of_a_batch_that_comes_every_hour(zone):
+    """A clock can be a little wrong. Without a time zone, 10 o'clock can be 14 hours from here."""
+    at = pd.Timestamp("2026-06-01 10:00", tz=zone)
+    check = vm.BatchDates(previous=at - pd.Timedelta("1h"), every="1h", at=at)
+    fine = check.run(hours(-0.5, 0, 1.9, zone=zone))
+    assert fine.status == "warn" and fine.metrics["future_rows"] == 0  # one may be missing
+    assert "newest row is from 01 Jun 2026 11:54. The batch before ended on 01 Jun 2026 09:00."
+    evening = check.run(hours(-0.5, 0, 12, zone=zone))
+    if zone is None:
+        assert "The newest row is from 01 Jun 2026 22:00." in evening.summary
+        assert evening.metrics["future_rows"] == 0
+        assert check.run(hours(0, 26)).metrics["future_rows"] == 1
+    else:
+        assert "The newest row is from 01 Jun 2026 10:00. Left out: 1 row" in evening.summary
+        assert evening.status == "warn" and evening.metrics["since_last"] == 1
+        assert check.run(hours(12, zone=zone)).status == "fail"
+    # Batches of a day have a day of room with a time zone too.
+    daily = vm.BatchDates(previous=at - pd.Timedelta("1D"), every="1D", at=at)
+    assert daily.run(hours(0, 47, zone=zone)).metrics["future_rows"] == 0
+    assert daily.run(hours(0, 49, zone=zone)).metrics["future_rows"] == 1
+
+
 @pytest.mark.parametrize(
     "at, every",
     [
