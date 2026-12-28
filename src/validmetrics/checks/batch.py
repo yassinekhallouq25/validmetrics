@@ -109,9 +109,9 @@ class BatchDates(BatchCheck):
     )
     requires = ("datetime",)
     labels = {
-        "future_rows": ("Future-dated rows", "int"),
         "since_last": ("Time since the last batch, in periods", "num"),
         "behind": ("Age of the newest row, in periods", "num"),
+        "future_rows": ("Future-dated rows", "int"),
     }
 
     def __init__(self, previous=None, every=None, at=None):
@@ -137,9 +137,9 @@ class BatchDates(BatchCheck):
         last = None if self.previous is None else utc(self.previous)
         at = None if self.at is None or self.every is None else utc(self.at)
         metrics = {
-            "future_rows": future,
             "since_last": None if last is None else (newest - last) / period,
             "behind": None if at is None else (at - newest) / period,
+            "future_rows": future,
         }
         no_value = {
             "since_last": "no earlier batch is known",
@@ -150,14 +150,14 @@ class BatchDates(BatchCheck):
     def default_conditions(self, found):
         if found.newest is None:
             return [Condition("future_rows", lte(0), FAIL)]
-        limits = [Condition("future_rows", lte(0), WARN), Condition("since_last", gt(0), FAIL)]
+        limits = [Condition("since_last", gt(0), FAIL)]
         if self.every is not None:
             limits += [
                 Condition("since_last", lte(1.5), WARN),
                 Condition("behind", lte(1), WARN),
                 Condition("behind", lte(2), FAIL),
             ]
-        return limits
+        return [*limits, Condition("future_rows", lte(0), WARN)]
 
     def show(self, found):
         future = found.metrics["future_rows"]
