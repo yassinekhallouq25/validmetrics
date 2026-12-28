@@ -179,7 +179,7 @@ def test_which_rows_a_limit_needs():
     assert vm.RegressionQuality().run(amounts).status == "info"
     whole = ds(few.df.assign(y=few.df["a"], p=few.df["a"]), prediction="p", features=["a", "b"])
     assert vm.RegressionQuality().run(amounts, whole).status == "warn"
-    assert vm.RegressionQuality().run(whole, amounts).status == "pass"
+    assert vm.RegressionQuality().run(whole, whole).status == "pass"
 
 
 N = 200
@@ -229,3 +229,87 @@ def test_your_own_metric_speaks_for_the_rows_that_it_gets(said, rated, gets):
     assert ("or your own metrics" in res.summary) != enough
     assert ("why these rows got no answer" in res.advice) != enough
     assert "scorer_coverage" not in vm.ClassificationQuality().run(data).metrics
+
+
+@GAPS
+def test_gaps_on_both_sides_are_told_in_the_same_words(said, rated, gets):
+    check, gaps = vm.ClassificationQuality({"mine": lambda *_: 1.0}), answers(said, rated)
+    here = check.run(gaps).summary.removeprefix("F1 is 1.000. ")
+    before = check.run(answers(), gaps).summary
+    there = before.removeprefix("F1 is 1.000, against 1.000 on the reference. ")
+    assert here and there.replace("On the reference, ", "").casefold() == here.casefold()
+    assert before.count("On the reference, ") == here.count(".")
+
+
+def classes(df, first):
+    return ds(df.assign(p=df["y"].where(ROW < first)), prediction="p")
+
+
+def amounts(df, first):
+    df = df.assign(y=df["a"], p=df["a"].where(ROW < first))
+    return ds(df, prediction="p", task="regression")
+
+
+def several(df, first):
+    labels = df["y"].map(lambda v: [v])
+    return vm.Dataset(df.assign(y=labels, p=labels.where(ROW < first)))
+
+
+@pytest.mark.parametrize(
+    "check, data, score, other, limit",
+    [
+        (vm.ClassificationQuality, classes, "f1", "accuracy", vm.gte(0.9)),
+        (vm.RegressionQuality, amounts, "rmse", "mae", vm.lt(0.1)),
+        (lambda: vm.MultilabelQuality("y", "p"), several, "f1", "recall", vm.gte(0.9)),
+    ],
+    ids=["classes", "amounts", "several labels"],
+)
+def test_a_few_rows_of_the_reference_can_not_judge(check, data, score, other, limit):
+    """``data`` has a right prediction for its first rows, and none for the others."""
+    now, most, few, none = (data(frame(N), first) for first in (N, 190, 2, 0))
+    lacking, share = "missing_predictions", "reference_prediction_coverage"
+    assert check().run(now, most).status == "pass"
+    res = check().run(now, few)
+    assert res.status == "warn" and warned(res) == [share]
+    names = (f"reference_{score}", share, f"reference_{lacking}", "reference_evaluated_rows")
+    assert [res.metrics[k] for k in names] == [res.metrics[score], 0.01, 198, 2]
+    assert "On the reference, 198 rows have no prediction and don't count." in res.summary
+    assert "why these rows got no answer" in res.advice
+    # A limit that needs no reference is judged as it is without one.
+    beside = check().expect(other, limit).run(now, few)
+    assert warned(beside) == [share] and beside.conditions[-1].status == "pass"
+    for before in (few, none, None):
+        assert check().expect(score, limit).run(now, before).status == "pass"
+    # You can move this limit too. Then it needs a reference as well.
+    moved = check().expect(share, vm.gte(0.01), severity="warn")
+    assert moved.run(now, few).status == "pass"
+    assert "could not be tested, because it has no value here" in moved.run(now).summary
+    nothing = check().run(now, none)
+    assert nothing.status == "info" and nothing.metrics[score] is not None
+    why = "no rows have both a label and a prediction"
+    assert f"The reference has nothing to compare with: {why}." in nothing.summary
+
+
+def test_which_rows_of_the_reference_a_limit_needs():
+    """Those with the same answers as here, and only when the limit compares with them."""
+    drop, close = vm.no_worse_than_reference(0.1), vm.near_reference(0.1)
+
+    def mine(true, said, proba):
+        return 1.0
+
+    def judged(metric, limit, said=ALL, rated=ALL):
+        check = vm.ClassificationQuality({"mine": mine}).expect(metric, limit)
+        res = check.run(answers(), answers(said, rated))
+        assert res.metrics[f"reference_{metric}"] is not None
+        return [name.partition("_")[2] for name in warned(res)]
+
+    few = ROW < 10
+    assert judged("accuracy", drop, rated=few) == []
+    assert judged("roc_auc", drop, rated=few) == ["proba_coverage"]
+    assert judged("roc_auc", vm.gte(0.9), rated=few) == []
+    assert judged("mine", close, rated=few) == ["scorer_coverage"]
+    assert judged("mine", vm.gte(0.9), rated=few) == []
+    # The limit on F1 is still that of the check, which compares.
+    assert judged("mine", drop, said=few) == ["prediction_coverage", "scorer_coverage"]
+    assert judged("f1", vm.gte(0.9), said=few) == []
+    assert judged("f1.yes", drop, said=few) == ["prediction_coverage"]

@@ -10,17 +10,15 @@ from ...calc.scores import classification_scores, f1_noise, for_scorers, others
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
-from ...wording import fmt_value, not_counted, plural, rows_of, says
+from ...wording import capital, fmt_value, not_counted, plural, rows_of, says
 from .base import PROBA, SCORERS, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
     QualityCheck,
     if_there,
     rows_rated,
-    rows_used,
     true_and_predicted,
     unanswered,
-    with_reference,
 )
 
 
@@ -63,11 +61,21 @@ class ClassificationQuality(QualityCheck):
         return super().label_of(metric)
 
     def default_conditions(self, found):
-        return [
+        limits = [
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
-            *self._on_most_rows(found),
         ]
+        return limits + self._on_most_rows(found, limits)
+
+    def _rows(self, ctx, which):
+        out, proba = super()._rows(ctx, which), ctx.predictions.raw(which)[1]
+        rated = {} if proba is None else rows_rated(ctx, which)
+        out.update({k: rated.get(k) for k in PROBA})
+        if self.scorers:
+            s, labelled = if_there(ctx.predictions.scored, which), int(ctx.has_label(which).sum())
+            got = 0 if s is None else len(for_scorers(s).y)
+            out.update(zip(SCORERS, (got / labelled, labelled - got)))
+        return out
 
     def measure(self, ctx):
         both, classes = _both(ctx), ctx.classes
@@ -89,39 +97,39 @@ class ClassificationQuality(QualityCheck):
             if len(classes) != 2:
                 y, proba = chances["current"].y.astype(str), chances["current"].proba
                 separation = {c: separation_of(proba[:, k], y == c) for k, c in enumerate(curves)}
-        sure = ctx.predictions.with_proba()[ctx.predictions.kept()]
-        given = ctx.predictions.raw()[1] is not None
-        rated = 0 if chances["current"] is None else len(chances["current"].y)
         new = others(ctx.target.learned, s.y) if ctx.target.learned else []
         rows = {c: int((s.y.astype(str) == c).sum()) for c in [*classes, *others(classes, s.y)]}
         why = "the rows with a probability are all of one class"
-        if not rated:
+        if chances["current"] is None:
+            given = ctx.predictions.raw()[1] is not None
             why = "no row has a probability" if given else "there are no probabilities"
         no_value = dict.fromkeys((*self.by_proba, *PROBA), why)
         no_value.update(self._no_value(scores["current"]))
         for c in (c for c, n in rows.items() if not n):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
-        behind = rows_rated(ctx) if given else dict.fromkeys(PROBA)
-        behind = {**rows_used(ctx), **{k: behind[k] for k in PROBA}}
-        if self.scorers:
-            got, labelled = len(for_scorers(s).y), int(ctx.has_label().sum())
-            behind.update(zip(SCORERS, (got / labelled, labelled - got)))
         return Measured(
-            {**with_reference(scores["current"], old), **behind},
+            self._of_both(ctx, scores["current"], old),
             self._mistakes(ctx, s),
             no_value=no_value,
             basis=rows_of(rows),
             rows_of=rows,
             classes=[*classes, *others(classes, s.y, s.pred)],
             compared=old is not None,
-            unanswered=unanswered(ctx),
-            rated=rated > sure.sum(),  # some of those have a probability all the same
-            unsure=int((~sure).sum()) if given else 0,
-            scored=len(s.y),
+            gaps={side: self._gaps(ctx, side) for side in both},
             new={c: int((s.y == c).sum()) for c in new},
             curves=curves,
             separation={c: shares for c, shares in separation.items() if shares},
         )
+
+    @staticmethod
+    def _gaps(ctx, which: str) -> tuple:
+        """Of the labelled rows of one side, (how many have a prediction and no probability, whether
+        some have a probability and no prediction)."""
+        known, said = ctx.has_label(which), ctx.predictions.there(which)
+        if ctx.predictions.raw(which)[1] is None:
+            return 0, False
+        sure = ctx.predictions.with_proba(which)
+        return int((known & said & ~sure).sum()), bool((known & sure & ~said).any())
 
     @staticmethod
     def _curves(k: int, name: str, both: dict) -> dict:
@@ -165,26 +173,30 @@ class ClassificationQuality(QualityCheck):
         if found.compared:
             old = fmt_value(metrics["reference_f1"], "score")
             summary += f", against {old} on the reference"
-        yours = " or your own metrics" if self.scorers else ""
-        lost = f" for F1{yours}" if found.rated else ""
-        said = [f"{summary}.", not_counted(found.unanswered, "prediction", lost)]
-        if found.unsure == found.scored:
-            said.append("No row has a probability, so there is no ROC AUC.")
-        else:  # when no row has both, your own metrics get those with a prediction
-            fewer = metrics.get("missing_for_scorers", 0) > found.unanswered
-            lost = f" for ROC AUC{yours if fewer else ''}"
-            said.append(not_counted(found.unsure, "probability", lost))
+        said = [f"{summary}.", *self._about_gaps(found)]
         if found.new:
             many, names = says(sum(found.new.values()), "row", "have"), ", ".join(found.new)
             said.append(f"{many} a label that the model never learned ({names}).")
         return Shown(
-            [*said, *self._about_yours(found)],
+            [*said, *self._about_reference(found), *self._about_yours(found)],
             [
                 *(self._tiles(found), self._by_class(found), self._sizes(found)),
                 *self._all_curves(found),
             ],
             rows="Wrong predictions" + (", the surest first" if found.curves else ""),
         )
+
+    def _about_gaps(self, found, side=""):
+        metrics, where = found.metrics, "On the reference, " if side else ""
+        unsure, rated = found.gaps["reference" if side else "current"]
+        lost, yours = metrics[f"{side}missing_predictions"], " or your own metrics"
+        fewer = metrics.get(f"{side}missing_for_scorers", 0)  # when you have some
+        f1 = f" for F1{yours if fewer else ''}" if rated else ""
+        said = [not_counted(lost, "prediction", f1, where)]
+        if metrics[f"{side}proba_coverage"] == 0:
+            return [*said, capital(f"{where}no row has a probability, so there is no ROC AUC.")]
+        roc_auc = f" for ROC AUC{yours if fewer > lost else ''}"
+        return [*said, not_counted(unsure, "probability", roc_auc, where)]
 
     @staticmethod
     def _by_class(found) -> dict:

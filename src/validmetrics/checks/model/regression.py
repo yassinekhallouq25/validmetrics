@@ -15,14 +15,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
-from .scoring import (
-    QualityCheck,
-    if_there,
-    rows_used,
-    true_and_predicted,
-    unanswered,
-    with_reference,
-)
+from .scoring import QualityCheck, if_there, true_and_predicted, unanswered
 
 _NEEDS = ("label", "predictions", "regression")
 DOTS = 400  # of each dataset, at most
@@ -50,7 +43,7 @@ class RegressionQuality(QualityCheck):
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
         if any(c.metric == "mape" for c in self._custom):
             limits.append(Condition("mape_coverage", gte(1), WARN))
-        return limits + self._on_most_rows(found)
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
@@ -65,12 +58,11 @@ class RegressionQuality(QualityCheck):
                     some = np.random.default_rng(ctx.seed).permutation(len(one.y))[:DOTS]
                     dots[side] = np.column_stack([one.y[some], one.pred[some]])
         return Measured(
-            {**with_reference(now, old), **rows_used(ctx)},
+            self._of_both(ctx, now, old),
             basis=plural(len(s.y), "row"),
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             scored=len(s.y),
             compared=old is not None,
-            unanswered=unanswered(ctx),
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
             average=[[float(s.y[g].mean()), float(s.pred[g].mean())] for g in groups],
             dots=dots,
@@ -89,8 +81,9 @@ class RegressionQuality(QualityCheck):
             [
                 f"{summary}.",
                 note,
-                not_counted(found.unanswered, "prediction"),
+                *self._about_gaps(found),
                 not_counted(found.no_amount, "finite number as a label"),
+                *self._about_reference(found),
                 *self._about_yours(found),
             ],
             [self._tiles(found), self._against_truth(found)],

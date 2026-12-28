@@ -6,7 +6,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, pair01
-from validmetrics.core.limits import Condition, judge, or_usual
+from validmetrics.core.limits import Condition, Op, judge, or_usual
 
 
 def test_conditions_replace_defaults_and_judge():
@@ -66,6 +66,22 @@ def test_a_limit_gives_way_to_what_is_usual(op, usual, fine, bad, text):
         for v in values:
             assert judge(limit, {"v": v}, "V", "pct").status == status, v
     assert judge(limit, {"v": bad[0]}, "V", "pct").text.startswith(text)
+
+
+@pytest.mark.parametrize(
+    "op, needs",
+    [
+        (vm.gte(0.5), False),
+        (vm.between(0, 1), False),
+        (vm.no_more_than_chance(), False),
+        (vm.no_worse_than_reference(0.1), True),
+        (vm.near_reference(0.1), True),
+        (Op(lambda m, k: (m["reference_f1"] - 0.1, None)), True),
+        (Op(lambda m, k: (m.get("reference_f1") - 0.1, None)), True),
+    ],
+)
+def test_which_limits_compare_with_the_reference(op, needs):
+    assert op.needs_reference({"f1": 0.8, "reference_f1": 0.9}, "f1") == needs
 
 
 def test_a_limit_on_a_number_of_the_reference():

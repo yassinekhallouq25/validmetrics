@@ -94,8 +94,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | Check | Question | Default limits |
 |---|---|---|
 | `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Rows with a prediction that looks like a gap: warns if it is not 0; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0 |
-| `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference; Share of labelled rows with a prediction: warns below 95% |
-| `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction: warns below 95% |
+| `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
+| `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
 | `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25% |
 | `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80% |
@@ -175,7 +175,9 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 - `scorer_coverage` and `missing_for_scorers` in `ClassificationQuality`: the same for the rows that your own metrics get. Where there are probabilities, those are the rows with both.
 - `charted_rows` in `QualityOverTime` and `compared_rows` in `GroupFairness`: the rows in the periods and groups that were not left out.
 
-`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. You can move that limit like any other: `.expect("proba_coverage", vm.gte(0.8))`.
+`ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on.
+
+`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

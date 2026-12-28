@@ -46,6 +46,14 @@ class Op:
             return (lo is None or v > lo) and (hi is None or v < hi)
         return (lo is None or v >= lo) and (hi is None or v <= hi)
 
+    def needs_reference(self, metrics, name) -> bool:
+        """Whether this limit comes from the reference, so that it is another one without it."""
+        alone = {k: v for k, v in metrics.items() if not k.startswith("reference_")}
+        try:
+            return self.bounds(alone, name) != self.bounds(metrics, name)
+        except Exception:  # one of your own, which can't do without it
+            return True
+
     def breach(self, fmt, metrics, name) -> str:
         """The range that breaks the limit, in words: 'above 5%'."""
         lo, hi = self.bounds(metrics, name)

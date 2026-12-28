@@ -10,7 +10,7 @@ from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
-from .base import PROBA, ROWS, ModelCheck, most_rows, rows_behind
+from .base import PROBA, ROWS, ModelCheck, rows_behind
 
 
 def if_there(rows: Callable, which: str = "reference") -> Any:
@@ -27,14 +27,23 @@ def unanswered(ctx) -> int:
     return int((ctx.has_label() & ~ctx.predictions.there()).sum())
 
 
-def rows_used(ctx, scored: Optional[int] = None) -> dict:
+def rows_used(ctx, scored: Optional[int] = None, which: str = "current") -> dict:
     """How many rows stand behind a score, as metrics (see ``rows_behind``)."""
-    return rows_behind(ctx.has_label(), ctx.predictions.there(), scored)
+    return rows_behind(ctx.has_label(which), ctx.predictions.there(which), scored)
 
 
-def rows_rated(ctx) -> dict:
+def rows_rated(ctx, which: str = "current") -> dict:
     """The same for a score that needs probabilities."""
-    return rows_behind(ctx.has_label(), ctx.predictions.with_proba(), names=PROBA)
+    return rows_behind(ctx.has_label(which), ctx.predictions.with_proba(which), names=PROBA)
+
+
+def can_compare(ctx) -> bool:
+    """Whether the reference has labels, and predictions or a model that makes them. Any of these
+    can still be missing."""
+    ds = ctx.reference
+    if ds is None or ds.label is None or not ctx.predictions.known("reference"):
+        return False
+    return bool(ctx.has_label("reference").any())
 
 
 def true_and_predicted(ctx) -> dict:
@@ -80,20 +89,28 @@ class QualityCheck(ModelCheck):
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
-    def _rests_on(self, score: str) -> str:
-        """The share of rows that counts for this score."""
-        if score in self.scorers:
+    def _rests_on(self, metric):
+        if metric in self.scorers:
             return self.yours_rest_on
-        return "proba_coverage" if score in self.by_proba else "prediction_coverage"
+        by_proba = metric.partition(".")[0] in self.by_proba
+        return "proba_coverage" if by_proba else self.rests_on
 
-    def _on_most_rows(self, found) -> list:
-        """What comes with a limit on a score, yours or the one against the reference: a score of a
-        few rows says nothing about the others."""
-        judged = self._limited()
-        if found.metrics.get(f"reference_{self.headline[0]}") is not None:
-            judged.add(self.headline[0])
-        shares = sorted({*map(self._rests_on, judged)})
-        return [limit for share in shares for limit in most_rows(found, share)]
+    def _rows(self, ctx, which: str) -> dict:
+        """How many rows of one side are behind the scores."""
+        return rows_used(ctx, which=which)
+
+    def _of_both(self, ctx, now: dict, old: Optional[dict]) -> dict:
+        """The scores of both sides, with how many rows are behind them."""
+        if can_compare(ctx):
+            old = {**(old or {}), **self._rows(ctx, "reference")}
+        return with_reference({**now, **self._rows(ctx, "current")}, old)
+
+    def _about_reference(self, found) -> list:
+        """What to say about its rows, in sentences."""
+        if found.metrics.get("reference_prediction_coverage") == 0:
+            why = "no rows have both a label and a prediction"  # as in ``MultilabelQuality``
+            return [f"The reference has nothing to compare with: {why}."]
+        return self._about_gaps(found, "reference_") if found.compared else []
 
     def _no_value(self, scores: dict) -> dict:
         """{a metric of yours that came to nothing: why}"""

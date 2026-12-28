@@ -118,12 +118,16 @@ def unnoticed(basis: str, what: str) -> str:
     return f"{start} A smaller change can go unnoticed."
 
 
-def not_counted(n: int, lacks: str, of: str = "") -> str:
+def not_counted(n: int, lacks: str, of: str = "", where: str = "") -> str:
     """A sentence about rows that a check had to leave out: '3 rows have no ID and don't count.'
-    Empty when there are none."""
+    Empty when there are none.
+
+    of, where: what they don't count for, and where they are: ' for F1' and 'On the reference, '
+    """
     if not n:
         return ""
-    return f"{says(n, 'row', 'have')} no {lacks} and {'does' if n == 1 else 'do'}n't count{of}."
+    lost = f"{says(n, 'row', 'have')} no {lacks} and {'does' if n == 1 else 'do'}n't count"
+    return f"{where}{lost}{of}."
 
 
 def capital(text: str) -> str:

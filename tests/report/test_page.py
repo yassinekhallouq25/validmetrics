@@ -337,6 +337,15 @@ def test_the_story_tells_better_from_good_enough():
     assert told_of(8.0, 2.0, rmse, "regression") == "Quality dropped: RMSE went from 2 to 8."
 
 
+@pytest.mark.parametrize("side", ["now", "before"])
+def test_the_story_does_not_take_a_missing_prediction_for_a_bad_one(side):
+    df = frame(400).assign(p=lambda d: d["y"])
+    rows = {"now": 400, "before": 400, side: 100}
+    sides = (ds(df.assign(p=df["p"].where(df.index < n)), prediction="p") for n in rows.values())
+    rep = vm.Suite("Mine", [vm.ClassificationQuality()]).run(*sides)
+    assert rep.status == "warn" and told(rep._payload()["story"]) == ""
+
+
 def test_a_text_that_reads_like_a_gap_is_told_apart_everywhere():
     """In one dataset the text is common, and in the other the column is empty just as often."""
 

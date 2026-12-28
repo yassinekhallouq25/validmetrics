@@ -15,8 +15,8 @@ from ...data.mixups import about_one_class_twice, about_two_ways_to_write
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value, not_counted, plural, says, small
-from .base import ModelCheck, most_rows, rows_behind
+from ...wording import fmt_value, plural, says, small
+from .base import ModelCheck, rows_behind
 from .scoring import with_reference
 
 
@@ -110,11 +110,12 @@ class MultilabelQuality(ModelCheck):
         self.label, self.prediction, self.sep = label, prediction, sep
 
     def default_conditions(self, found):
-        return [
+        limits = [
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
-            *most_rows(found, "prediction_coverage"),  # no other check looks at these columns
         ]
+        # No other check looks at these columns, so their gaps count without a limit too.
+        return limits + self._on_most_rows(found, limits, always=[self.rests_on])
 
     def measure(self, ctx):
         now, mistakes, rows, odd = self._one_side(ctx.current)
@@ -125,17 +126,23 @@ class MultilabelQuality(ModelCheck):
                 odd += more
             except (Unavailable, ValueError) as e:  # which tells nothing about the current data
                 why = f"The reference has nothing to compare with: {small(str(e))}."
-        known, said = (ctx.current.df[c].notna() for c in (self.label, self.prediction))
+        behind = self._rows(ctx.current)
+        before = {} if ctx.reference is None else self._rows(ctx.reference)
         return Measured(
-            {**with_reference(now, old), **rows_behind(known.to_numpy(), said.to_numpy())},
+            with_reference({**now, **behind}, {**old, **before}),
             rows,
-            basis=plural(int((known & said).sum()), "row"),
+            basis=plural(behind["evaluated_rows"], "row"),
             compared=bool(old),
             not_compared=why,
             odd=list(dict.fromkeys(odd)),
-            unanswered=int((known & ~said).sum()),
             mistakes=mistakes,
         )
+
+    def _rows(self, ds) -> dict:
+        """How many rows of one side are behind the scores. Nothing when none has a label."""
+        if self._lost_columns(ds) or not ds.df[self.label].notna().any():
+            return {}
+        return rows_behind(*(ds.df[c].notna().to_numpy() for c in (self.label, self.prediction)))
 
     def _lost_columns(self, ds) -> list:
         return [c for c in (self.label, self.prediction) if c not in ds.df.columns]
@@ -220,7 +227,8 @@ class MultilabelQuality(ModelCheck):
             [
                 summary,
                 found.not_compared,
-                not_counted(found.unanswered, "prediction"),
+                *self._about_gaps(found),
+                *(self._about_gaps(found, "reference_") if found.compared else []),
                 *found.odd,
             ],
             blocks,

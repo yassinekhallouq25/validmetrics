@@ -14,7 +14,7 @@ from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
 from ...wording import fmt_value, not_counted
-from .base import ModelCheck, most_rows
+from .base import ModelCheck
 from .scoring import if_there, rows_rated
 
 NEEDS = ("label", "predictions", "classification")
@@ -86,6 +86,7 @@ class ThresholdExplorer(ModelCheck):
     name = "Decision threshold"
     aka = "cutoff, class separation"
     question = "What do you gain and lose by moving the decision threshold?"
+    rests_on = "proba_coverage"
     requires = NEEDS
     labels = {
         "best_f1_threshold": ("Threshold with the best F1", "num"),
@@ -93,7 +94,7 @@ class ThresholdExplorer(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return most_rows(found, "proba_coverage") if self._limited() else []
+        return self._on_most_rows(found)
 
     def measure(self, ctx):
         truth, proba = _two_classes(ctx)
@@ -157,6 +158,7 @@ class GainsCurve(ModelCheck):
     name = "Gains by score"
     aka = "lift curve, cumulative gains"
     question = "If you act only on the highest scores, how much do you catch?"
+    rests_on = "proba_coverage"
     requires = NEEDS
     labels = {
         "lift_at_10": ("Lift in the top 10%", "num"),
@@ -165,7 +167,7 @@ class GainsCurve(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return most_rows(found, "proba_coverage") if self._limited() else []
+        return self._on_most_rows(found)
 
     def measure(self, ctx):
         s, r, pos = _two_classes(ctx), if_there(ctx.predictions.chances), ctx.classes[1]
@@ -251,6 +253,7 @@ class Calibration(ModelCheck):
         "Calibrate the probabilities on held-out data, for example with scikit-learn's "
         "CalibratedClassifierCV."
     )
+    rests_on = "proba_coverage"
     requires = NEEDS
     labels = {
         "calibration_error": ("Average gap", "pct"),
@@ -260,7 +263,8 @@ class Calibration(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return [Condition("excess_gap", lt(0.05), WARN), *most_rows(found, "proba_coverage")]
+        limits = [Condition("excess_gap", lt(0.05), WARN)]
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         (y, proba), classes = ctx.predictions.chances(), ctx.classes

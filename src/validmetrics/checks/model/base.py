@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
 from ...core import FAIL, WARN, Check, Condition, Measured, gte
 from ...data.predictions import NEARLY_ALL
+from ...wording import not_counted
 
 # How many rows stand behind a score, under the same names in every check that has one.
 ROWS = {
@@ -36,8 +37,9 @@ NO_ANSWER = (
 
 
 def counts_rows(metric: str) -> bool:
-    """Whether it tells how many rows are behind a score, and not how good that one is."""
-    return metric in ROWS
+    """Whether it tells how many rows are behind a score, here or on the reference, and not how
+    good that one is."""
+    return metric.removeprefix("reference_") in ROWS
 
 
 def rows_behind(
@@ -61,29 +63,57 @@ def rows_behind(
     }
 
 
-def most_rows(found: Measured, coverage: str) -> list:
-    """The limit that nearly all rows with a label are behind a score. It is only there when it is
-    broken, because to have an answer says nothing about how good it is."""
-    share = found.metrics.get(coverage)
-    return [Condition(coverage, gte(NEARLY_ALL), WARN)] if share and share < NEARLY_ALL else []
-
-
 class ModelCheck(Check):
     """About the answers of a model, or about the model itself."""
 
     group = "Model"
+    rests_on = "prediction_coverage"  # the share of rows that counts for its scores
 
     def evaluate(self, ctx):
         res = super().evaluate(ctx)
-        broken = {c.metric for c in res.conditions if c.status in (FAIL, WARN)}
+        limits = (c for c in res.conditions if c.status in (FAIL, WARN))
+        broken = {c.metric.removeprefix("reference_") for c in limits}
         # What a check advises about a bad score is no help when only the answers are missing.
         if broken and broken <= {*PREDICTION, *PROBA, *SCORERS} and res.advice == self.advice:
             res.advice = NO_ANSWER
         return res
 
-    def _limited(self) -> set:
-        """The scores that have a limit of yours. The number of rows behind them is no score."""
-        return {c.metric.partition(".")[0] for c in self._custom} - {*ROWS}
-
     def label_of(self, metric: str) -> tuple:
         return ROWS.get(metric) or super().label_of(metric)
+
+    def _rests_on(self, metric: str) -> str:
+        """The share of rows that counts for this score, such as 'roc_auc' or 'recall.yes'."""
+        return self.rests_on
+
+    def _on_most_rows(self, found: Measured, limits: Sequence = (), always: Sequence = ()) -> list:
+        """What comes with a limit on a score: nearly all rows with a label have to count for it,
+        because a few say nothing about the others. That goes for the reference too, when the limit
+        compares with it. These limits are only there when they are broken, because to have an
+        answer says nothing about how good it is.
+
+        limits: those of the check itself
+        always: the shares that have to be high in any case
+        """
+        yours, metrics = {c.metric for c in self._custom}, found.metrics
+        needed = dict.fromkeys(always)
+        for c in (*(c for c in limits if c.metric not in yours), *self._custom):
+            if counts_rows(c.metric) or c.op.bounds(metrics, c.metric) is None:
+                continue  # it is about no score, or has nothing to compare with
+            score = c.metric.removeprefix("reference_")
+            share = self._rests_on(score)
+            if score == c.metric:
+                needed[share] = None
+            if score != c.metric or c.op.needs_reference(metrics, c.metric):
+                needed[f"reference_{share}"] = None
+        shares = {k: metrics.get(k) or 0 for k in needed}  # with 0, there is no score at all
+        return [
+            Condition(k, gte(NEARLY_ALL), WARN) for k, v in shares.items() if 0 < v < NEARLY_ALL
+        ]
+
+    def _about_gaps(self, found: Measured, side: str = "") -> list:
+        """The labelled rows that count for no score, in sentences.
+
+        side: 'reference_' for those of the reference, as in the names of its numbers
+        """
+        lost, where = found.metrics[f"{side}missing_predictions"], "On the reference, "
+        return [not_counted(lost, "prediction", where=where if side else "")]
