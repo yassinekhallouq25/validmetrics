@@ -27,6 +27,16 @@ def test_changed_relations():
     assert power.status == "warn" and list(power.features) == ["twin"]
 
 
+def test_a_feature_that_is_called_the_label():
+    """It was no feature any more, because the label itself is in there under that name."""
+    cur, ref = frame(seed=1), frame(seed=2)
+    for d, sign in ((cur, -1), (ref, 1)):
+        d["the label"] = sign * d["a"] + d["b"] / 9
+    res = vm.CorrelationChange().run(ds(cur), ds(ref))
+    assert res.status == "warn" and "the label" in res.features and "a" in res.features
+    assert "the label (2)" in res.blocks[0]["rows"]
+
+
 def test_a_correlation_needs_rows_that_vary():
     """A few rows can line up by chance: rare ones, or the only ones where both have a value."""
     cur, ref = frame(300, seed=1), frame(300, seed=2)

@@ -15,7 +15,7 @@ from ...core import WARN, WEAK, Condition, Coverage, Measured, Shown, eq, lt
 from ...display import blocks as B
 from ...display.examples import pairs_to_draw
 from ...errors import Unavailable
-from ...wording import fmt_value, plural, rows_of, unnoticed
+from ...wording import fmt_value, numbered, plural, rows_of, unnoticed
 from ..shared.links import how_measured, with_label
 from .base import SIDES, DriftCheck
 
@@ -128,6 +128,7 @@ class CorrelationChange(DriftCheck):
         roles = {"the label": ctx.current.label, "the prediction": ctx.current.prediction}
         for role, column in roles.items():
             if column is not None and column in ctx.reference.df:
+                role = numbered([*map(str, old), role])[-1]  # when a feature is called that
                 kinds[role] = CAT if ctx.task == "classification" else NUM
                 old[role] = ctx.reference.df[column].to_numpy()
                 now[role] = ctx.current.df[column].to_numpy()
