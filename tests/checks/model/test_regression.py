@@ -68,6 +68,17 @@ def test_mape_discloses_zero_targets():
     assert empty.metrics["mape"] is None and empty.status != "pass"
 
 
+def test_mape_of_a_reference_with_zero_targets():
+    now, before = amounts([10] * 100, [10] * 100), amounts([0] * 99 + [10], [100] * 99 + [10])
+    check = vm.RegressionQuality()
+    absolute = check.expect("mape", vm.lt(0.1)).run(now, before)
+    assert absolute.status == "pass" and "On the reference" not in absolute.summary
+    drop = vm.no_worse_than_reference(0.1, higher_is_better=False)
+    res = vm.RegressionQuality().expect("mape", drop).run(now, before)
+    assert [c.metric for c in res.conditions if c.status == "warn"] == ["reference_mape_coverage"]
+    assert "On the reference, the MAPE rests on 1 of 100 rows, because nothing is" in res.summary
+
+
 def test_error_directions():
     y = np.arange(12)
     high = vm.RegressionErrors().run(amounts(y, y + 1))

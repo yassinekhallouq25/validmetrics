@@ -41,9 +41,15 @@ class RegressionQuality(QualityCheck):
         warn = no_worse_than_reference(0.1, higher_is_better=False)
         fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
-        if any(c.metric == "mape" for c in self._custom):
-            limits.append(Condition("mape_coverage", gte(1), WARN))
+        for side in self._sides_of_mape(found):
+            limits.append(Condition(f"{side}mape_coverage", gte(1), WARN))
         return limits + self._on_most_rows(found, limits)
+
+    def _sides_of_mape(self, found) -> list:
+        """Where a limit of yours needs the MAPE: here, and on the reference if it compares."""
+        limits = [c.op for c in self._custom if c.metric == "mape"]
+        compared = any(op.needs_reference(found.metrics, "mape") for op in limits)
+        return [""] * bool(limits) + ["reference_"] * compared
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
@@ -61,7 +67,6 @@ class RegressionQuality(QualityCheck):
             self._of_both(ctx, now, old),
             basis=plural(len(s.y), "row"),
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
-            scored=len(s.y),
             compared=old is not None,
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
             average=[[float(s.y[g].mean()), float(s.pred[g].mean())] for g in groups],
@@ -73,14 +78,11 @@ class RegressionQuality(QualityCheck):
         summary = f"RMSE is {fmt_value(found.metrics['rmse'])}"
         if found.compared:
             summary += f", against {fmt_value(found.metrics['reference_rmse'])} on the reference"
-        note, used = "", found.scored - int(found.metrics["mape_excluded_rows"])
-        if used < found.scored:
-            note = f"The MAPE rests on {used:,} of {plural(found.scored, 'row')}, because nothing "
-            note += "is a percentage of 0."
+        sides = dict.fromkeys(["", *self._sides_of_mape(found)])
         return Shown(
             [
                 f"{summary}.",
-                note,
+                *(self._about_mape(found.metrics, side) for side in sides),
                 *self._about_gaps(found),
                 not_counted(found.no_amount, "finite number as a label"),
                 *self._about_reference(found),
@@ -88,6 +90,15 @@ class RegressionQuality(QualityCheck):
             ],
             [self._tiles(found), self._against_truth(found)],
         )
+
+    @staticmethod
+    def _about_mape(metrics: dict, side: str) -> str:
+        """How many rows the MAPE of one side rests on, when that is not all of them."""
+        rows, lost = (int(metrics[side + k]) for k in ("evaluated_rows", "mape_excluded_rows"))
+        if not lost:
+            return ""
+        said = f"{'On the reference, the' if side else 'The'} MAPE rests on {rows - lost:,} of "
+        return f"{said}{plural(rows, 'row')}, because nothing is a percentage of 0."
 
     @staticmethod
     def _against_truth(found) -> dict:

@@ -118,7 +118,7 @@ ROC AUC, log loss, the Brier score and calibration use the rows with probabiliti
 
 `ThresholdExplorer` looks for the best F1 among all probabilities that occur. Its slider has the threshold that gives it, and yours, besides every hundredth. With more than 15 classes, `ConfusionMatrix` shows the 15 most common ones, and all other predictions in one last column.
 
-The mean absolute percentage error leaves out rows whose true value is 0, because nothing is a percentage of that. The report says how many, and `mape_coverage` is the share of rows that are left. Once you set a limit on `mape`, the check warns about any such row. A limit of yours on `mape_coverage` takes the place of that warning.
+The mean absolute percentage error leaves out rows whose true value is 0, because nothing is a percentage of that. The report says how many, and `mape_coverage` is the share of rows that are left. Once you set a limit on `mape`, the check warns about any such row, also in the reference when your limit compares with it. A limit of yours on `mape_coverage` takes the place of that warning.
 
 `RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name.
 
