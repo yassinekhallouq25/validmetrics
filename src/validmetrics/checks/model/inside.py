@@ -12,6 +12,7 @@ import pandas as pd
 from ...calc.kinds import CAT, NUM
 from ...calc.relations import associations
 from ...calc.scores import f1, rmse
+from ...calc.values import near_one
 from ...core import WARN, Condition, Measured, Shown, finite_or_none, lt
 from ...data.target import classes_of
 from ...display import blocks as B
@@ -73,11 +74,12 @@ class FeatureImportance(ModelCheck):
                 for c in group:
                     mixed[c] = X[c].take(order).reset_index(drop=True)
                 runs.append(drop(mixed))
-            spread = np.std(runs, ddof=1) / np.sqrt(len(runs)) if len(runs) > 1 else 0.0
-            lost = float(np.mean(runs))
+            (near,), _ = near_one(np.array(runs))
+            spread = near.std(ddof=1) / np.sqrt(len(runs)) if len(runs) > 1 else 0.0
             # Shuffling an irrelevant feature still moves the score a little, so compare with that.
+            lost, used = float(np.mean(runs)), bool(near.mean() > 2 * spread)
             features += [
-                _Feature(c, lost, lost > 2 * float(spread), [str(k) for k in group if k != c])
+                _Feature(c, lost, used, [str(k) for k in group if k != c])
                 for c in group
                 if c in wanted
             ]

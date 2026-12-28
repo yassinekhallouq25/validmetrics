@@ -7,6 +7,7 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
+from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
@@ -140,14 +141,15 @@ class GroupFairness(ModelCheck):
     @staticmethod
     def _compare(values, mask, here, as_share: bool) -> tuple:
         """One group against the others at the same level: ``value`` to ``sure`` of a ``_Group``."""
-        good = values if as_share else -values  # higher is better, for errors too
+        (good,), power = near_one(values if as_share else -values)  # higher is better, always
         mine, rest, usual = good[mask], good[here & ~mask], good[here].mean()
         n, behind, sure = len(mine), usual - mine.mean(), False
         if len(rest) >= 2:
             noise = np.sqrt(mine.var(ddof=1) / n + rest.var(ddof=1) / len(rest))
             sure = rest.mean() - mine.mean() > 2.5 * noise
-        gap = behind if as_share else behind / -usual if usual else 0.0
-        return float(values[mask].mean()), 1.96 * mine.std(ddof=1) / np.sqrt(n), n, gap, sure
+        gap = np.ldexp(behind, power) if as_share else behind / -usual if usual else 0.0
+        around = np.ldexp(1.96 * mine.std(ddof=1) / np.sqrt(n), power)
+        return float(values[mask].mean()), float(around), n, float(gap), sure
 
     def _rates(self, s, mask, pos) -> tuple:
         """How often the group is predicted positive, and its recall."""

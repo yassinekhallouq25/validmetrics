@@ -229,6 +229,28 @@ def test_a_score_needs_most_rows_of_each_side_that_it_rests_on(data, kind, alone
     assert not few or res.status != "pass"
 
 
+@given(st.integers(-900, 900), st.sampled_from([0, 0.3, 2]), st.sampled_from([0.1, 1, 3]))
+def test_amounts_get_one_verdict_in_any_unit(power, lean, much):
+    """To multiply by a power of 2 changes no digit. So metres or light years change no verdict, and
+    each number stays as it is or follows the unit."""
+    rng, unit, amounts = np.random.default_rng(0), 2.0**power, ["x", "y", "p"]
+    tables = [rows("regression", seed=side) for side in (0, 1)]
+    for df, off, wide in zip(tables, (lean, 0), (much, 0.1)):  # one group is harder now
+        df["p"] = df["x"] + off + rng.normal(size=N) * np.where(df["g"] == "u", wide, 0.1)
+    for df in tables:
+        df[[f"{c} there" for c in amounts]] = df[amounts] * unit
+    roles = dict(label="y", prediction="p", features=["row", "x", "g"], datetime="when")
+    here = report(STORED, *(vm.Dataset(df, **roles) for df in tables))
+    roles.update(label="y there", prediction="p there", features=["row", "x there", "g"])
+    there = report(STORED, *(vm.Dataset(df, **roles) for df in tables))
+    for one, other in zip(here.results, there.results):
+        assert one.status == other.status, (one, other)
+        for name, value in one.metrics.items():
+            both = np.array([value, other.metrics[name]], dtype=float)
+            same = [np.isclose(both[0] * k, both[1], 1e-6, 0, equal_nan=True) for k in (1, unit)]
+            assert any(same), (one.id, name, both)
+
+
 @given(st.lists(st.sampled_from(SHARES), min_size=8, max_size=8), KINDS, st.integers(1, 40))
 def test_every_part_of_the_data_is_judged_or_named(shares, kind, least):
     """Four groups that are quarters of the time as well, each with gaps of its own."""

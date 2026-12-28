@@ -57,6 +57,14 @@ def test_a_model_that_always_says_the_same_leans_on_nothing():
     assert res.summary == "No feature had a measurable effect."
 
 
+@pytest.mark.parametrize("power", [-900, 0, 900])
+def test_a_feature_counts_in_any_unit(power):
+    df = frame(300)[["a", "b"]] * 2.0**power
+    data = ds(df.assign(y=2 * df["a"]), task="regression")
+    res = vm.FeatureImportance().run(data, model=Answers(lambda X: 2 * X["a"]))
+    assert res.metrics["unused_features"] == 1 and "leans most on a" in res.summary
+
+
 @pytest.mark.parametrize("when", ["never", "in order"])
 def test_importance_needs_answers(when):
     df = frame(300).sort_values("a", ignore_index=True)

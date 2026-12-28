@@ -10,6 +10,7 @@ from ...calc.counts import histogram
 from ...calc.kinds import NUM
 from ...calc.scores import regression_scores
 from ...calc.segments import find_segments
+from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, lt, lte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
@@ -146,9 +147,10 @@ class RegressionErrors(ModelCheck):
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
         err = s.pred - s.y
-        typical, bias = float(np.abs(err).mean()), float(err.mean())
-        spread = err.std(ddof=1) if len(err) > 1 else 0.0
-        if not spread > 1e-9 * np.abs(err).max():  # the same error everywhere, up to rounding
+        (near,), power = near_one(err)
+        typical, bias = float(np.abs(near).mean()), float(near.mean())
+        spread = near.std(ddof=1) if len(err) > 1 else 0.0
+        if not spread > 1e-9 * np.abs(near).max():  # the same error everywhere, up to rounding
             spread = 0.0
         if spread:
             chance = float(2 * sps.norm.sf(abs(bias) / (spread / np.sqrt(len(err)))))
@@ -161,9 +163,9 @@ class RegressionErrors(ModelCheck):
                 "relative_bias": abs(bias) / typical if typical else 0.0,
                 "confirmed_relative_bias": abs(bias) / typical if typical and sure else 0.0,
                 "bias_p_value": chance,
-                "bias": bias,
+                "bias": float(np.ldexp(bias, power)),
                 "lean_is_real": chance,
-                "heavy_tails": float(sps.kurtosis(err)) if len(err) > 3 and spread else None,
+                "heavy_tails": float(sps.kurtosis(near)) if len(err) > 3 and spread else None,
             },
             sure=sure,
             shares=histogram(pd.Series(err), before, NUM),

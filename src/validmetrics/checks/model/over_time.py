@@ -9,6 +9,7 @@ import pandas as pd
 from scipy import stats as sps
 
 from ...calc.dates import along, first_and_last, names_of_periods, timestamps
+from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
@@ -132,8 +133,10 @@ class QualityOverTime(ModelCheck):
         It goes through single rows, so it does not depend on how periods are cut. A line can leave
         the scale, and a share of right answers can't: it ends at 0% and at 100%.
         """
-        fit, overall = sps.linregress(t, values), float(values.mean())
-        ends = np.clip([fit.intercept, fit.intercept + fit.slope], 0, 1 if as_share else None)
+        (near,), power = near_one(values)
+        fit, overall = sps.linregress(t, near), float(near.mean())
+        ends = np.ldexp([fit.intercept, fit.intercept + fit.slope], power)
+        ends = np.clip(ends, 0, 1 if as_share else None)
         trend, worse = float(ends[1] - ends[0]), -fit.slope if as_share else fit.slope
         if not overall or not fit.pvalue < 0.01:
             return trend, 0.0
