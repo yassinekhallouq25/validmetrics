@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ...calc.describe import quantile_name
+from ...calc.describe import quantile_names
 from ...core import Check
 
 
@@ -25,5 +25,5 @@ class StatisticsCheck(Check):
     def __init__(self, quantiles=(0.05, 0.25, 0.75, 0.95)):
         super().__init__()
         self.quantiles = tuple(quantiles)
-        names = {quantile_name(q): (f"Quantile {q:g}", "num") for q in self.quantiles}
-        self.labels = {**self.labels, **names}
+        names = zip(quantile_names(self.quantiles), self.quantiles)
+        self.labels = {**self.labels, **{k: (f"Quantile {q:.10g}", "num") for k, q in names}}

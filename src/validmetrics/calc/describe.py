@@ -33,12 +33,21 @@ def statistics(s: pd.Series, quantiles=()) -> dict:
             sum=float(v.sum()),
             median=float(np.median(v)),
         )
-        limits = zip(quantiles, np.quantile(v, quantiles))
-        out.update({quantile_name(q): float(x) for q, x in limits})
+        out.update(zip(quantile_names(quantiles), map(float, np.quantile(v, quantiles))))
     return out
 
 
-def quantile_name(q: float) -> str:
-    """0.05 is q05 and 0.999 is q99_9; a dot would clash with 'metric.column'."""
-    p = round(q * 100, 6)
-    return f"q{int(p):02d}" if p == int(p) else f"q{p:g}".replace(".", "_")
+def quantile_names(quantiles) -> list:
+    """0.05 is q05 and 0.999 is q99_9; a dot would clash with 'metric.column'. When two of them
+    would have the same name, all have more digits."""
+    names = [_quantile_name(q, 6) for q in quantiles]
+    if len({*names}) < len({*quantiles}):
+        names = [_quantile_name(q, 15) for q in quantiles]
+    if len({*names}) < len({*quantiles}):
+        raise ValueError(f"quantiles has two that are too close to tell apart: {list(quantiles)}")
+    return names
+
+
+def _quantile_name(q: float, digits: int) -> str:
+    p = round(q * 100, digits)
+    return f"q{int(p):02d}" if p == int(p) else f"q{p:.{digits}g}".replace(".", "_")

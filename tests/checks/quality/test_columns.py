@@ -16,6 +16,19 @@ def test_column_profile():
     assert res.status == "fail" and res.labels["mean.a"][0] == "Mean: a"
 
 
+def test_every_quantile_has_a_name_of_its_own():
+    df = pd.DataFrame({"x": np.arange(1e7, step=1e4)})
+    far = vm.ColumnProfile(quantiles=(0.999999, 0.9999991)).run(df)
+    names = ["q99_9999.x", "q99_99991.x"]
+    assert [far.metrics[k] for k in names] == list(df["x"].quantile([0.999999, 0.9999991]))
+    assert [far.labels[k][0] for k in names] == ["Quantile 0.999999: x", "Quantile 0.9999991: x"]
+    # A usual one is still called as before.
+    usual = vm.ColumnProfile(quantiles=(0.05, 0.5, 0.5, 1 / 3)).run(df).metrics
+    assert [k for k in usual if k.startswith("q")] == ["q05.x", "q50.x", "q33_3333.x"]
+    with pytest.raises(ValueError, match="too close to tell apart"):
+        vm.StatisticsChange(quantiles=(0.1, np.nextafter(0.1, 1)))
+
+
 def test_one_value_with_gaps_is_not_information():
     n = 300
     flag = pd.Series(["yes"] * n).where(np.arange(n) % 3 == 0)
