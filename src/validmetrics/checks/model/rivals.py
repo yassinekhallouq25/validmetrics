@@ -24,8 +24,9 @@ from ...calc.scores import (
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_none, gte
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value, plural
+from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
+from .scoring import unanswered
 
 
 def _most_common(y: np.ndarray):
@@ -79,7 +80,7 @@ class BaselineComparison(ModelCheck):
             "best_simple_score": best,
             **self._constant_scores(ctx, s, guess, learned),
         }
-        return Measured(metrics, simple=simple, classify=classify)
+        return Measured(metrics, simple=simple, classify=classify, unanswered=unanswered(ctx))
 
     @staticmethod
     def _tiny_tree(ctx, classify: bool) -> tuple:
@@ -153,7 +154,10 @@ class BaselineComparison(ModelCheck):
         items = [B.item("Your model", mine)]
         items += [B.item(k, v, muted=True) for k, v in found.simple.items()]
         return Shown(
-            f"Your model {verb} the best simple one ({against}).",
+            [
+                f"Your model {verb} the best simple one ({against}).",
+                not_counted(found.unanswered, "prediction"),
+            ],
             [B.bars("Your model against simple ones", items, fmt, note=f"{word}, {way}.")],
         )
 

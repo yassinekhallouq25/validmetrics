@@ -248,7 +248,8 @@ class ConfusionMatrix(ModelCheck):
         table = tables["current"].to_numpy()
         total = table.sum(axis=1)
         recall = np.diag(self._shares(table))[total > 0]
-        return Measured({"worst_recall": float(recall.min())}, tables=tables)
+        worst = {"worst_recall": float(recall.min())}
+        return Measured(worst, tables=tables, unanswered=unanswered(ctx))
 
     @staticmethod
     def _shares(table: np.ndarray) -> np.ndarray:
@@ -299,4 +300,5 @@ class ConfusionMatrix(ModelCheck):
                 " Showing the 15 most frequent current classes. "
                 "The last column groups all other predictions."
             )
-        return Shown(summary, [B.beside("Confusion matrix", charts, note=note)])
+        lost = not_counted(found.unanswered, "prediction")
+        return Shown([summary, lost], [B.beside("Confusion matrix", charts, note=note)])

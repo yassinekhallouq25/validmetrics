@@ -104,6 +104,7 @@ CHECKS = [
 ]
 SUITE = vm.Suite("Answers", [*CHECKS, vm.PredictionDrift(), vm.GroupFairness("g")])
 STORED = SUITE.without([check.id for check in SUITE.checks if "model" in check.requires])
+BY_PROBA = ("ThresholdExplorer", "GainsCurve", "Calibration")
 ROLES = dict(features=["row", "x", "g"], datetime="when")
 
 
@@ -154,6 +155,9 @@ def test_a_model_and_its_stored_answers_give_one_report(data, kind, classes, thr
                 assert found == want, res.id
     quality = live["RegressionQuality" if kind == "regression" else "ClassificationQuality"]
     assert quality.status != "pass" or quality.metrics["prediction_coverage"] >= 0.95
+    for res in live.results:
+        if res.id not in (*BY_PROBA, "PredictionDrift") and res.status != "skip":
+            assert ("no prediction" in res.summary) == (missing["prediction"] > 0), res
     if nothing:
         assert {res.status for res in live.results} == {"skip", "fail"}, live
 

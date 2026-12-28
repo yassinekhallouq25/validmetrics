@@ -15,7 +15,7 @@ from ...core import WARN, Condition, Measured, Shown, gte
 from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
-from ...wording import fmt_value
+from ...wording import fmt_value, not_counted
 from .base import ModelCheck
 from .per_row import Yardstick, each_row, levels, named_column, yardstick
 from .scoring import rows_used, true_and_predicted
@@ -217,10 +217,11 @@ class WeakSegments(ModelCheck):
 
     def show(self, found):
         segments, where = found.segments, ""
+        lost = not_counted(found.metrics["missing_predictions"], "prediction")
         if found.searched:
             where = f"Searched in the {found.searched} features that errors depend on most."
         if not segments:
-            return Shown(["No segment is reliably worse than the average.", where])
+            return Shown(["No segment is reliably worse than the average.", where, lost])
         word, fmt, as_share = found.stick
         overall, top = found.metrics["overall"], segments[0]
         items = [B.item(s.rule, s.score, flag=s.is_weak, low=s.low, high=s.high) for s in segments]
@@ -246,6 +247,7 @@ class WeakSegments(ModelCheck):
                 f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
                 f"against {fmt_value(overall, fmt)} overall.",
                 where,
+                lost,
             ],
             [chart, *self._maps(found), B.table("Segment sizes", head, rows)],
             notes,
@@ -328,7 +330,10 @@ class SegmentHeatmap(ModelCheck):
         y, x, mean = cells.down, cells.across, cells.mean
         lowest = fmt_value(found.metrics["lowest_cell"], stick.fmt)
         return Shown(
-            f"{stick.name} is weakest at {lowest}, where {y} is {mean.index[i]} and {x} is "
-            f"{mean.columns[j]}.",
+            [
+                f"{stick.name} is weakest at {lowest}, where {y} is {mean.index[i]} and {x} is "
+                f"{mean.columns[j]}.",
+                not_counted(found.metrics["missing_predictions"], "prediction"),
+            ],
             [cells.drawn(f"{stick.name} by {y} and {x}", stick, [(i, j)])],
         )

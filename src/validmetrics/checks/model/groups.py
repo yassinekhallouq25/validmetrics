@@ -10,7 +10,7 @@ import pandas as pd
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
-from ...wording import fmt_value, small
+from ...wording import fmt_value, not_counted, small
 from .base import ModelCheck
 from .per_row import each_row, levels, named_column, yardstick
 from .scoring import rows_used
@@ -161,7 +161,8 @@ class GroupFairness(ModelCheck):
             pos = found.positive
             cols += [(f"Predicted {pos}", "pct"), (f"Recall of {pos}", "pct")]
             table = [[*row, *found.rates[row[0]]] for row in table]
-        said = [*self._compared(found), self._other_gap(found)]
+        lost = not_counted(found.metrics["missing_predictions"], "prediction")
+        said = [*self._compared(found), self._other_gap(found), lost]
         chart = self._bars(found) if alone else self._grid(found)
         gap, notes = found.metrics["worst_gap"], {}
         if gap:  # one that chance does not explain

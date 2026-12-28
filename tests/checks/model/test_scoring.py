@@ -95,6 +95,10 @@ def test_every_score_tells_how_many_rows_stand_behind_it():
         assert found["label_coverage"] == 0.9, check.id
         assert found["prediction_coverage"] == pytest.approx(860 / 900), check.id
         assert vm.Suite("One", [check]).run(given).to_html()
+    others = {vm.ConfusionMatrix(): data, vm.RegressionErrors(): amounts}
+    for check, given in {**checks, **others, vm.BaselineComparison(): data}.items():
+        said = check.run(given, given).summary
+        assert "40 rows have no prediction and don't count" in said, check.id
     sizes = pd.DataFrame({"g": ["x"] * 400 + ["y"] * 400 + ["z"] * 20, "y": ["a", "b"] * 410})
     found = vm.GroupFairness("g").run(ds(sizes.assign(p=sizes["y"]), prediction="p")).metrics
     assert (found["evaluated_rows"], found["compared_rows"]) == (820, 800)  # z is too small

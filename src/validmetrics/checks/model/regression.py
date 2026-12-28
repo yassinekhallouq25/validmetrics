@@ -161,6 +161,7 @@ class RegressionErrors(ModelCheck):
             shares=histogram(pd.Series(err), before, NUM),
             groups=self._leaning_groups(ctx, err),
             largest=self._largest(ctx, err) if ctx.examples else {},
+            unanswered=unanswered(ctx),
         )
 
     @staticmethod
@@ -227,4 +228,4 @@ class RegressionErrors(ModelCheck):
                 for side, taken in found.largest.items()
             ]
             blocks.append(B.tabs("Largest errors", views))
-        return Shown(summary, blocks)
+        return Shown([summary, not_counted(found.unanswered, "prediction")], blocks)

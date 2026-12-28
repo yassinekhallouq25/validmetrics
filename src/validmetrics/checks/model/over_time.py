@@ -130,7 +130,9 @@ class QualityOverTime(ModelCheck):
             ]
             title = "Predicted and actual over time"
             blocks.append(B.line(title, lines, x_labels=found.periods))
-        return Shown([self._went(found), weakest, not_counted(found.no_date, "date")], blocks)
+        lacks = {"prediction": found.metrics["missing_predictions"], "date": found.no_date}
+        lost = [not_counted(n, what) for what, n in lacks.items()]
+        return Shown([self._went(found), weakest, *lost], blocks)
 
     @staticmethod
     def _went(found) -> str:
