@@ -231,7 +231,7 @@ vm.WeakSegments(cost=cost)    # where mistakes cost the most, instead of where m
 
 `GroupFairness`, `SegmentHeatmap` and `QualityOverTime` take a `cost` too.
 
-Is a score missing that you need? Add it under a name of its own, and set a limit on it like on any other:
+Is a score missing that you need? Add it, and set a limit on it like on any other:
 
 ```python
 from sklearn.metrics import fbeta_score
@@ -242,7 +242,7 @@ def f2(true, predicted, probabilities):
 vm.ClassificationQuality({"f2": f2}).expect("f2", vm.gte(0.6))
 ```
 
-It has to return one finite number. When it doesn't, such as `inf` after a division by zero, a result never passes because of it: the limit counts as not tested, and the check warns. `RegressionQuality` takes functions of `(true, predicted)`.
+It has to return one finite number. When it doesn't, such as `inf` after a division by zero, a result never passes because of it: the limit counts as not tested, and the check warns. The name has to be a new one: `f1`, `f1.yes` or `reference_f1` are taken, and give an error. `RegressionQuality` takes functions of `(true, predicted)`.
 
 ## Stop a pipeline
 
@@ -385,7 +385,7 @@ class RefundRate(vm.Check):
         return vm.Shown("Refunds by plan.", [vm.blocks.bars("Refund rate by plan", items, "pct")])
 ```
 
-So you can have the numbers without the report: `result.metrics` has those that limits work on, and `result.data` all others, here `result.data["by_plan"]`. `vm.Measured` takes `rows` and `coverage` too. For a metric that can be None, say why in `no_value={"rate": "nobody has paid yet"}`, for whoever sets a limit on it.
+So you can have the numbers without the report: `result.metrics` has those that limits work on, and `result.data` all others, here `result.data["by_plan"]`. `vm.Measured` takes `rows` and `coverage` too. For a metric that can be None, say why in `no_value={"rate": "nobody has paid yet"}`, for whoever sets a limit on it. A result has None for `nan` and `inf` too. An infinite number can break a limit, but it never keeps to one.
 
 What `measure` can ask `ctx` for:
 

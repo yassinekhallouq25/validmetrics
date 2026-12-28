@@ -57,13 +57,15 @@ In the label of a classification, and in a feature with up to 10 different value
 
 `LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away.
 
-With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%.
+With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%. It goes by shares alone. Whether a class has enough rows to learn from is another question, and `smallest_count` tells how many the rarest one has.
+
+`ConflictingLabels` compares rows that have a label. With stored predictions, it also tells how many of them got another one than an equal row, among those that have a prediction.
 
 ### Split
 
 | Check | Question | Default limits |
 |---|---|---|
-| `SampleSize` | Is there enough data on both sides to trust the results? | Current and reference sizes each warn below 100 rows when present; Size relative to the reference: warns below 1% |
+| `SampleSize` | Is there enough data on both sides to trust the results? | Rows: warns below 100; Rows in the reference: warns below 100; Size relative to the reference: warns below 1% |
 | `RowOverlap` | Do rows from the current data also appear in the reference? | Share of current rows also in the reference: warns if it is not 0%, fails above 5% |
 | `IndexOverlap` | Do the same IDs appear on both sides? | Share of current IDs also in the reference: warns if it is not 0%, fails above 1% |
 | `DateOverlap` | Does the current data start after the reference ends? | Share of current rows from before the reference ends: warns if it is not 0% |
@@ -84,6 +86,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20% |
 | `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
+
+`StatisticsChange` measures how far an average moved in spreads of the reference (`mean_shift`). A column that was constant there has no spread. When it moves, the report shows both averages, and `mean_shift` has no value.
 
 ### Model
 
@@ -110,7 +114,13 @@ These limits compare with the reference, with a simple model or with chance. Whe
 
 F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.
 
-ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class.
+ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class. A batch with a single class has a log loss, but no ROC AUC.
+
+`ThresholdExplorer` looks for the best F1 among all probabilities that occur. Its slider has the threshold that gives it, and yours, besides every hundredth. With more than 15 classes, `ConfusionMatrix` shows the 15 most common ones, and all other predictions in one last column.
+
+The mean absolute percentage error leaves out rows whose true value is 0, because nothing is a percentage of that. The report says how many, and `mape_coverage` is the share of rows that are left. Once you set a limit on `mape`, the check warns about any such row. A limit of yours on `mape_coverage` takes the place of that warning.
+
+`RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name.
 
 ### Batch
 
@@ -119,7 +129,9 @@ These look at a batch as a whole, and at the batches before it. Only `monitoring
 | Check | Question | Default limits |
 |---|---|---|
 | `BatchSize` | Is this batch as big as the ones before? | Size compared with the usual batch: warns below 50% or above 200%, fails below 20%. Sizes that came before are fine. An empty batch fails. With fewer than three earlier batches, it warns below 100 rows |
-| `BatchDates` | Does this batch go on where the last one ended? | Time since the last batch: warns above 1.5 periods, and fails when nothing is new; Age of the newest row: warns above 1 period, fails above 2 |
+| `BatchDates` | Does this batch go on where the last one ended? | Time since the last batch: warns above 1.5 periods, and fails when nothing is new; Age of the newest row: warns above 1 period, fails above 2; Future-dated rows: warns if it is not 0 |
+
+A row is dated in the future when that is more than a day after now. With `every`, it is more than a day after the period that the batch is for. Such a row doesn't count as the newest one. When a batch has no other dates, `BatchDates` fails.
 
 ### Checks that need settings
 
@@ -132,16 +144,6 @@ No suite includes these, because they need something from you.
 | `ModelComparison({"old": a, "new": b})` | Ranks models and says how sure the lead is |
 | `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
 | `MultilabelQuality("labels", "predicted_labels")` | Several labels per row. Warns when fewer than 95% of the labelled rows have a prediction |
-
-The threshold explorer evaluates all distinct probabilities for positive-class F1. The slider includes the optimum and your cutoff alongside hundredth steps. When there are more than 15 classes the confusion matrix shows the 15 most frequent current classes and groups remaining predictions in the last column.
-
-Class balance measures proportions. Check the smallest class count as well before drawing conclusions. Prediction conflicts use only labelled rows with a prediction. A segment search can miss small groups. Standardized changes are undefined for a constant reference, even though its average is known.
-
-Batch dates more than one day beyond the supplied batch time (or now) are excluded from freshness and raise a warning. If all dates are unusable due to future timestamps, the check fails.
-
-MAPE excludes scored rows with a zero target. The report shows the number used. A custom MAPE limit also warns on incomplete coverage unless you set your own `mape_coverage` limit or disable defaults. A limit on `relative_bias` uses the observed ratio of absolute bias to MAE. The default warning uses `confirmed_relative_bias` (zero unless `bias_p_value` is below 0.01). The older `lean_is_real` key also holds this p-value.
-
-Custom scorer names must be distinct from built-in metrics, per-class scores, reference scores and noise estimates. Log loss can be computed on a single-class batch when the class probabilities are known.
 
 ## What a pass covers
 
@@ -174,7 +176,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 
-`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`).
+`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one.
 
 ## Checks that know the rows
 

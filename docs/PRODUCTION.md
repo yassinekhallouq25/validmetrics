@@ -7,6 +7,7 @@ How to let only good models go live, and how to notice when one stops working. T
 - [Save the reference](#save-the-reference)
 - [Check every batch](#check-every-batch)
 - [When there is an alert](#when-there-is-an-alert)
+- [Late batches, and two jobs at once](#late-batches-and-two-jobs-at-once)
 - [Notice what never came](#notice-what-never-came)
 - [Send alerts to people](#send-alerts-to-people)
 - [With MLflow](#with-mlflow)
@@ -76,12 +77,21 @@ With this many checks, one of them fails by chance now and then. So not every fa
 
 - **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance.
 - **A check that can't run is an alert at once.** When the batch itself explains it, such as a new category that the model can't handle, only that problem is one.
-- **Other checks must fail on two successive evaluated batches**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
+- **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
 - **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
+- **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once.
+- **No verdict changes nothing.** When a check is skipped, such as a score as long as there are no labels, it goes on where it was with the next batch.
 
-- **An alert is over** after two successive non-failing verdicts by default. Alerts that came at once also end at once.
+An alert stays open until it is over, also while its check is skipped or was fine only once:
 
-`result.is_news` is True when an alert is new, or when one is over. `result.cleared` names those.
+| | Holds |
+|---|---|
+| `result.alerts` | the checks that failed now, with how often they did since it began |
+| `result.pending` | the names of open alerts whose check did not fail now |
+| `result.cleared` | the names of those that are over |
+| `result.is_news` | True when an alert is new, or when one is over |
+
+`result.raise_if_alert()` stops the job for the first of them. To stop it until everything is over: `result.raise_if_alert(include_pending=True)`.
 
 ### On real data
 
@@ -98,6 +108,14 @@ In the other 26 weeks, it says nothing. Without `every`, there was an alert in 2
 
 We also broke one of these weeks in twelve ways. Ten gave an alert, seven of them at once: no rows, only some hours, a missing column, half of the values gone, everything twice, metres for miles, and lower case for upper case. Celsius for Fahrenheit, a missing airport and mixed-up labels took a second week. Kilometres for miles only gave a warning, and weekdays that were off by one went unnoticed.
 
+## Late batches, and two jobs at once
+
+Check batches in the order of their dates. When one comes late, after a batch for a later date, `result.late` is True. Its alerts can still stop the job, but people only hear of what is still open after the latest batch.
+
+Two jobs can use the same folder. The second one waits, and stops with an error after a minute. With another store, such as MLflow, you have to make sure that only one job runs at a time.
+
+Give the history a folder of its own. When a file in there can't be read, the monitor stops, because an open alert could be in it. The page with all batches only leaves that file out, with a warning.
+
 ## Notice what never came
 
 A batch that never arrives can't report itself. Ask on a schedule of its own, such as every morning:
@@ -107,10 +125,6 @@ monitor.overdue()     # "The last batch is for 11 Jan 2026. The next one was due
 ```
 
 It returns an empty text when all is well.
-
-Skipped, informational and absent checks pause the count. The number in a message counts failures since the incident began, including failures after a partial recovery. `result.alerts` contains current failures. `result.pending` names unresolved checks without a fresh failure. Use `result.raise_if_alert(include_pending=True)` to block until recovery is confirmed.
-
-Run batches in the order of their dates. When one comes late, after a batch for a later date, `result.late` is True. Its alerts can still stop the job, but people only hear of what is still open after the latest batch. Two monitors on the same folder take turns: the second one waits, and stops with an error after a minute. Monitoring stops on unreadable history, while browsing trends still warns and skips invalid records. Use a dedicated history folder. For custom stores including MLflow, serialize workers externally.
 
 ## Send alerts to people
 
@@ -122,7 +136,17 @@ to_email(result, "team@example.com", sender="ml@example.com", host="smtp.example
          user="ml", password=os.environ["MAIL_PASSWORD"])
 ```
 
-Call the helpers on every batch, including retries. With folder history, each destination has a separate local receipt for the last successfully sent set of open incidents. An unchanged retry is suppressed. A failed send raises and can be retried on the same result or the next batch while the incident remains open. Retry the same result promptly to preserve short-lived alerts. A new destination receives current open incidents. Recoveries are sent only for incidents previously delivered to that destination. Keep the hidden receipt files with history. Use `always=True` to force a send. A crash after provider acceptance or partial email delivery can still cause duplicates. Custom stores use `is_news` and need external retry and deduplication. A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
+Call them after every batch, also when a job runs again. They only send when there is news, so nobody learns to ignore them. `always=True` sends in any case.
+
+When the history is a folder, it also remembers what each channel and each address was told, in files that start with `.delivery-`:
+
+- **A message that didn't get through** gives an error. Send the same result again, or go on: the next batch brings what is still open.
+- **Nobody hears the same twice.** A new channel first hears of all that is open.
+- **"Fine again" only goes to those who heard of the alert.**
+
+The same message can still come twice when a job breaks off right after sending it, or when the mail server took it for only some of the people. With another store than a folder, such as MLflow, nothing is remembered. Then `result.is_news` decides, so a message that got lost doesn't come again, and a job that runs twice can repeat one.
+
+A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
 
 For another tool, `result.message()` is the text.
 
