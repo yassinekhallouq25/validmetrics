@@ -120,7 +120,9 @@ def test_dates_that_are_centuries_apart():
     data = ds(data, datetime="when", prediction="p")
     res = vm.QualityOverTime().run(data)
     assert res.status == "pass" and res.metrics["coverage"] == 1
-    assert res.blocks[0]["x_labels"] == ["Jan 1700", "May 1883", "Jan 1975", "Mar 2204"]
+    chart = res.blocks[0]
+    named = [chart["x_labels"][x] for x, _ in chart["series"][0]["points"]]
+    assert named == ["Jan 1700", "May 1883", "Jan 1975", "Mar 2204"]
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # such as one about a chart that failed
         assert vm.drift_suite().run(data, data).features["g"]["time"]

@@ -66,23 +66,39 @@ def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:
 
 
 def named_column(ctx, column) -> tuple:
-    """(the values of a column for each row that ``each_row`` has, its kind). It need not be a
-    feature."""
+    """(the values of a column for every row by position, its kind). It need not be a feature."""
     ds = ctx.current
     if column not in ds.df.columns:
         raise lacking("column", f"Column not found: {column!r}")
     # By position, so that repeated index values are safe.
-    values = ds.df[column][ctx.predictions.kept()].reset_index(drop=True)
-    return values, ctx.kinds.get(column) or ds.kind(column)
+    return ds.df[column].reset_index(drop=True), ctx.kinds.get(column) or ds.kind(column)
 
 
-def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
+def why_not_judged(least: int, rows: int, labels: int, scored: int) -> str:
+    """What a part of the data has not enough of to be judged, such as a group or a period. Empty
+    when it has, and also for a few rows without any label, which nobody would miss."""
+    if not labels and rows < least:
+        return ""
+    for n, what in ((rows, "rows"), (labels, "labels"), (scored, "predictions")):
+        if n < least:
+            return f"fewer than {least} {what}" if n else f"no {what}"
+    return ""
+
+
+def levels(s: pd.Series, kind: str, limit: int, cuts=(), by=None) -> pd.Series:
     """Readable groups, each with a name that no other has: categories as they are, and numbers in
-    equal-size bins. ``cuts`` are values where a bin has to end."""
-    if kind == NUM and distinct(s) > limit:
-        return _in_bins(s, limit, cuts)
+    equal-size bins.
+
+    cuts: values where a bin has to end
+    by:   True for the rows that decide where bins end, and which categories are the largest. The
+          others have a group as well, and one of their own where they lie outside of all bins
+    """
+    by = np.ones(len(s), dtype=bool) if by is None else by
+    if kind == NUM and distinct(s[by]) > limit:
+        return _in_bins(s, limit, cuts, by)
     t = categories(s)
-    every = t.value_counts().index
+    every = t[by].value_counts().index
+    every = every.append(t[~by].value_counts().index.difference(every, sort=False))
     top = list(every[:limit])
     if kind == NUM:
         top.sort(key=_by_size)
@@ -100,11 +116,11 @@ def _by_size(name: str) -> tuple:
         return 1 + (name == GAP), 0.0
 
 
-def _in_bins(s: pd.Series, limit: int, cuts) -> pd.Series:
+def _in_bins(s: pd.Series, limit: int, cuts, by: np.ndarray) -> pd.Series:
     """A row without a finite number is in no bin. It has a group that says what it holds."""
     v = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float, na_value=np.nan)
     fine = np.isfinite(v)
-    here = np.sort(v[fine])
+    here = np.sort(v[fine & by])
     if not len(here):
         raise Unavailable(f"There is no number in {s.name} to make groups of")
     edges = np.unique(np.quantile(here, np.linspace(0, 1, limit + 1)))
@@ -116,9 +132,12 @@ def _in_bins(s: pd.Series, limit: int, cuts) -> pd.Series:
     ends = fmt_ends([float(e) for e in edges])
     bins = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])] or ends
     code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(bins) - 1)
+    below, above = f"below {ends[0]}", f"above {ends[-1]}"
+    outside = fine & (v < edges[0]), fine & (v > edges[-1])
     names = np.select(
-        [fine, v == -np.inf, v == np.inf, s.notna().to_numpy()],
-        [np.array(bins, dtype=object)[code], *ODD[:3]],
+        [*outside, fine, v == -np.inf, v == np.inf, s.notna().to_numpy()],
+        [below, above, np.array(bins, dtype=object)[code], *ODD[:3]],
         ODD[3],
     )
-    return pd.Series(pd.Categorical(names, [*bins, *ODD], ordered=True), index=s.index)
+    every = [below, *bins, above, *ODD]
+    return pd.Series(pd.Categorical(names, every, ordered=True), index=s.index)

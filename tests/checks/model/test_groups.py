@@ -50,6 +50,42 @@ def test_a_small_group_counts_for_the_average():
     assert apart.status == "warn" and apart.metrics["evaluated_rows"] == 800
 
 
+def without(lost, *rows, **kw):
+    """Three groups with the same quality. The last one lacks ``lost``, apart from these rows."""
+    df = pd.DataFrame({"a": range(200), "g": ["A"] * 60 + ["B"] * 60 + ["C"] * 80})
+    df = df.assign(age=df["a"] / 4 + 18, y=["no", "yes"] * 100, p=["no", "yes"] * 100)
+    df = df.astype({"y": object, "p": object})
+    df[lost] = df[lost].where((df["g"] != "C") | df["a"].isin(rows))
+    return vm.GroupFairness(**{"column": "g", **kw}).run(ds(df, prediction="p"))
+
+
+def test_a_group_that_nobody_can_judge_is_named():
+    """What the model did for A and B says nothing about C."""
+    whys = {
+        ("p", 120): "no predictions",
+        ("p", 149): "fewer than 30 predictions",
+        ("y", 120): "no labels",
+        ("y", 149): "fewer than 30 labels",
+    }
+    for (lost, end), why in whys.items():
+        res = without(lost, *range(120, end))
+        assert res.left_out == {"C": why} and f"Not checked: C ({why})." in res.summary
+        assert res.metrics["coverage"] == 2 / 3 and res.metrics["compared_rows"] == 120
+    res = without("p", *range(120, 200, 2))  # every second row, which is enough of them
+    assert not res.left_out and res.blocks[1]["columns"][-1] == ["Rows with a prediction", "pct"]
+    assert {row[0]: row[-1] for row in res.blocks[1]["rows"]} == {"A": 1, "B": 1, "C": 0.5}
+    alone = without("p", control="g")
+    assert alone.status == "skip" and "30 rows each that have a label and a pred" in alone.summary
+
+
+def test_numbers_that_nobody_can_judge_are_a_group_too():
+    ages = dict(column="age", max_groups=4, min_rows=20)
+    assert without("p", **ages).left_out == {"55.3 to 67.8": "no predictions"}
+    # Those with a label decide where the groups end, because these can be judged.
+    assert without("y", **ages).left_out == {"above 47.8": "no labels"}
+    assert without("y", *range(120, 185), **ages).left_out == {}  # too few to be missed
+
+
 def test_a_gap_in_selection_is_told_and_not_judged():
     """Each group can be predicted equally well, and still get very different answers."""
     df = pd.DataFrame({"a": range(400), "g": ["A"] * 200 + ["B"] * 200, "y": [0] * 200 + [1] * 200})

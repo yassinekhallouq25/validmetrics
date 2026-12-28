@@ -26,8 +26,10 @@ def test_periods_and_rows_that_do_not_count():
     df.loc[:9, "when"] = pd.NaT
     res = vm.QualityOverTime().run(ds(df, datetime="when", prediction="p"))
     assert res.status == "pass" and "10 rows have no date and don't count." in res.summary
-    assert list(res.left_out.values()) == ["fewer than 20 rows, which only count for the trend"]
-    assert len(res.blocks[0]["x_labels"]) == 11
+    assert res.left_out == {"May 2027": "fewer than 20 rows, which only count for the trend"}
+    places = [x for x, _ in res.blocks[0]["series"][0]["points"]]
+    assert places == [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11]  # the seventh period has no point
+    assert res.blocks[0]["x_labels"][6] == "May 2027" and len(res.blocks[0]["x_labels"]) == 12
     assert res.metrics["evaluated_rows"] == 910 and res.metrics["excluded_rows"] == 10
     assert res.metrics["charted_rows"] == 903
 
@@ -42,6 +44,41 @@ def test_rows_of_a_short_period_count_for_the_trend():
     assert (res.metrics["evaluated_rows"], res.metrics["excluded_rows"]) == (99, 0)
     assert res.metrics["charted_rows"] == 80 and res.metrics["coverage"] == 2 / 3
     assert "(fewer than 20 rows, which only count for the trend)." in res.summary
+
+
+@pytest.mark.parametrize("lacks", ["predictions", "labels", "rows"])
+def test_the_part_of_the_data_that_was_not_checked(lacks):
+    """The model was right three times out of four in the first half, and nobody knows about the
+    other one."""
+    df = in_order(p=lambda d: d["y"].where(d["x"] % 4 > 0, "c"))
+    df = df.astype({"y": object, "p": object})
+    first, check = df["x"] < 600, vm.QualityOverTime(periods=4)
+    alone = check.run(ds(df[first], datetime="when", prediction="p"))
+    if lacks == "rows":  # nor does anything say that there should be some
+        df = df[first | (df["x"] >= 900)]
+    else:
+        column = {"predictions": "p", "labels": "y"}[lacks]
+        df[column] = df[column].where(first)
+    res = check.run(ds(df, datetime="when", prediction="p"))
+    chart = res.blocks[0]
+    places = [x for x, _ in chart["series"][0]["points"]]
+    if lacks == "predictions":
+        assert res.left_out == {"25 Jan": "no predictions", "07 Feb": "no predictions"}
+        assert chart["x_labels"] == ["01 Jan", "13 Jan", "25 Jan", "07 Feb"] and places == [0, 1]
+    elif lacks == "labels":
+        assert res.left_out == {"after 2026-01-25 23:00": "no labels"} and places == [0, 1, 2, 3]
+    else:
+        assert not res.left_out and places == [0, 1, 3] and len(chart["x_labels"]) == 4
+    assert res.metrics["coverage"] == {"predictions": 1 / 2, "labels": 4 / 5, "rows": 1}[lacks]
+    for name in ("decline", "trend") if lacks != "rows" else ():
+        assert res.metrics[name] == alone.metrics[name]  # the line ends where the answers do
+
+
+def test_a_few_rows_without_a_label_at_the_end_are_no_period():
+    df = in_order(p=lambda d: d["y"]).astype({"y": object})
+    df["y"] = df["y"].where((df["x"] < 1185) & (df["x"] % 7 > 0))
+    res = vm.QualityOverTime().run(ds(df, datetime="when", prediction="p"))
+    assert res.status == "pass" and res.left_out == {} and res.metrics["label_coverage"] < 0.86
 
 
 def in_order(n=1200, **columns):

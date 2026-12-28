@@ -157,6 +157,7 @@ function axesOf(b, width, H, dots = false) {
     y1 += pad;
     if (y0 !== 0) y0 -= pad;
   }
+  if (b.x_labels) [x0, x1] = [0, b.x_labels.length - 1]; // also where a line has no points
   if (dots) {
     const room = (x1 - x0) * 0.025;
     [x0, x1] = [x0 - room, x1 + room];
@@ -186,7 +187,7 @@ function axesOf(b, width, H, dots = false) {
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (width - L - R),
     Y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
   const xt = b.x_labels
-    ? b.x_labels.map((_, i) => i).filter((i) => i >= x0 && i <= x1)
+    ? b.x_labels.map((_, i) => i)
     : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
   const xl = b.x_labels ? (v) => b.x_labels[v] : marking(xt, b.x_fmt);
   const back = [

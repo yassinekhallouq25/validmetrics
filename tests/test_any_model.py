@@ -230,6 +230,41 @@ def test_a_score_needs_most_rows_of_each_side_that_it_rests_on(data, kind, alone
     assert not few or res.status != "pass"
 
 
+@given(st.lists(st.sampled_from(SHARES), min_size=8, max_size=8), KINDS, st.integers(1, 40))
+def test_every_part_of_the_data_is_judged_or_named(shares, kind, least):
+    """Four groups that are quarters of the time as well, each with gaps of its own."""
+    df, rng, part = rows(kind), np.random.default_rng(0), np.arange(N) * 4 // N
+    df = df.assign(g=np.array([*"abcd"])[part], when=pd.date_range("2026-01-01", periods=N))
+    df["y"] = df["y"].bfill().ffill()  # the gaps are below
+    df = df.assign(p=df["y"]).astype({"y": object, "p": object})
+    for column, gaps in zip("yp", (shares[:4], shares[4:])):
+        df[column] = df[column].where(rng.random(N) >= np.array(gaps)[part])
+    data = ds(df, prediction="p", datetime="when", task=kind)
+    scored = df[["y", "p"]].notna().all(axis=1).groupby(part).sum()
+
+    res = vm.GroupFairness("g", min_rows=least).run(data)
+    assert res.status == ("skip" if (scored >= least).sum() < 2 else "pass"), res
+    if res.status == "pass":
+        judged = {row[0]: row[2] for row in res.blocks[1]["rows"]}
+        assert judged == {"abcd"[k]: n for k, n in scored.items() if n >= least}
+        assert {*judged} | {*res.left_out} == {*"abcd"} and not {*judged} & {*res.left_out}
+        assert res.metrics["coverage"] == len(judged) / 4
+
+    res = vm.QualityOverTime(periods=4, min_rows=least).run(data)
+    assert res.status in ("skip", "pass"), res
+    if res.status == "pass":
+        chart, known = res.blocks[0], df["when"][df["y"].notna()]
+        judged = [chart["x_labels"][x] for x, _ in chart["series"][0]["points"]]
+        assert not {*judged} & {*res.left_out} and len(chart["x_labels"]) == 4
+        assert res.metrics["coverage"] == len(judged) / (len(judged) + len(res.left_out))
+        period = pd.cut(df["when"], pd.date_range(known.min(), known.max(), periods=5), right=False)
+        size = df["y"].notna().groupby(period.cat.codes).sum()
+        for k, name in enumerate(chart["x_labels"]):
+            assert name in (*judged, *res.left_out) or size.get(k, 0) == 0, name
+        late = (df["when"] - known.max()) / ((known.max() - known.min()) / 4) > 1
+        assert any(name.startswith("after") for name in res.left_out) == (late.sum() >= least)
+
+
 @given(st.data(), KINDS, st.sampled_from([None, 0.5]))
 def test_a_model_with_a_gap_never_wins(data, kind, threshold):
     model, df = data.draw(models(kind)), rows(kind)

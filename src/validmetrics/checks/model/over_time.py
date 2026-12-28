@@ -5,15 +5,16 @@ from __future__ import annotations
 from typing import Callable, Optional
 
 import numpy as np
+import pandas as pd
 from scipy import stats as sps
 
-from ...calc.dates import along, names_of_periods, timestamps
+from ...calc.dates import along, first_and_last, names_of_periods, timestamps
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
 from ...wording import fmt_value, in_points, not_counted
 from .base import ModelCheck
-from .per_row import each_row, yardstick
+from .per_row import each_row, why_not_judged, yardstick
 from .scoring import if_there, rows_used
 
 
@@ -48,31 +49,30 @@ class QualityOverTime(ModelCheck):
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)
-        when = timestamps(ctx.current.df[ctx.current.datetime][ctx.predictions.kept()])
-        dated = when.notna().to_numpy()
-        when, values = when[dated], values[dated]
+        every, kept = timestamps(ctx.current.df[ctx.current.datetime]), ctx.predictions.kept()
+        dated = every[kept].notna().to_numpy()
+        when, values = every[kept][dated], values[dated]
         if len(values) < 3 * self.min_rows or when.nunique() < 3:
-            raise Unavailable(f"Needs at least {3 * self.min_rows} dated rows")
-        first, last = when.min(), when.max()
-        t = along(when, first, last)
-        code = np.minimum((t * self.periods).astype(int), self.periods - 1)
+            enough = f"{3 * self.min_rows} rows with a date, a label and a prediction"
+            raise Unavailable(f"Needs at least {enough}")
+        starts, period_of, left_out = self._periods(every, ctx.has_label(), kept)
+        code = period_of[kept][dated]
         rows = np.bincount(code, minlength=self.periods)
         used = np.flatnonzero(rows >= self.min_rows)
         if len(used) < 2:
             raise Unavailable("Too few rows per period")
-        starts = names_of_periods(first, last, self.periods)
-        few = f"fewer than {self.min_rows} rows, which only count for the trend"
-        left_out = {start: few for start, n in zip(starts, rows) if 0 < n < self.min_rows}
 
         def average(v: np.ndarray) -> list:
-            return [[i, float(v[code == k].mean())] for i, k in enumerate(used)]
+            return [[int(k), float(v[code == k].mean())] for k in used]
 
         points, s, before = average(values), ctx.predictions.scored(), None
-        i, weakest = (min if stick.is_share else max)(points, key=lambda p: p[1])
+        lowest, weakest = (min if stick.is_share else max)(points, key=lambda p: p[1])
         if if_there(ctx.predictions.scored) is not None:
             before = float(each_row(ctx, self.cost, "reference").mean())
         both = {"Predicted": s.pred, "Actual": s.y} if ctx.task == "regression" else {}
         (_, start), (_, end) = points[0], points[-1]
+        # From the first to the last row with a score, because a line knows nothing beyond them.
+        t = along(when, when.min(), when.max())
         trend, decline = self._fitted(t, values, stick.is_share)
         return Measured(
             {
@@ -90,12 +90,38 @@ class QualityOverTime(ModelCheck):
             no_value={"relative_change": "the first period is at zero"},
             stick=stick,
             points=points,
-            periods=[starts[k] for k in used],
-            weakest=starts[used[i]],
+            periods=starts,
+            weakest=starts[lowest],
             before=before,
             averages={name: average(v[dated]) for name, v in both.items()},
             no_date=int((~dated).sum()),
         )
+
+    def _periods(self, when: pd.Series, labelled: np.ndarray, scored: np.ndarray) -> tuple:
+        """(how to write the start of each period, the period of every row, {what was not checked:
+        why}). They go from the first row with a label to the last, whether the model has an answer
+        for these or not."""
+        dated = when.notna().to_numpy()
+        known = when[dated & labelled]
+        first, last = known.min(), known.max()
+        place = np.full(len(when), np.nan)
+        place[dated] = along(when[dated], first, last) * self.periods
+        inside = (place >= 0) & (place <= self.periods)
+        code = np.where(inside, np.minimum(np.nan_to_num(place), self.periods - 1), -1).astype(int)
+        starts, left_out = names_of_periods(first, last, self.periods), {}
+        sizes = (
+            np.bincount(code[inside & which], minlength=self.periods)
+            for which in (inside, labelled, scored)
+        )
+        for start, *n in zip(starts, *sizes):
+            why = why_not_judged(self.min_rows, *n)
+            if why:
+                left_out[start] = f"{why}, which only count for the trend" if n[-1] else why
+        ends = zip(first_and_last(known), ("before", "after"), (-place, place - self.periods))
+        for end, side, beyond in ends:  # labels often arrive late
+            if (beyond > 1).sum() >= self.min_rows:
+                left_out[f"{side} {end}"] = "no labels"
+        return starts, code, left_out
 
     @staticmethod
     def _fitted(t, values, as_share: bool) -> tuple:
@@ -117,7 +143,7 @@ class QualityOverTime(ModelCheck):
         (word, fmt, _), points = found.stick, found.points
         series = [{"role": "current", "points": points}]
         if found.before is not None:
-            flat = [[0, found.before], [len(points) - 1, found.before]]
+            flat = [[0, found.before], [self.periods - 1, found.before]]
             name = f"{found.names.of('reference')} average"
             series.append({"name": name, "role": "reference", "points": flat})
         lowest = fmt_value(found.metrics["lowest_period"], fmt)

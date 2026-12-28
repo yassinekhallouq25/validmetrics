@@ -81,9 +81,10 @@ function tinyDist(d, high = TALL) {
 }
 
 // Where the points of a chart go in its copy, with a little room above and below.
-function tinyScale(series, high) {
+function tinyScale(series, high, labels) {
   const all = series.flatMap((q) => q.points),
-    [x0, x1] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))],
+    xs = labels ? [0, labels.length - 1] : all.map((p) => p[0]),
+    [x0, x1] = [Math.min(...xs), Math.max(...xs)],
     ys = all.map((p) => p[1]),
     [low, y1] = [Math.min(...ys), Math.max(...ys)],
     y0 = low >= 0 && low < y1 * 0.7 ? 0 : low; // as in the large one
@@ -99,8 +100,8 @@ const tinyLine = (q, at) =>
     stroke: colorOf(q),
     "stroke-width": 1.8,
   });
-function tinyLines(series, high = TALL) {
-  const at = tinyScale(series, high);
+function tinyLines(series, high = TALL, labels = null) {
+  const at = tinyScale(series, high, labels);
   return small(
     high,
     [...series].reverse().map((q) => tinyLine(q, at)),
@@ -111,7 +112,7 @@ function tinyLines(series, high = TALL) {
 const sketch = {
   dist: (b, high) => tinyDist(b.data, high),
   explorer: (b, high) => tinyDist(b.items[0].data, high),
-  line: (b, high) => tinyLines(b.series, high),
+  line: (b, high) => tinyLines(b.series, high, b.x_labels),
   beside: (b, high) => sketch[b.items[0].type]?.(b.items[0], high),
   points(b, high = TALL) {
     const at = tinyScale(b.series, high),

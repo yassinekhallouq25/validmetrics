@@ -12,7 +12,7 @@ from ...display import blocks as B
 from ...errors import Unavailable
 from ...wording import fmt_value, not_counted, small
 from .base import ModelCheck
-from .per_row import each_row, levels, named_column, yardstick
+from .per_row import each_row, levels, named_column, why_not_judged, yardstick
 from .scoring import rows_used
 
 
@@ -24,6 +24,7 @@ class _Group(NamedTuple):
     rows: int
     gap: float  # to the average, as a share. Above 0 is worse
     sure: bool  # whether chance does not explain the gap
+    answered: float  # the share of its labelled rows that has a prediction
 
 
 def _called(name: str, level: str) -> str:
@@ -78,21 +79,21 @@ class GroupFairness(ModelCheck):
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)
-        names = levels(*named_column(ctx, self.column), self.max_groups)
-        within = np.full(len(values), "")
+        names, kept = self._levels(ctx, self.column), ctx.predictions.kept()
+        within = np.full(len(names), "")
         if self.control is not None:
-            within = levels(*named_column(ctx, self.control), self.max_groups)
-            within = within.astype(str).to_numpy()
-        groups, left_out, counted = self._groups(values, names, within, stick.is_share)
+            within = self._levels(ctx, self.control).astype(str).to_numpy()
+        groups, left_out, counted = self._groups(ctx, values, names, within, stick.is_share)
         if not groups:
             where = "" if self.control is None else f" at the same level of {self.control}"
-            raise Unavailable(f"Needs two groups{where} with at least {self.min_rows} rows each")
+            each = f"at least {self.min_rows} rows each that have a label and a prediction"
+            raise Unavailable(f"Needs two groups{where} with {each}")
         worst = max([0.0, *(g.gap for g in groups if g.sure)])
         metrics = {"worst_gap": float(worst), "groups": len({g.name for g in groups})}
         rates, positive = {}, None
         if ctx.task == "classification" and len(ctx.classes) == 2 and self.control is None:
-            s, positive = ctx.predictions.scored(), ctx.classes[1]
-            rates = {g.name: self._rates(s, names == g.name, positive) for g in groups}
+            s, positive, named = ctx.predictions.scored(), ctx.classes[1], names[kept]
+            rates = {g.name: self._rates(s, named == g.name, positive) for g in groups}
             metrics.update(self._spread(rates))
         metrics.update(rows_used(ctx, counted), compared_rows=sum(g.rows for g in groups))
         return Measured(
@@ -106,27 +107,38 @@ class GroupFairness(ModelCheck):
             positive=positive,
         )
 
-    def _groups(self, values, names: pd.Series, within: np.ndarray, as_share: bool) -> tuple:
+    def _levels(self, ctx, column) -> pd.Series:
+        """The group of every row, also of those that can't be scored: a group for which the model
+        has no answers is one that nobody looked at."""
+        return levels(*named_column(ctx, column), self.max_groups, by=ctx.has_label())
+
+    def _groups(self, ctx, values, names: pd.Series, within: np.ndarray, as_share: bool) -> tuple:
         """(every group next to the others at its level, {one that can't be compared: why}, how many
         rows count for an average: those of a small group do as well)."""
+        kept, labelled = ctx.predictions.kept(), ctx.has_label()
         groups, left_out, counted = [], {}, 0
         for level in pd.unique(within):
             here = within == level
             masks = {str(name): here & (names == name).to_numpy() for name in names.cat.categories}
-            large = [name for name, mask in masks.items() if mask.sum() >= self.min_rows]
-            counted += here.sum() if len(large) > 1 else 0
-            for name, mask in masks.items():
-                if name in large and len(large) > 1:
-                    groups.append(_Group(level, name, *self._compare(values, mask, here, as_share)))
-                elif mask.any():
-                    few = f"fewer than {self.min_rows} rows"
-                    why = "no other group to compare it with" if name in large else few
-                    left_out[_called(name, level)] = why
+            rows = {
+                name: [int((mask & which).sum()) for which in (mask, labelled, kept)]
+                for name, mask in masks.items()
+            }
+            why = {name: why_not_judged(self.min_rows, *n) for name, n in rows.items()}
+            large = [name for name, n in rows.items() if n[-1] >= self.min_rows]
+            if len(large) == 1:
+                why[large[0]], large = "no other group to compare it with", []
+            left_out.update({_called(name, level): said for name, said in why.items() if said})
+            counted += int((here & kept).sum()) if large else 0
+            for name in large:
+                found = self._compare(values, masks[name][kept], here[kept], as_share)
+                _, known, answered = rows[name]
+                groups.append(_Group(level, name, *found, answered / known))
         return groups, left_out, counted
 
     @staticmethod
     def _compare(values, mask, here, as_share: bool) -> tuple:
-        """One group against the others at the same level: the end of a ``_Group``."""
+        """One group against the others at the same level: ``value`` to ``sure`` of a ``_Group``."""
         good = values if as_share else -values  # higher is better, for errors too
         mine, rest, usual = good[mask], good[here & ~mask], good[here].mean()
         n, behind, sure = len(mine), usual - mine.mean(), False
@@ -161,6 +173,9 @@ class GroupFairness(ModelCheck):
             pos = found.positive
             cols += [(f"Predicted {pos}", "pct"), (f"Recall of {pos}", "pct")]
             table = [[*row, *found.rates[row[0]]] for row in table]
+        if any(g.answered < 1 for g in groups):
+            cols += [("Rows with a prediction", "pct")]
+            table = [[*row, g.answered] for row, g in zip(table, groups)]
         lost = not_counted(found.metrics["missing_predictions"], "prediction")
         said = [*self._compared(found), self._other_gap(found), lost]
         chart = self._bars(found) if alone else self._grid(found)

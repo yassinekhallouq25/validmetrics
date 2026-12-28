@@ -301,7 +301,8 @@ class SegmentHeatmap(ModelCheck):
         x, y = self._features(ctx, frame[cols], good)
         kinds = dict(ctx.frames.kinds)
         for c in (c for c in (x, y) if c not in frame):  # you named one that is no such feature
-            frame[c], kinds[c] = named_column(ctx, c)
+            values_of_all, kinds[c] = named_column(ctx, c)
+            frame[c] = values_of_all[ctx.predictions.kept()].reset_index(drop=True)
             if kinds[c] not in (NUM, CAT):
                 what = KIND_WORDS[kinds[c]]
                 raise Unavailable(f"Needs numbers or categories, and {c} is a {what}")
