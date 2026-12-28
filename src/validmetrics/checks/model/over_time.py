@@ -11,7 +11,7 @@ from ...calc.dates import along, names_of_periods, timestamps
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
-from ...wording import fmt_value, not_counted
+from ...wording import fmt_value, in_points, not_counted
 from .base import ModelCheck
 from .per_row import each_row, yardstick
 from .scoring import if_there, rows_used
@@ -30,8 +30,13 @@ class QualityOverTime(ModelCheck):
     )
     requires = ("datetime", "label", "predictions")
     labels = {
-        "decline": ("Quality lost from start to end", "pct"),
+        "decline": ("Fitted loss of quality, relative to the average", "pct"),
         "lowest_period": ("Weakest period", "num"),
+        "first_period": ("First period", "num"),
+        "last_period": ("Last period", "num"),
+        "change": ("Last period minus the first", "num"),
+        "relative_change": ("The same, relative to the first period", "pct"),
+        "trend": ("Fitted change from start to end", "num"),
     }
 
     def __init__(self, periods: int = 12, min_rows: int = 20, cost: Optional[Callable] = None):
@@ -70,10 +75,21 @@ class QualityOverTime(ModelCheck):
         if if_there(ctx.predictions.scored) is not None:
             before = float(each_row(ctx, self.cost, "reference").mean())
         both = {"Predicted": s.pred, "Actual": s.y} if ctx.task == "regression" else {}
-        decline = self._decline(t, values, stick.is_share)
+        (_, start), (_, end) = points[0], points[-1]
+        trend, decline = self._fitted(t, values, stick.is_share)
         return Measured(
-            {"decline": decline, "lowest_period": weakest, **rows_used(ctx, rows[used].sum())},
+            {
+                "decline": decline,
+                "lowest_period": weakest,
+                "first_period": start,
+                "last_period": end,
+                "change": end - start,
+                "relative_change": (end - start) / start if start else None,
+                "trend": trend,
+                **rows_used(ctx, rows[used].sum()),
+            },
             coverage=Coverage("period", len(used), left_out),
+            no_value={"relative_change": "the first period is at zero"},
             stick=stick,
             points=points,
             periods=[starts[k] for k in used],
@@ -84,15 +100,20 @@ class QualityOverTime(ModelCheck):
         )
 
     @staticmethod
-    def _decline(t, values, as_share: bool) -> float:
-        """Share of the average lost from start to end, or 0 when chance could explain the trend.
+    def _fitted(t, values, as_share: bool) -> tuple:
+        """(how far a straight line goes from start to end, how much worse that is as a share of the
+        average). The second is 0 when chance could explain the line.
 
-        Measured on single rows, so it does not depend on how periods are cut.
+        It goes through single rows, so it does not depend on how periods are cut. A line can leave
+        the scale, and a share of right answers can't: it ends at 0% and at 100%.
         """
         fit, overall = sps.linregress(t, values), float(values.mean())
+        ends = np.clip([fit.intercept, fit.intercept + fit.slope], 0, 1 if as_share else None)
+        trend, worse = float(ends[1] - ends[0]), -fit.slope if as_share else fit.slope
         if not overall or not fit.pvalue < 0.01:
-            return 0.0
-        return float(max(0.0, (-fit.slope if as_share else fit.slope) / overall))
+            return trend, 0.0
+        lost = max(0.0, float(worse / overall))
+        return trend, min(1.0, lost) if as_share else lost
 
     def show(self, found):
         (word, fmt, _), points = found.stick, found.points
@@ -101,11 +122,8 @@ class QualityOverTime(ModelCheck):
             flat = [[0, found.before], [len(points) - 1, found.before]]
             name = f"{found.names.of('reference')} average"
             series.append({"name": name, "role": "reference", "points": flat})
-        decline, lowest = found.metrics["decline"], found.metrics["lowest_period"]
-        summary = f"{word} shows no steady decline."
-        if decline:
-            summary = f"{word} gets worse by {fmt_value(decline, 'pct')} from start to end."
-        summary += f" The weakest period starts {found.weakest}, at {fmt_value(lowest, fmt)}."
+        lowest = fmt_value(found.metrics["lowest_period"], fmt)
+        weakest = f"The weakest period starts {found.weakest}, at {lowest}."
         blocks = [B.line(f"{word} by period", series, y_fmt=fmt, x_labels=found.periods)]
         if found.averages:
             lines = [
@@ -114,4 +132,20 @@ class QualityOverTime(ModelCheck):
             ]
             title = "Predicted and actual over time"
             blocks.append(B.line(title, lines, x_labels=found.periods))
-        return Shown([summary, not_counted(found.no_date, "date")], blocks)
+        return Shown([self._went(found), weakest, not_counted(found.no_date, "date")], blocks)
+
+    @staticmethod
+    def _went(found) -> str:
+        """What happened between the first and the last period, when a trend is sure."""
+        (word, fmt, as_share), metrics = found.stick, found.metrics
+        start, end, change = (metrics[k] for k in ("first_period", "last_period", "change"))
+        if not metrics["decline"]:
+            return f"{word} shows no steady decline."
+        if change >= 0 if as_share else change <= 0:  # these two are no worse, but the others are
+            by = in_points(metrics["trend"]) if as_share else fmt_value(abs(metrics["trend"]), fmt)
+            return f"{word} gets worse over time, by {by} along a line fitted to all rows."
+        ends = f"{fmt_value(start, fmt)} in the first period and {fmt_value(end, fmt)} in the last"
+        more = f"{in_points(change)} less"
+        if not as_share:
+            more = f"{fmt_value(change / start, 'pct') if start else fmt_value(change, fmt)} more"
+        return f"{word} gets worse over time: {ends}, which is {more}."

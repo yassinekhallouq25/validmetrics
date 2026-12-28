@@ -58,6 +58,13 @@ def fmt_value(v: Any, fmt: str = "num") -> str:
     return f"{v:,.0f}" if 1000 <= abs(v) < 1e15 else f"{v:.3g}"
 
 
+def in_points(difference: float) -> str:
+    """How far apart two shares are, such as '12.5 percentage points'. With 12.5%, nobody knows of
+    what."""
+    n = fmt_value(abs(difference), "pct").rstrip("%")
+    return f"{n} percentage point{'' if n == '1' else 's'}"
+
+
 def fmt_ends(ends: Sequence[float], spread: float = math.inf) -> list:
     """The ends of ranges as people read them. Within one city, all latitudes are 48.9 in three
     digits, so there are more of them when it takes that to tell two ends apart.

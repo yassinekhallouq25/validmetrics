@@ -93,7 +93,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference |
 | `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
-| `QualityOverTime` | Does quality hold up from the first rows to the last? | Quality lost from start to end: warns at or above 10%, fails at or above 25% |
+| `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25% |
 | `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80% |
 | `SegmentHeatmap` | How does quality vary across two features at once? | For information |
 | `ConfusionMatrix` | Which classes get mistaken for which? | For information |

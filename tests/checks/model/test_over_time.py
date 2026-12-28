@@ -28,3 +28,49 @@ def test_periods_and_rows_that_do_not_count():
     assert res.status == "pass" and "10 rows have no date and don't count." in res.summary
     assert list(res.left_out.values()) == ["fewer than 20 rows"]
     assert len(res.blocks[0]["x_labels"]) == 11
+
+
+def in_order(n=1200, **columns):
+    """One row each hour, with a label for each."""
+    df = pd.DataFrame({"x": range(n), "when": pd.date_range("2026-01-01", periods=n, freq="60min")})
+    return df.assign(y=["a", "b"] * (n // 2)).assign(**columns)
+
+
+def test_a_change_of_accuracy_is_told_in_points():
+    df = in_order()
+    df["p"] = df["y"].where(df["x"] < 600, "c")
+    res = vm.QualityOverTime().run(ds(df, datetime="when", prediction="p"))
+    assert res.status == "fail" and res.summary.startswith(
+        "Accuracy gets worse over time: 100% in the first period and 0% in the last, which is "
+        "100 percentage points less."
+    )
+    found = res.metrics
+    assert (found["first_period"], found["last_period"]) == (1, 0)
+    assert found["change"] == found["relative_change"] == found["trend"] == -1
+    assert found["decline"] == 1  # a line leaves the scale here, and nothing is less than 0%
+
+
+def test_a_change_of_errors_is_told_as_a_share():
+    df = in_order(y=lambda d: d["x"] * 1.5, p=lambda d: d["x"] * 1.5 + 1 + d["x"] // 100)
+    res = vm.QualityOverTime().run(ds(df, datetime="when", prediction="p", task="regression"))
+    assert "error gets worse over time: 1 in the first period and 12 in the last" in res.summary
+    assert "which is 1100% more." in res.summary and res.metrics["relative_change"] == 11
+    assert res.metrics["trend"] == pytest.approx(12, abs=0.1)
+    free = df.assign(p=df["y"] + df["x"] // 100)  # nothing was wrong at first
+    res = vm.QualityOverTime().run(ds(free, datetime="when", prediction="p", task="regression"))
+    assert "0 in the first period and 11 in the last, which is 11 more." in res.summary
+    limited = vm.QualityOverTime().expect("relative_change", vm.lt(1))
+    res = limited.run(ds(free, datetime="when", prediction="p", task="regression"))
+    assert "because the first period is at zero" in res.summary
+
+
+def test_a_trend_that_the_first_and_the_last_period_do_not_show():
+    """Only these two are the other way round."""
+    df = in_order()
+    right = df["x"].between(100, 599) | (df["x"] >= 1100)
+    res = vm.QualityOverTime().run(
+        ds(df.assign(p=df["y"].where(right, "c")), datetime="when", prediction="p")
+    )
+    assert res.status == "fail" and res.metrics["change"] == 1 and res.metrics["trend"] < -0.3
+    line = "percentage points along a line fitted to all rows."
+    assert line in res.summary and "first period" not in res.summary
