@@ -7,6 +7,7 @@ from sklearn.metrics import f1_score
 
 import validmetrics as vm
 from samples import ds, frame, with_scores
+from validmetrics.checks.model.probabilities import _shortest
 
 
 def test_gains():
@@ -76,3 +77,20 @@ def test_single_class_loss():
     )
     assert r.metrics["log_loss"] == pytest.approx(-np.log(0.01))
     assert r.metrics["roc_auc"] is None and r.metrics["average_precision"] is None
+
+
+def test_the_best_threshold_is_short_and_picks_the_same_rows():
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 2000)
+    p = np.clip(rng.normal(0.4 + 0.2 * y, 0.15), 0, 1)
+    res = vm.ThresholdExplorer().run(yes_or_no(y, p))
+    best, every = res.metrics["best_f1_threshold"], [f1_score(y, p >= t) for t in np.unique(p)]
+    assert f1_score(y, p >= best) == pytest.approx(max(every)) == res.metrics["best_f1"]
+    assert len(str(best)) <= 6 and f"peaks at a threshold of {best}." in res.summary
+    for low, high, short in (
+        (0.31, 0.5, 0.5),
+        (0.31, 0.4999, 0.4),
+        (-1, 0.3, 0.0),
+        (0.2, 0.2001, 0.2001),
+    ):
+        assert _shortest(low, high) == short

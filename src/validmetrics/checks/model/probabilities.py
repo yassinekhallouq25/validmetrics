@@ -66,6 +66,17 @@ class _At(NamedTuple):
         return 2 * self.tp / max(1, 2 * self.tp + self.fp + self.fn)
 
 
+def _shortest(low: float, high: float) -> float:
+    """The number with the fewest digits above ``low`` and up to ``high``. As a threshold, any of
+    them picks the same rows."""
+    for digits in range(17):
+        step = 10.0**-digits
+        for v in (round(high, digits), round(high - step, digits)):
+            if low < v <= high:
+                return v
+    return high
+
+
 class ThresholdExplorer(ModelCheck):
     name = "Decision threshold"
     aka = "cutoff, class separation"
@@ -92,7 +103,8 @@ class ThresholdExplorer(ModelCheck):
         hits = np.bincount(codes, weights=y)
         tp = hits[::-1].cumsum()[::-1]
         f1 = 2 * tp / (y.sum() + counts[::-1].cumsum()[::-1])
-        best = at(float(levels[f1.argmax()]))
+        top = int(f1.argmax())
+        best = at(_shortest(float(levels[top - 1]) if top else -1.0, float(levels[top])))
         grid = set(np.round(np.linspace(0, 1, 101), 2))
         grid.add(best.threshold)
         if ctx.threshold is not None:
