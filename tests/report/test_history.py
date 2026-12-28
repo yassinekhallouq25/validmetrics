@@ -89,6 +89,8 @@ def test_a_broken_run_does_not_hide_the_others(tmp_path):
         "cut off": '{"name": "Weekly", "at": ',
         "something else": "[1, 2]",
         "no date": {**run, "at": "yesterday"},
+        "made at no time": {**run, "created": "bad"},
+        "odd meta": {**run, "meta": [1]},
         "no name": {k: v for k, v in run.items() if k != "name"},
         "no numbers": {**run, "checks": [{k: v for k, v in check.items() if k != "metrics"}]},
         "odd status": {**run, "checks": [{**check, "status": "fine"}]},

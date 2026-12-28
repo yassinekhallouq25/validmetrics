@@ -64,6 +64,10 @@ def as_run(run: dict) -> dict:
         )
     when = datetime.fromisoformat(run["at"])
     when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    if "created" in run:  # which tells the later one of two runs for the same date
+        datetime.fromisoformat(run["created"])
+    if not isinstance(run.get("meta") or {}, dict):
+        raise TypeError("meta is no dict")
     for c in run["checks"]:
         for part, kind in NEEDED.items():
             if not isinstance(c[part], kind):
