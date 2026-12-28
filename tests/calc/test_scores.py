@@ -7,7 +7,14 @@ from sklearn import metrics as M
 
 import validmetrics as vm
 from samples import ds, frame01
-from validmetrics.calc.scores import Chances, Scored, brier, classification_scores
+from validmetrics.calc.scores import (
+    Chances,
+    Scored,
+    brier,
+    classification_scores,
+    f1_noise,
+    fast_f1,
+)
 
 
 def as_scikit_learn(y, p) -> dict:
@@ -126,3 +133,12 @@ def test_scores_of_probabilities(classes):
         np.where(strange == "new", -np.log(1e-15), known).mean()
     )
     assert brier(strange, proba, classes) > brier(y, proba, classes) or size == 2
+
+
+def test_large_class_macro_f1():
+    y = np.repeat(np.arange(100), 3)
+    pred = y.copy()
+    pred[::4] = 0
+    assert fast_f1(y, pred, 100) == pytest.approx(M.f1_score(y, pred, average="macro"))
+    assert f1_noise(y, pred) > 0
+    assert f1_noise(y, y) == 0

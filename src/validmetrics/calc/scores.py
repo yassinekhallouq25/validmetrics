@@ -48,8 +48,16 @@ def codes(*arrays) -> list:
 
 def fast_f1(y: np.ndarray, p: np.ndarray, k: int) -> float:
     """Macro F1 for integer codes below k, over the classes that occur. Same as scikit-learn."""
-    table = np.bincount(y * k + p, minlength=k * k).reshape(k, k)
-    return float(_f1_of(table[None])[0])
+    return _weighted_f1(y, p, k, None)
+
+
+def _weighted_f1(y, p, k, weights):
+    """Macro F1 using only marginal counts and true positives."""
+    size = np.bincount(y, weights, minlength=k) + np.bincount(p, weights, minlength=k)
+    same = y == p
+    right = np.bincount(y[same], None if weights is None else weights[same], minlength=k)
+    seen = size > 0
+    return float((2 * right[seen] / size[seen]).mean()) if seen.any() else 0.0
 
 
 def _f1_of(tables: np.ndarray) -> np.ndarray:
@@ -64,11 +72,16 @@ def f1_noise(y, p, seed: int = 0, rows: int = 0, rounds: int = 200) -> float:
     """Standard error of macro F1: how much it would vary between samples of this size, or of so
     many ``rows``."""
     a, b, k = codes(y, p)
-    table, rows = np.bincount(a * k + b, minlength=k * k) / len(a), rows or len(a)
-    if k > 60:  # with so many classes the table gets too large to resample
-        right = np.trace(table.reshape(k, k))
-        return float(np.sqrt(max(1e-9, right * (1 - right)) / rows))
+    rows = rows or len(a)
     rng = np.random.default_rng(seed)
+    if k > 60:
+        # Resample only observed pairs, one replicate at a time.
+        pairs, counts = np.unique(a * k + b, return_counts=True)
+        true, pred = np.divmod(pairs, k)
+        probs = counts / counts.sum()
+        scores = [_weighted_f1(true, pred, k, rng.multinomial(rows, probs)) for _ in range(rounds)]
+        return float(np.std(scores))
+    table = np.bincount(a * k + b, minlength=k * k) / len(a)
     draws = rng.multinomial(rows, table / table.sum(), size=rounds)
     return float(_f1_of(draws.reshape(rounds, k, k)).std())
 
