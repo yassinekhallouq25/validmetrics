@@ -287,10 +287,13 @@ JSON = st.recursive(
 )
 ZONES = st.none() | st.timedeltas(timedelta(hours=-23), timedelta(hours=23)).map(timezone)
 TIMES = st.builds(lambda when, zone: when.replace(tzinfo=zone).isoformat(), st.datetimes(), ZONES)
+SOON = st.timedeltas(timedelta(minutes=2), timedelta(days=2))  # as from a clock that is wrong
+TIMES |= SOON.map(lambda ahead: (datetime.now(timezone.utc) + ahead).isoformat())
 KNOWN = st.dictionaries(TEXTS, JSON | st.lists(TEXTS, min_size=2, max_size=2), max_size=3)
 RECEIPTS = JSON | st.fixed_dictionaries({}, optional=dict(checked=JSON | TIMES, open=JSON | KNOWN))
 
 
+@pytest.mark.filterwarnings("ignore:The last message was about")
 @given(RECEIPTS)
 def test_no_receipt_silences_an_alert(receipt):
     """Whatever the file about a destination holds, a new alert gets there, and only once."""

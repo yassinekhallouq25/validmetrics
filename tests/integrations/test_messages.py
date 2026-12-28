@@ -1,6 +1,7 @@
 """Slack and email. Nothing leaves this machine here."""
 
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 from urllib.error import HTTPError
 
@@ -220,6 +221,7 @@ def test_a_receipt_in_another_form_does_not_stop_a_message(tmp_path, monkeypatch
     ],
     ids=str,
 )
+@pytest.mark.filterwarnings("ignore:The last message was about")
 def test_a_receipt_that_can_not_be_right_is_none(tmp_path, monkeypatch, receipt):
     data, post = frame01(200), MagicMock()
     monkeypatch.setattr(messages.request, "urlopen", post)
@@ -232,6 +234,35 @@ def test_a_receipt_that_can_not_be_right_is_none(tmp_path, monkeypatch, receipt)
     assert post.call_count == 1
     assert messages.to_slack(monitor.check(data, at="2026-01-03"), HOOK)
     assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
+
+
+@pytest.mark.parametrize("ahead", [timedelta(seconds=30), timedelta(hours=6), timedelta(days=9)])
+def test_the_clock_of_another_computer_holds_no_alert_back(tmp_path, monkeypatch, ahead):
+    """It told the channel of an open alert, and that this was hours from now."""
+    data, post = frame01(200), MagicMock()
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    suite = vm.Suite("Mine", [vm.BatchSize(), vm.MissingValues()])
+    monitor = vm.Monitor(data, history=tmp_path, suite=suite, after=1)
+
+    def last_said():
+        return json.loads(post.call_args.args[0].data)["text"]
+
+    empty = monitor.check(data.iloc[:0], at="2026-01-01")
+    assert messages.to_slack(empty, HOOK)
+    (receipt,) = (p for p in tmp_path.glob(".delivery-*") if not p.suffix)
+    kept = json.loads(receipt.read_text())
+    kept["checked"] = (datetime.now(timezone.utc) + ahead).isoformat()
+    receipt.write_text(json.dumps(kept))
+    gaps = monitor.check(data.assign(a=float("nan")), at="2026-01-02")
+    if ahead < timedelta(minutes=1):  # so little that nothing tells which of them came first
+        assert not messages.to_slack(gaps, HOOK)
+        return
+    with pytest.warns(UserWarning, match="One of your clocks is wrong"):
+        assert messages.to_slack(gaps, HOOK)
+    assert "- Missing values" in last_said() and "Fine again: Batch size" in last_said()
+    # From now on the date is right again, so an older result has nothing to say.
+    assert not messages.to_slack(gaps, HOOK) and not messages.to_slack(empty, HOOK)
+    assert post.call_count == 2
 
 
 @pytest.mark.parametrize("folder", [True, False])

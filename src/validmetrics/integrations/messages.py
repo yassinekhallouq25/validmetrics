@@ -10,6 +10,7 @@ import hashlib
 import json
 import smtplib
 import ssl
+import warnings
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,7 @@ from ..report.history import Folder
 from ..report.locks import alone
 
 WAIT = 15  # seconds
+AHEAD = timedelta(minutes=1)  # so much can the clocks of two computers differ
 NEVER = datetime.min.replace(tzinfo=timezone.utc)
 
 
@@ -70,17 +72,22 @@ def _told(receipt: Path) -> tuple:
     """(when that was checked which a destination heard of last, the alerts that it knows of).
 
     A receipt that can't be right counts as none, because to hear of an alert twice is better than
-    never.
+    never. When only its date can't be, nothing counts as older than that message. Or no alert would
+    get through until that time has come.
     """
     try:
         kept = json.loads(receipt.read_text(encoding="utf8"))
         last = datetime.fromisoformat(kept["checked"]) if "checked" in kept else NEVER
-        in_time = last <= datetime.now(timezone.utc) + timedelta(days=1)  # clocks can differ
-        if in_time and _are_alerts(kept["open"]):
-            return last, kept["open"]
+        is_ahead = last - datetime.now(timezone.utc) > AHEAD
+        if not _are_alerts(kept["open"]):
+            return NEVER, {}
     except (OSError, KeyError, TypeError, ValueError):
-        pass
-    return NEVER, {}
+        return NEVER, {}
+    if is_ahead:
+        about = f"The last message was about a check from {last:%d %b %Y %H:%M %Z}, which is still"
+        warnings.warn(f"{about} to come. One of your clocks is wrong", stacklevel=5)
+        last = NEVER
+    return last, kept["open"]
 
 
 def _are_alerts(known: Any) -> bool:
