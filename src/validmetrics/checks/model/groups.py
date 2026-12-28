@@ -196,7 +196,7 @@ class GroupFairness(ModelCheck):
             chance = "" if low.sure else "The gap is within what chance explains."
             return [f"{here}{said}, at {fmt_value(low.value, fmt)}.", chance]
         least, most = (at(groups, key=lambda g: g.value) for at in (min, max))
-        if most.value - least.value < 1e-9 * max(1.0, abs(most.value)):
+        if most.value - least.value <= 1e-9 * abs(most.value):
             return [f"{word} is the same for every group, {fmt_value(most.value, fmt)}."]
         ends = " and ".join(
             f"{fmt_value(g.value, fmt)} where {self.control} is {g.level}" for g in (least, most)

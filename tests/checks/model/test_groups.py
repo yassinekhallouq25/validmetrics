@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
 from samples import BAD, ds, frame
@@ -123,3 +124,15 @@ def test_equal_groups_at_levels_that_differ():
     # A group is weakest among those next to it, and not in all of the data.
     worse = summary(first & ((df["g"] == "A") | (df.index % 4 == 1)), control="shop")
     assert worse.startswith("Where shop is One, accuracy is weakest for B, at 50%.")
+
+
+@pytest.mark.parametrize("unit", [1, 1e-12, 1e12])
+def test_levels_with_errors_of_another_size(unit):
+    """In each shop, both groups are off by the same. In the second one that is twice as much."""
+    df = pd.DataFrame({"g": ["A", "B"] * 100, "shop": ["One"] * 100 + ["Two"] * 100, "y": 0.0})
+    df["p"] = df["shop"].map({"One": unit, "Two": 2 * unit})
+    data = ds(df, prediction="p", task="regression")
+    res = vm.GroupFairness("g", control="shop").run(data)
+    assert res.status == "pass" and "It differs between the levels: " in res.summary
+    alone = vm.GroupFairness("g").run(data)
+    assert alone.summary.startswith("Mean absolute error is the same for every group, ")
