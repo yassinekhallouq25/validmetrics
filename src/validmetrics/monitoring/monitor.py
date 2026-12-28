@@ -116,6 +116,8 @@ class Monitor:
         return Watched(
             report,
             *alert_state(runs, self.after),
+            self.history.store,
+            runs[-1]["at"],
         )
 
     def overdue(self, now=None) -> str:
@@ -179,6 +181,8 @@ class Watched:
     alerts: List[Alert] = field(default_factory=list)
     cleared: List[str] = field(default_factory=list)
     unresolved: dict = field(default_factory=dict)
+    _store: Any = field(default=None, repr=False)
+    _at: str = ""
 
     @property
     def pending(self) -> List[str]:

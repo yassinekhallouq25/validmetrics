@@ -1,10 +1,12 @@
 """Slack and email. Nothing leaves this machine here."""
 
 import json
+from unittest.mock import MagicMock
 from urllib.error import HTTPError
 
 import pytest
 
+import validmetrics as vm
 from samples import frame01
 from validmetrics import integrity_suite
 from validmetrics.integrations import messages
@@ -85,3 +87,45 @@ def test_email(result, monkeypatch):
     assert to == "a@example.com, b@example.com" and subject == "Data quality: 1 alert"
     assert "Price < 0 & so" in body
     assert not messages.to_email(Watched(result.report), "a@example.com", **settings)
+
+
+def test_folder_delivery_retries_and_deduplicates(tmp_path, monkeypatch):
+    data = frame01(200)
+
+    def batch(day):
+        m = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Volume", [vm.BatchSize()]))
+        return m.check(data.iloc[:0], at=day)
+
+    post = MagicMock(side_effect=[HTTPError(HOOK, 503, "unavailable", {}, None), MagicMock()])
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    with pytest.raises(ConnectionError):
+        messages.to_slack(batch("2025-01-01"), HOOK)
+    assert messages.to_slack(batch("2025-01-02"), HOOK)
+    assert not messages.to_slack(batch("2025-01-02"), HOOK)
+    assert post.call_count == 2
+    server = MagicMock()
+    server.return_value.__enter__.return_value.send_message.side_effect = [OSError(), {}]
+    monkeypatch.setattr(messages.smtplib, "SMTP", server)
+
+    def email():
+        return messages.to_email(batch("2025-01-01"), "you@example.com", "me@example.com", "smtp")
+
+    with pytest.raises(OSError):
+        email()
+    assert email() and not email()
+
+
+def test_recovery_only_reaches_destinations_that_received_opening(tmp_path, monkeypatch):
+    data = frame01(200)
+    monitor = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Volume", [vm.BatchSize()]))
+    incident = monitor.check(data.iloc[:0], at="2025-01-01")
+    recovered = monitor.check(data, at="2025-01-02")
+    post = MagicMock(side_effect=[OSError("offline"), MagicMock(), MagicMock()])
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    with pytest.raises(OSError):
+        messages.to_slack(incident, HOOK)
+    assert messages.to_slack(incident, HOOK + "2")
+    assert not messages.to_slack(recovered, HOOK)
+    assert messages.to_slack(recovered, HOOK + "2")
+    assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
+    assert post.call_count == 3

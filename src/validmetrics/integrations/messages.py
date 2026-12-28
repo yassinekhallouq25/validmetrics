@@ -1,22 +1,64 @@
 """Send the alerts of a batch to people, by Slack or email.
 
-Nothing is sent when nothing changed since the batch before, so that a message always means
-something. The text names columns and numbers, but never holds rows of your data.
+Folder history tracks successful deliveries. Other stores send on state changes.
+The text names columns and numbers, but never holds rows of your data.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import smtplib
 import ssl
+from contextlib import contextmanager
+from dataclasses import replace
 from email.message import EmailMessage
 from typing import Optional, Sequence, Union
 from urllib import request
 from urllib.error import URLError
 
 from ..monitoring import Watched
+from ..report.history import Folder
 
 WAIT = 15  # seconds
+
+
+@contextmanager
+def _delivery(result, destination, always):
+    """Keep the last successfully sent incident state per suite and destination."""
+    store = result._store
+    if not isinstance(store, Folder):
+        yield result if always or result.is_news else None
+        return
+    token = json.dumps([result.report.name, destination]).encode()
+    name = ".delivery-" + hashlib.sha256(token).hexdigest()
+    receipt = store.path / name
+    with store.exclusive(name + ".lock"):
+        previous = json.loads(receipt.read_text(encoding="utf8")) if receipt.exists() else None
+        current = {key: list(value) for key, value in result.unresolved.items()}
+        if (
+            not always
+            and previous is not None
+            and (result._at < previous["at"] or current == previous["open"])
+        ):
+            yield None
+            return
+        if not always and previous is None and not current:
+            yield None
+            return
+        # A destination can miss an opening or a recovery. Report only changes
+        # relative to the incidents that this destination actually received.
+        delivered = previous["open"] if previous else {}
+        closed = [v[0] for k, v in delivered.items() if k not in current]
+        alerts = [
+            replace(a, is_new=delivered.get(a.key) != current.get(a.key)) for a in result.alerts
+        ]
+        yield replace(result, cleared=closed, alerts=alerts)
+        # A failed send raises at yield and leaves the previous receipt untouched.
+        if previous is None or result._at >= previous["at"]:
+            pending = store.path / (name + ".tmp")
+            pending.write_text(json.dumps({"at": result._at, "open": current}), encoding="utf8")
+            pending.replace(receipt)
 
 
 def to_slack(result: Watched, webhook: str, link: str = "", always: bool = False) -> bool:
@@ -27,8 +69,13 @@ def to_slack(result: Watched, webhook: str, link: str = "", always: bool = False
     link:    where people can open the report
     always:  also post when nothing changed
     """
-    if not (always or result.is_news):
-        return False
+    with _delivery(result, ["slack", webhook], always) as send:
+        if not send:
+            return False
+        return _post(send, webhook, link)
+
+
+def _post(result, webhook, link):
     if not webhook.startswith("https://"):
         raise ValueError("webhook must be an address that starts with https://")
     text = result.message(link)
@@ -59,8 +106,14 @@ def to_email(
     host, port, user, password: of your mail server. Read the password from the environment
     link, always: as in ``to_slack``
     """
-    if not (always or result.is_news):
-        return False
+    recipients = [to] if isinstance(to, str) else sorted(to)
+    with _delivery(result, ["email", host, port, sender, recipients], always) as send:
+        if not send:
+            return False
+        return _mail(send, to, sender, host, port, user, password, link)
+
+
+def _mail(result, to, sender, host, port, user, password, link):
     text = result.message(link)
     mail = EmailMessage()
     mail["Subject"] = " ".join(text.partition("\n")[0].split())
@@ -70,5 +123,6 @@ def to_email(
         server.starttls(context=ssl.create_default_context())
         if user:
             server.login(user, password or "")
-        server.send_message(mail)
+        if server.send_message(mail):
+            raise ConnectionError("Mail server refused some recipients")
     return True
