@@ -17,6 +17,8 @@ import pytest
 import validmetrics as vm
 from samples import ds, frame
 from validmetrics.calc.dates import names_of_periods
+from validmetrics.calc.describe import statistics
+from validmetrics.calc.drift import METHODS, measure_drift
 from validmetrics.calc.values import GAP
 from validmetrics.checks.model.per_row import levels
 from validmetrics.core.limits import verdict
@@ -153,6 +155,19 @@ def test_a_drift_measure_of_yours_gets_one_verdict_everywhere(score, limit):
         drifted = score >= limit if limit else score > 0
         assert [r.status != "pass" for r in found] == [drifted] * 3, found
     assert all(json.loads(r._as_report().to_json()) for r in found)
+
+
+NUMERIC = st.sampled_from(["auto", *(k for k, m in METHODS.items() if "num" in m.kinds)])
+
+
+@given(NUMERIC, st.integers(-960, 960), st.sampled_from([0, 0.3, 2]), st.integers(0, 99))
+def test_drift_and_averages_do_not_depend_on_the_unit(method, power, shift, seed):
+    rng = np.random.default_rng(seed)
+    a, b = pd.Series(rng.normal(size=200)), pd.Series(rng.normal(shift, 1, 90))
+    unit = 2.0**power  # which changes no digit
+    assert measure_drift(a, b, "num", method) == measure_drift(a * unit, b * unit, "num", method)
+    one, other = statistics(a), statistics(a * unit)
+    assert other["mean"] == one["mean"] * unit and other["std"] == one["std"] * unit
 
 
 @given(st.lists(st.floats(), min_size=3, max_size=3))

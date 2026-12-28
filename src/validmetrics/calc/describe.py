@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
-from .values import finite, tally
+from .values import finite, near_one, tally
 
 
 def statistics(s: pd.Series, quantiles=()) -> dict:
@@ -23,9 +23,11 @@ def statistics(s: pd.Series, quantiles=()) -> dict:
         return out
     v = finite(s)
     if len(v):
+        (near,), power = near_one(v)
+        spread = near.std(ddof=1) if v.min() < v.max() else 0.0  # no 1e-17 by rounding
         out.update(
-            mean=float(v.mean()),
-            std=float(v.std(ddof=1)) if v.min() < v.max() else 0.0,  # no 1e-17 by rounding
+            mean=float(np.ldexp(near.mean(), power)),
+            std=float(np.ldexp(spread, power)),
             min=float(v.min()),
             max=float(v.max()),
             sum=float(v.sum()),

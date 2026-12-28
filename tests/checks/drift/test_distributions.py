@@ -57,6 +57,24 @@ def test_all_drift_checks_agree_at_the_limit(score, limit, drifted):
         assert (stable not in res.summary) == drifted, res.summary
 
 
+@pytest.mark.parametrize("unit", [1e-300, 1e-200, 1, 1e200, 1e300])
+def test_the_unit_does_not_matter(unit):
+    """A float has no room for the square of 1e200, and that of 1e-200 is 0 to it. So a column that
+    had moved was fine, or one that had not moved had drifted."""
+    old, moved = frame(400, seed=1), frame(400, seed=1, shift=2.0)
+    for df in (old, moved):
+        df[["a", "b"]] *= unit
+    same = old.sample(frac=1, random_state=0)
+    for method in ("auto", "wasserstein", "energy", "t_test", "mmd"):
+        check = vm.FeatureDrift(method, columns=["a", "b"])
+        assert check.run(ds(same), ds(old)).status == "pass", method
+        res = check.run(ds(moved), ds(old))
+        assert res.status == "fail" and res.metrics["drifted_features"] == 1, method
+    res = vm.StatisticsChange().run(ds(moved), ds(old))
+    assert res.metrics["mean_shift.a"] == pytest.approx(2, abs=0.25)
+    assert res.metrics["std.a"] == pytest.approx(unit, rel=0.15)
+
+
 def test_unique_names_are_no_drift():
     """The order of the rows must not leak into the codes of categories."""
     df = frame(1000).assign(name=[f"customer {i:04d}" for i in range(1000)])

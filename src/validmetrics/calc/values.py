@@ -65,6 +65,16 @@ def finite(s: pd.Series) -> np.ndarray:
     return v[np.isfinite(v)]
 
 
+def near_one(*samples: np.ndarray) -> tuple:
+    """(the samples in a unit where their largest number is about 1, the power of 2 of that unit).
+
+    A float has no room for the square of 1e200, and takes that of 1e-200 for 0. So whatever works
+    with squares, such as a spread, needs this first. To divide by a power of 2 changes no digit.
+    """
+    power = int(np.frexp(max(np.abs(v).max() for v in samples))[1])
+    return [np.ldexp(v, -power) for v in samples], power
+
+
 def infinities(s: pd.Series) -> dict:
     """How many values are infinite, by their name. Usually the result of a division by zero."""
     v = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float, na_value=np.nan)

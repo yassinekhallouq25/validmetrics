@@ -15,7 +15,7 @@ from . import distances as D
 from . import significance as S
 from .counts import binned, counts_of
 from .kinds import CAT, NUM
-from .values import categories, finite, number_or_none, shown
+from .values import categories, finite, near_one, number_or_none, shown
 
 # ---- the methods. To add one, write a distance or a test, and give it a line here ----
 
@@ -170,7 +170,10 @@ def measure_drift(
 
 
 def _as_wanted(how: Method, kind: str, a, b) -> tuple:
-    """Both samples as the method gets them: single values, or rows per bin or category."""
+    """Both samples as the method gets them: single values, or rows per bin or category. None of
+    them depends on the unit of the values."""
+    if kind == NUM:
+        (a, b), _ = near_one(a, b)
     if not how.counts:
         return a, b
     if kind == NUM:
