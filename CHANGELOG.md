@@ -4,7 +4,7 @@
 
 Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite or missing, a reference with nothing to compare with, batches that come late, messages that get lost. There are no new checks. On ordinary data, all verdicts are the same as before.
 
-**If your model leaves out some rows, make your `Reference` again.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass.
+**Make your `Reference` again if your model leaves out some rows.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass. Do the same if you use `every=` and one week of your training data has hardly any labels: that week could make any score normal.
 
 **No answer is not a good answer**
 
@@ -17,9 +17,10 @@ Another search for mistakes, this time at the edges: models that have no answer 
 **A few rows don't speak for all**
 
 - With 200 predictions and two probabilities, a limit on ROC AUC held and `Calibration` passed. `MultilabelQuality` passed on one right answer when the other 99 rows had no prediction.
-- Where a score is judged, by your limit or against the reference, 95% of the rows with a label have to be behind it now, or the check warns. To allow more: `.expect("prediction_coverage", vm.gte(0.8))`.
+- Where a score is judged, by your limit or against the reference, 95% of the rows with a label have to be behind it now, or the check warns. A metric of your own goes by the rows that your function got. And a limit that compares with the reference needs 95% of the rows there too. To allow more gaps: `.expect("prediction_coverage", vm.gte(0.8))`.
 - All checks that score rows say how many have no prediction, and tell how many are behind their score, under the same names: `evaluated_rows`, `prediction_coverage`, `proba_coverage` and others. [What a pass covers](docs/CHECKS.md#what-a-pass-covers) has the list.
-- `PredictionDrift` was skipped when a batch came without probabilities, although it had predictions. It compares the predicted classes then.
+- `PredictionDrift` was skipped when a batch came without probabilities, although it had predictions. It compares the predicted classes then. And it warns when fewer than 95% of the rows on one side have a prediction.
+- With `Reference(..., every="7D")`, one week with four labels in it could make an F1 of 0 normal, and after that no batch was ever too bad. Now a normal score is only learned from weeks with at least 30 scored rows.
 - Rows whose true value is 0 have no percentage error, so a limit on `mape` could rest on a single row. It warns about them now.
 - `SampleSize` looks at the size of the reference too.
 
@@ -51,6 +52,7 @@ Another search for mistakes, this time at the edges: models that have no answer 
 - `ThresholdExplorer` only tried 0, 0.01, 0.02 and so on. Now it finds the best threshold among all probabilities.
 - `ConflictingLabels` took a missing prediction for another class.
 - A batch with a single class has a log loss now, and `StatisticsChange` shows the averages of a column that was constant before.
+- A limit such as `.expect("reference_f1", vm.gte(0.8))` ended in an error when there was no reference. It counts as not tested now.
 
 **The report says what is**
 
