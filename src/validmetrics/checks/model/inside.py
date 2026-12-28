@@ -15,7 +15,7 @@ from ...calc.scores import f1, rmse
 from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
-from ...wording import fmt_value, plural
+from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
 
 
@@ -41,14 +41,26 @@ class FeatureImportance(ModelCheck):
         ds, classify = ctx.current, ctx.task == "classification"
         df = ctx.sample(ctx.labelled(), self.sample)
         X = ctx.sample(ctx.inputs(labelled=True), self.sample).reset_index(drop=True)
-        y = ctx.target.comparable(df[ds.label])
+        # Only ``predict`` is needed, so any wrapper object works, not just scikit-learn models.
+        said, there = ctx.predictions.answers(X)
+        if not there.any():
+            raise Unavailable("The model has no prediction for any row")
+        y, said = ctx.target.comparable(df[ds.label])[there], said[there]
+        X, unanswered = X[there].reset_index(drop=True), int((~there).sum())
 
-        def score(table):
-            # Only ``predict`` is needed, so any wrapper object works, not just scikit-learn models.
-            p, _ = ctx.predictions.answers(table)
-            return f1(y, p) if classify else -rmse(y, p)
+        def score(p, rows):
+            return f1(y[rows], p[rows]) if classify else -rmse(y[rows], p[rows])
 
-        base, rng = score(X), np.random.default_rng(ctx.seed)
+        base, rng = score(said, slice(None)), np.random.default_rng(ctx.seed)
+
+        def drop(mixed: pd.DataFrame) -> float:
+            """How much worse the answers get, in the rows that still have one."""
+            now, still = ctx.predictions.answers(mixed)
+            if not still.any():
+                raise Unavailable("The model has no prediction when a feature is shuffled")
+            before = base if still.all() else score(said, still)
+            return before - score(now, still)
+
         features, wanted = [], set(ds.features)
         kinds = {c: ctx.kinds.get(c) or ds.kind(c) for c in ds.inputs}
         for group in self._repeats(df[ds.inputs], kinds):
@@ -59,7 +71,7 @@ class FeatureImportance(ModelCheck):
                 mixed, order = X.copy(), rng.permutation(len(X))
                 for c in group:
                     mixed[c] = X[c].take(order).reset_index(drop=True)
-                runs.append(base - score(mixed))
+                runs.append(drop(mixed))
             spread = np.std(runs, ddof=1) / np.sqrt(len(runs)) if len(runs) > 1 else 0.0
             lost = float(np.mean(runs))
             # Shuffling an irrelevant feature still moves the score a little, so compare with that.
@@ -73,7 +85,7 @@ class FeatureImportance(ModelCheck):
         features.sort(key=lambda f: -f.lost)
         unused = sum(not f.is_used for f in features)
         metrics = {"unused_features": unused, "top_importance": features[0].lost}
-        return Measured(metrics, features=features, classify=classify)
+        return Measured(metrics, features=features, classify=classify, unanswered=unanswered)
 
     @staticmethod
     def _repeats(X: pd.DataFrame, kinds: dict, limit: float = 0.9) -> list:
@@ -114,7 +126,7 @@ class FeatureImportance(ModelCheck):
             )
         items = [B.item(str(f.name), max(0.0, f.lost)) for f in features[:20]]
         chart = B.bars("Feature importance", items, "num", features=True, note=note)
-        return Shown(summary, [chart], notes)
+        return Shown([summary, not_counted(found.unanswered, "prediction")], [chart], notes)
 
 
 class TrainingCurve(ModelCheck):

@@ -22,6 +22,46 @@ def test_importance_of_repeated_features():
     assert m.metrics["unused_features"] == 1
 
 
+class Answers:
+    """A model that is one function."""
+
+    def __init__(self, predict):
+        self.predict = predict
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_importance_counts_the_rows_with_an_answer(task):
+    """It is that of the data without the others."""
+    df = frame(800)
+    amounts = task == "regression"
+
+    def predict(X):
+        score = X["a"] + X["b"] / 2
+        known = score if amounts else np.where(score > 0, "yes", "no")
+        return np.where(X["g"] == "x", np.nan if amounts else None, known)
+
+    def importance(rows):
+        data = ds(rows.assign(y=rows["a"]) if amounts else rows, task=task)
+        return vm.FeatureImportance().run(data, model=Answers(predict))
+
+    some, all_known = importance(df), importance(df[df["g"] != "x"])
+    assert some.metrics == all_known.metrics and some.metrics["top_importance"] > 0.1
+    gaps = (df["g"] == "x").sum()
+    assert some.summary == f"{all_known.summary} {gaps} rows have no prediction and don't count."
+
+
+@pytest.mark.parametrize("when", ["never", "in order"])
+def test_importance_needs_answers(when):
+    df = frame(300).sort_values("a", ignore_index=True)
+
+    def predict(X):
+        there = when != "never" and X["a"].is_monotonic_increasing
+        return np.where(X["a"] > 0, "yes", "no") if there else np.full(len(X), None)
+
+    res = vm.FeatureImportance().run(ds(df), model=Answers(predict))
+    assert res.status == "skip" and res.summary.startswith("The model has no prediction ")
+
+
 @pytest.mark.parametrize("kind", ["sklearn", "hist", "xgboost", "lightgbm"])
 def test_training_curve(kind):
     rng = np.random.default_rng(0)
