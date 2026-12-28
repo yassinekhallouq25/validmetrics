@@ -85,3 +85,11 @@ def test_averages_before_and_now():
     assert vm.StatisticsChange().run(ds(cur), ds(ref)).status == "info"
     empty = vm.StatisticsChange().run(ds(cur.assign(b=np.nan)), ds(ref.assign(b=np.nan)))
     assert empty.metrics["missing.b"] == empty.metrics["reference_missing.b"] == 1
+
+
+def test_constant_reference_has_a_mean():
+    result = vm.StatisticsChange().run(
+        pd.DataFrame({"x": range(200)}), pd.DataFrame({"x": [0] * 200})
+    )
+    assert result.metrics["mean.x"] == 99.5 and result.metrics["reference_mean.x"] == 0
+    assert result.metrics["mean_shift.x"] is None and "zero" in result.summary
