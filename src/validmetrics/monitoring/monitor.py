@@ -145,7 +145,7 @@ class Monitor:
 
     def _runs(self, before: pd.Timestamp) -> List[dict]:
         """The runs for earlier dates, the oldest first."""
-        return [r for r in self.history.latest(self.suite.name) if utc(r["at"]) < before]
+        return [r for r in self.history.monitoring_runs(self.suite.name) if utc(r["at"]) < before]
 
     def _for(self, runs: List[dict], at) -> Suite:
         """The suite, with what its checks need to know about earlier batches."""
@@ -214,7 +214,7 @@ class AlertRaised(AssertionError):
 
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    runs, every = history.latest(name), length_of_time(every)
+    runs, every = history.latest(name, strict=True), length_of_time(every)
     if not runs:
         return "No batch has come yet."
     last, now = utc(runs[-1]["local"]), utc(now or datetime.now(timezone.utc))

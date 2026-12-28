@@ -23,6 +23,7 @@ class Folder:
 
     def __init__(self, path):
         self.path = Path(path)
+        self._summaries = {}
 
     def __str__(self) -> str:
         return str(self.path)
@@ -39,6 +40,28 @@ class Folder:
                 return target
             except FileExistsError:
                 n += 1
+
+    def monitoring_runs(self, name):
+        """Cache only the fields needed to reconstruct alerts and batch baselines."""
+        updated = {}
+        for path in sorted(self.path.glob("*.json")):
+            stat = path.stat()
+            stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+            if path in self._summaries and self._summaries[path][0] == stamp:
+                updated[path] = self._summaries[path]
+                continue
+            try:
+                run = as_run(json.loads(path.read_text(encoding="utf-8")))
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                raise ValueError(f"Unreadable history: {path} ({exc})") from exc
+            fields = ("key", "id", "status", "name", "certain")
+            summary = {k: run[k] for k in ("at", "local", "name", "created", "tags") if k in run}
+            summary["checks"] = [{k: c.get(k) for k in fields} for c in run["checks"]]
+            meta = run.get("meta") or {}
+            summary["meta"] = {k: meta.get(k) for k in ("newest", "current_rows")}
+            updated[path] = stamp, summary
+        self._summaries = updated
+        return _latest([r for _, r in updated.values() if r["name"] == name])
 
     def read(self) -> Iterator[Tuple[str, str]]:
         """(where it is, the text) of each."""
@@ -75,7 +98,7 @@ class History:
 
     # ---- reading ----
 
-    def runs(self, name: Optional[str] = None) -> List[dict]:
+    def runs(self, name: Optional[str] = None, *, strict=False) -> List[dict]:
         """Stored runs, oldest first. ``name`` keeps only runs of that suite."""
         out = []
         for place, text in self.store.read():
@@ -84,17 +107,21 @@ class History:
             except (ValueError, KeyError, TypeError, AttributeError) as e:
                 # One bad file must not hide all others.
                 why = f"{type(e).__name__}: {e}"
+                if strict:
+                    raise ValueError(f"Unreadable history: {place} ({why})") from e
                 warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
         return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
 
-    def latest(self, name: Optional[str] = None) -> List[dict]:
+    def latest(self, name: Optional[str] = None, *, strict=False) -> List[dict]:
         """One run per date, oldest first. A second one for the same date takes the place of the
         first, so a job can safely run again. With other ``tags``, both of them stay."""
-        by_date = {}
-        for r in sorted(self.runs(name), key=lambda r: r.get("created", "")):
-            tags = json.dumps(r.get("tags") or {}, sort_keys=True)
-            by_date[r["name"], r["at"], tags] = r
-        return sorted(by_date.values(), key=lambda r: r["at"])
+        return _latest(self.runs(name, strict=strict))
+
+    def monitoring_runs(self, name):
+        """Compact history for a monitor. Other backends use the normal strict reader."""
+        if type(self.store) is Folder:
+            return self.store.monitoring_runs(name)
+        return self.latest(name, strict=True)
 
     def __len__(self) -> int:
         return sum(1 for _ in self.store.read())
@@ -126,3 +153,11 @@ class History:
         if not runs:
             raise ValueError(f"No runs stored in {self.store}")
         return over_time(runs, compact)
+
+
+def _latest(runs):
+    by_date = {}
+    for r in sorted(runs, key=lambda r: r.get("created", "")):
+        tags = json.dumps(r.get("tags") or {}, sort_keys=True)
+        by_date[r["name"], r["at"], tags] = r
+    return sorted(by_date.values(), key=lambda r: r["at"])

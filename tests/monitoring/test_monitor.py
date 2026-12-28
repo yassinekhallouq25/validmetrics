@@ -174,3 +174,11 @@ def test_an_alert_waits_for_its_recovery(tmp_path):
     with pytest.raises(AlertRaised):
         recovering.raise_if_alert(include_pending=True)
     assert monitor.check(data, at="2025-01-04").cleared
+
+
+def test_a_history_that_cannot_be_read(tmp_path):
+    data = frame01(200)
+    monitor = vm.Monitor(data, suite=vm.Suite("Gaps", [vm.MissingValues()]), history=tmp_path)
+    (tmp_path / "bad.json").write_text("{")
+    with pytest.raises(ValueError, match="bad.json"):
+        monitor.check(data)

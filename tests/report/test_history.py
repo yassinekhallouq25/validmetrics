@@ -153,3 +153,22 @@ def test_exports_have_a_version_and_all_that_a_page_needs(tmp_path):
     for check, result in zip(run["checks"], rep.results):
         assert (check["key"], check["weight"]) == (result.key, result.weight)
         assert set(check["labels"]) == set(check["metrics"])
+
+
+def test_monitor_cache_refreshes_replaced_and_removed_files(tmp_path, monkeypatch):
+    hist = vm.History(tmp_path)
+    report = vm.Suite("Daily", [vm.MissingValues()]).run(frame01())
+    path = hist.add(report)
+    assert hist.monitoring_runs("Daily")[0]["checks"][0]["status"] == "pass"
+    with monkeypatch.context() as patch:
+
+        def unexpected(*args, **kwargs):
+            raise AssertionError("Re-read unchanged history")
+
+        patch.setattr(type(path), "read_text", unexpected)
+        assert hist.monitoring_runs("Daily")
+    path.write_text("{", encoding="utf8")
+    with pytest.raises(ValueError, match="Unreadable history"):
+        hist.monitoring_runs("Daily")
+    path.unlink()
+    assert not hist.monitoring_runs("Daily")
