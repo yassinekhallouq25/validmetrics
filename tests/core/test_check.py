@@ -101,8 +101,9 @@ def test_your_own_check_without_the_init_of_the_base():
         (Decimal("3.5"), 3.5, "pass"),
         (np.float32("nan"), None, "warn"),  # the limit could not be tested
         (pd.NA, None, "warn"),
-        (np.inf, np.inf, "fail"),
-        (10**400, np.inf, "fail"),
+        (np.inf, None, "fail"),  # it is above any limit, and still no number for a file
+        (10**400, None, "fail"),
+        (-np.inf, None, "warn"),  # it can't keep to a limit, only break one
     ],
     ids=str,
 )
@@ -113,11 +114,7 @@ def test_your_own_check_can_return_any_number(value, kept, status, tmp_path):
 
     rep = vm.Suite("Mine", [odd().expect("n", vm.lt(5))]).run(frame01(100))
     assert rep["odd"].status == status, rep
-    assert (
-        rep["odd"].metrics["n"] == kept
-        or kept is None
-        and pd.isna(rep["odd"].metrics["n"] or np.nan)
-    )
+    assert rep["odd"].metrics["n"] == kept
     rep.save_html(tmp_path / "r.html")
     rep.to_json(tmp_path / "r.json")
 

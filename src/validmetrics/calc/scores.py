@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple, Optional
 
 import numpy as np
+import pandas as pd
 from sklearn import metrics as M
 
 from .values import in_order
@@ -141,9 +142,7 @@ def classification_scores(
             known = i is not None and (score == "precision" or held[i])
             out[f"{score}.{c}"] = values[i] if known else None
     out["noise.f1"] = f1_noise(y, p, seed)
-    whole = _without_gaps(s)
-    out.update({name: fn(*whole) for name, fn in (scorers or {}).items()})
-    return _floats(out)
+    return {**_floats(out), **_yours(scorers, _without_gaps(s))}
 
 
 def _without_gaps(s: Scored) -> Scored:
@@ -231,8 +230,25 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         out["noise.mae"] = size.std(ddof=1) / root
         spread = (err**2).std(ddof=1) / root
         out["noise.rmse"] = spread / (2 * out["rmse"]) if out["rmse"] else 0.0
-    out.update({name: fn(s.y, s.pred) for name, fn in (scorers or {}).items()})
-    return _floats(out)
+    return {**_floats(out), **_yours(scorers, (s.y, s.pred))}
+
+
+def _yours(scorers: Optional[dict], rows: tuple) -> dict:
+    """The metrics of your own, each of them one number. It can also be none, or an infinite one:
+    whoever sets a limit on it is told."""
+    out = {}
+    for name, fn in (scorers or {}).items():
+        try:
+            v = fn(*rows)
+        except Exception as e:
+            raise ValueError(f"The metric {name!r} failed: {type(e).__name__}: {e}") from e
+        try:
+            out[name] = None if v is None or v is pd.NA else float(v)
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"The metric {name!r} returned a {type(v).__name__}, not a number"
+            ) from None
+    return out
 
 
 def _floats(scores: dict) -> dict:

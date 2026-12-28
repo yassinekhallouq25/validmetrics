@@ -62,7 +62,7 @@ class RegressionQuality(QualityCheck):
         return Measured(
             with_reference(now, old),
             basis=plural(len(s.y), "row"),
-            no_value={"mape": "all scored targets are zero"},
+            no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             scored=len(s.y),
             compared=old is not None,
             unanswered=unanswered(ctx),
@@ -89,6 +89,7 @@ class RegressionQuality(QualityCheck):
                 note,
                 not_counted(found.unanswered, "prediction"),
                 not_counted(found.no_amount, "finite number as a label"),
+                *self._about_yours(found),
             ],
             [self._tiles(found), self._against_truth(found)],
         )

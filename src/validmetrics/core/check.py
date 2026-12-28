@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 import traceback
 from typing import Any, List, Optional, Sequence
@@ -20,6 +19,7 @@ from .limits import (
     Condition,
     ConditionResult,
     Op,
+    finite_or_none,
     judge,
     lte,
     moved_limits,
@@ -235,7 +235,8 @@ class Check:
         """Measure, judge and show."""
         found = self.measure(ctx)
         found.names = ctx.names
-        res.metrics, res.data = found.metrics, found.data
+        res.metrics = {name: finite_or_none(v) for name, v in found.metrics.items()}
+        res.data = found.data
         res.certain = self.is_certain(found)
         res.labels = {m: self.label_of(m) for m in found.metrics}
 
@@ -278,7 +279,7 @@ class Check:
         """Code that sets a limit close to this result, for a check that has none."""
         metric, compare = self.goal
         up, v = compare is lte, metrics.get(metric)
-        if v is None or not math.isfinite(v):
+        if finite_or_none(v) is None:
             return ""
         op = compare(with_room(v * (1.05 if up else 0.95), up))
         return f"{{check}}.expect({source(metric)}, vm.{op.code})"
@@ -313,8 +314,8 @@ class Check:
         out = []
         for c in [*(self._loosened(c) for c in base if c.metric not in custom), *self._custom]:
             if c.metric not in metrics:
-                known = ", ".join(sorted(metrics)) or "none"
-                raise KeyError(f"No metric named '{c.metric}'. Available: {known}")
+                names = ", ".join(sorted(metrics)) or "none"
+                raise KeyError(f"No metric named '{c.metric}'. Available: {names}")
             r = judge(c, metrics, *self.label_of(c.metric), found.no_value.get(c.metric, ""))
             if r.status != SKIP or self._is_yours(c):
                 out.append((c, r))

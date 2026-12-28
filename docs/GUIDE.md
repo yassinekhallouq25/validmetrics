@@ -231,6 +231,19 @@ vm.WeakSegments(cost=cost)    # where mistakes cost the most, instead of where m
 
 `GroupFairness`, `SegmentHeatmap` and `QualityOverTime` take a `cost` too.
 
+Is a score missing that you need? Add it under a name of its own, and set a limit on it like on any other:
+
+```python
+from sklearn.metrics import fbeta_score
+
+def f2(true, predicted, probabilities):
+    return fbeta_score(true, predicted, beta=2, pos_label="yes")
+
+vm.ClassificationQuality({"f2": f2}).expect("f2", vm.gte(0.6))
+```
+
+It has to return one finite number. When it doesn't, such as `inf` after a division by zero, a result never passes because of it: the limit counts as not tested, and the check warns. `RegressionQuality` takes functions of `(true, predicted)`.
+
 ## Stop a pipeline
 
 `report.raise_if_failed()` stops when a check failed or crashed. It also stops when nothing was judged at all, such as drift checks without a reference. With `raise_if_failed(warnings=True)`, it stops at warnings too, whether they are from a check or about your data.

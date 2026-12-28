@@ -76,7 +76,9 @@ def _gauge(metric: str, group: list, ref) -> dict:
 
 
 def _said(c: ConditionResult) -> str:
-    """The limit in words, and why it could not be tested."""
+    """The limit in words, and why it could not be tested, or why there is no value."""
+    if c.status != SKIP:
+        return f"{c.text}, and {c.why}" if c.why else c.text
     return ". ".join(filter(None, [c.text, c.why and f"Not tested, because {c.why}"]))
 
 

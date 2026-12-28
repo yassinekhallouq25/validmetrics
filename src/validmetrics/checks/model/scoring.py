@@ -6,6 +6,7 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
+from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
@@ -63,11 +64,25 @@ class QualityCheck(ModelCheck):
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
+    def _no_value(self, scores: dict) -> dict:
+        """{a metric of yours that came to nothing: why}"""
+        odd = {name: scores[name] for name in self.scorers if finite_or_none(scores[name]) is None}
+        return {name: f"your function returned {v}" for name, v in odd.items()}
+
+    def _about_yours(self, found) -> list:
+        """A sentence for each of these. Those that have a limit are named with it."""
+        limited, odd = {c.metric for c in self._custom}, self._no_value(found.metrics)
+        return [
+            f"{self.label_of(name)[0]} has no value, because {why}."
+            for name, why in odd.items()
+            if name not in limited
+        ]
+
     def _tiles(self, found) -> dict:
         """The headline numbers, next to those of the reference."""
         metrics, tiles = found.metrics, []
         for k in (*self.headline, *self.scorers):
-            if metrics[k] is None:
+            if finite_or_none(metrics[k]) is None:
                 continue
             label, fmt = self.label_of(k)
             error, ref = metrics.get(f"noise.{k}"), metrics.get(f"reference_{k}")

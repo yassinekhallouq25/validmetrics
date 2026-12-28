@@ -14,6 +14,7 @@ from .limits import (
     Op,
     between,
     eq,
+    finite_or_none,
     gt,
     gte,
     lt,

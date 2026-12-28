@@ -87,6 +87,7 @@ class ClassificationQuality(QualityCheck):
         if not rated:
             why = "no row has a probability" if given else "there are no probabilities"
         no_value = dict.fromkeys(("roc_auc", "average_precision", "log_loss"), why)
+        no_value.update(self._no_value(scores["current"]))
         for c in (c for c, n in rows.items() if not n):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
         return Measured(
@@ -159,7 +160,7 @@ class ClassificationQuality(QualityCheck):
             many, names = says(sum(found.new.values()), "row", "have"), ", ".join(found.new)
             said.append(f"{many} a label that the model never learned ({names}).")
         return Shown(
-            said,
+            [*said, *self._about_yours(found)],
             [
                 *(self._tiles(found), self._by_class(found), self._sizes(found)),
                 *self._all_curves(found),

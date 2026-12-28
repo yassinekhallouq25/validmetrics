@@ -66,3 +66,11 @@ def test_a_limit_gives_way_to_what_is_usual(op, usual, fine, bad, text):
         for v in values:
             assert judge(limit, {"v": v}, "V", "pct").status == status, v
     assert judge(limit, {"v": bad[0]}, "V", "pct").text.startswith(text)
+
+
+def test_noise_that_is_not_finite_makes_no_room():
+    """Otherwise any score would be within it."""
+    for noise in (np.inf, np.nan):
+        found = {"f1": 0.1, "reference_f1": 0.9, "noise.f1": noise}
+        limit = Condition("f1", vm.no_worse_than_reference(0.05))
+        assert judge(limit, found, "F1", "score").status == "fail"

@@ -84,9 +84,14 @@ def between(lo, hi) -> Op:
     return Op(lambda m, k: (lo, hi), code=f"between({source(lo)}, {source(hi)})")
 
 
+def finite_or_none(v: Any) -> Any:
+    """The same value, or None for a number that isn't finite. A result holds no such number, and
+    neither does a file of JSON."""
+    return None if isinstance(v, float) and not math.isfinite(v) else v
+
+
 def _reference(m, k):
-    ref = m.get(f"reference_{k}")
-    return None if isinstance(ref, float) and not math.isfinite(ref) else ref
+    return finite_or_none(m.get(f"reference_{k}"))
 
 
 def no_worse_than_reference(
@@ -102,7 +107,8 @@ def no_worse_than_reference(
 
     def rooms(m, k):
         ref = _reference(m, k)
-        noise = math.hypot(m.get(f"noise.{k}") or 0.0, m.get(f"reference_noise.{k}") or 0.0)
+        both = (finite_or_none(m.get(f"{side}noise.{k}")) or 0.0 for side in ("", "reference_"))
+        noise = math.hypot(*both)
         return ref, None if ref is None else abs(ref) * tolerance, errors * noise
 
     def bounds(m, k):
@@ -207,7 +213,7 @@ class ConditionResult:
     low: Optional[float] = None
     high: Optional[float] = None
     fmt: str = "num"
-    why: str = ""  # it could not be tested
+    why: str = ""  # it could not be tested, or why there is no value
     weak: bool = False  # it held, but with so few rows that a real change could hide
 
 
@@ -217,11 +223,14 @@ class ConditionResult:
 def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "") -> ConditionResult:
     """Test one limit. When that is impossible, the result has the status 'skip' and says why.
 
+    An infinite value can break a limit, but it never keeps to one. It is no measurement, and often
+    comes from a division by zero.
+
     no_value: why the metric has no value, if a check knows
     """
     value, ends = metrics[c.metric], c.op.bounds(metrics, c.metric)
     gone = value is None or isinstance(value, float) and math.isnan(value)
-    result = ConditionResult(SKIP, c.metric, label, value, "", c.severity, fmt=fmt)
+    result = ConditionResult(SKIP, c.metric, label, finite_or_none(value), "", c.severity, fmt=fmt)
     if ends is not None:
         verb = "Fails" if c.severity == FAIL else "Warns"
         result.text = f"{verb} {c.op.breach(fmt, metrics, c.metric)}"
@@ -230,8 +239,13 @@ def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "")
         result.why = (no_value or "it has no value here") if gone else why
         return result
     result.low, result.high = ends
-    result.status = PASS if c.op.test(value, metrics, c.metric) else c.severity
-    result.weak = result.status == PASS and c.op.weak(metrics, c.metric)
+    held = c.op.test(value, metrics, c.metric)
+    if finite_or_none(value) is None:
+        result.why = no_value or "it is infinite"
+        result.status = SKIP if held else c.severity
+        return result
+    result.status = PASS if held else c.severity
+    result.weak = held and c.op.weak(metrics, c.metric)
     return result
 
 
@@ -262,8 +276,8 @@ def moved_limits(judged: Sequence[tuple]) -> List[tuple]:
 
     judged: (condition, its result) for every limit on the metric
     """
-    if any(isinstance(r.value, Real) and not math.isfinite(r.value) for _, r in judged):
-        return []  # no limit is that far away
+    if any(r.value is None for _, r in judged):
+        return []  # it was infinite, and no limit is that far away
     failed = any(r.status == FAIL for _, r in judged)
     held = [r for _, r in judged if r.status == PASS and r.severity == FAIL]
     out = []
