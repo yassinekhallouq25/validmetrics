@@ -87,8 +87,17 @@ class ThresholdExplorer(ModelCheck):
             tp, fp = int((hit & y).sum()), int((hit & ~y).sum())
             return _At(t, tp, fp, int(y.sum()) - tp, int((~y).sum()) - fp)
 
-        curve = [at(float(t)) for t in np.round(np.linspace(0, 1, 101), 2)]
-        best = max(curve, key=lambda point: point.f1)  # the first of several that are equally good
+        # Score each distinct cutoff once, keeping equal probabilities together.
+        levels, codes, counts = np.unique(p, return_inverse=True, return_counts=True)
+        hits = np.bincount(codes, weights=y)
+        tp = hits[::-1].cumsum()[::-1]
+        f1 = 2 * tp / (y.sum() + counts[::-1].cumsum()[::-1])
+        best = at(float(levels[f1.argmax()]))
+        grid = set(np.round(np.linspace(0, 1, 101), 2))
+        grid.add(best.threshold)
+        if ctx.threshold is not None:
+            grid.add(ctx.threshold)
+        curve = [at(float(t)) for t in sorted(grid)]
         return Measured(
             {"best_f1_threshold": best.threshold, "best_f1": best.f1},
             classes=(_negative(ctx, truth), ctx.classes[1]),
@@ -105,11 +114,11 @@ class ThresholdExplorer(ModelCheck):
             B.threshold("Precision and recall by threshold", pos, neg, curve, start),
             by_true_class(found.separation, pos, neg),
         ]
-        summary = f"F1 for {pos} peaks at a threshold of {found.metrics['best_f1_threshold']:.2f}"
+        summary = f"F1 for {pos} peaks at a threshold of {found.metrics['best_f1_threshold']}"
         if yours is not None:
             peak, here = (fmt_value(v, "score") for v in (found.metrics["best_f1"], yours.f1))
             compared = "the same" if here == peak else here
-            summary += f", at {peak}. At yours, {fmt_value(yours.threshold)}, it is {compared}"
+            summary += f", at {peak}. At yours, {yours.threshold}, it is {compared}"
         return Shown(f"{summary}. Choose the final value on validation data.", blocks)
 
 

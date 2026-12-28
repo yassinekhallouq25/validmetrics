@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.metrics import f1_score
 
 import validmetrics as vm
 from samples import ds, frame, with_scores
@@ -47,3 +48,23 @@ def test_probabilities_that_are_all_missing():
     limit = vm.ClassificationQuality().expect("roc_auc", vm.gte(0.8))
     assert "because no row has a probability" in limit.run(ds(df, proba="q", **kw)).summary
     assert "probability" not in vm.ClassificationQuality().run(ds(df, **kw)).summary
+
+
+def test_exact_threshold_between_grid_points():
+    df = pd.DataFrame({"x": range(100), "y": [0, 1] * 50, "p": [0.501, 0.502] * 50})
+    r = vm.ThresholdExplorer().run(ds(df, proba="p"), threshold=0.5015)
+    assert r.metrics["best_f1"] == 1 and r.metrics["best_f1_threshold"] == 0.502
+    curve = {row[0]: row[1:] for row in r.blocks[0]["curve"]}
+    assert curve[0.5015] == curve[0.502] == [50, 0, 0, 50]
+
+
+def yes_or_no(y, p):
+    df = pd.DataFrame({"x": range(len(y)), "y": y, "p": p})
+    return ds(df, proba="p", task="classification")
+
+
+def test_threshold_survives_export():
+    p = [0.50000000001, 0.50000000002] * 50
+    r = vm.Suite("Cutoff", [vm.ThresholdExplorer()]).run(yes_or_no([0, 1] * 50, p))
+    cutoff = r.to_dict()["checks"][0]["metrics"]["best_f1_threshold"]
+    assert f1_score([0, 1] * 50, np.array(p) >= cutoff) == 1

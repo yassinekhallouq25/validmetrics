@@ -344,8 +344,8 @@ const draw = {
     const range = h("input", {
       type: "range",
       min: 0,
-      max: 100,
-      value: Math.round(b.start * 100),
+      max: b.curve.length - 1,
+      value: b.curve.findIndex(([t]) => t === b.start),
       "aria-label": "Decision threshold",
       oninput: () => show(+range.value),
     });
@@ -373,31 +373,32 @@ const draw = {
         {
           name: "Precision",
           role: "current",
-          points: scores.map((q, i) => [i / 100, q[0]]).filter((q) => q[1] != null),
+          points: scores.map((q, i) => [b.curve[i][0], q[0]]).filter((q) => q[1] != null),
         },
         {
           name: "Recall",
           role: "reference",
-          points: scores.map((q, i) => [i / 100, q[1]]).filter((q) => q[1] != null),
+          points: scores.map((q, i) => [b.curve[i][0], q[1]]).filter((q) => q[1] != null),
         },
       ],
     };
     const plot = fluid((w) => {
       const g = lineChart(chart, w, 210);
       guide = g.guide;
-      guide(range.value / 100);
+      guide(b.curve[+range.value][0]);
       return g;
     });
     function show(i) {
       const c = b.curve[i];
-      out.textContent = (i / 100).toFixed(2);
+      out.textContent = String(c[0]);
+      range.setAttribute("aria-valuetext", out.textContent);
       [c[1], c[3], c[2], c[4]].forEach((v, k) => {
         quad[k].textContent = v.toLocaleString("en-US");
       });
       scores[i].forEach((v, k) => {
         tiles[k].textContent = fmt(v, "pct");
       });
-      guide && guide(i / 100);
+      guide && guide(c[0]);
     }
     show(+range.value);
     return h(

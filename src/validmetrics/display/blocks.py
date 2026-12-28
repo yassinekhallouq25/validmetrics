@@ -194,7 +194,7 @@ def line(
 
 
 def threshold(title: str, positive: str, negative: str, curve: list, start: float = 0.5) -> dict:
-    """Decision-threshold explorer. Curve rows: [threshold, tp, fp, fn, tn], for 0, 0.01, ... 1."""
+    """Decision-threshold explorer. Curve rows: [threshold, tp, fp, fn, tn], in increasing order."""
     return {
         "type": "threshold",
         "title": title,
