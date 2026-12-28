@@ -88,3 +88,12 @@ def test_a_pass_with_too_few_rows_of_a_class_says_so():
     assert (
         said == "Prediction quality passed, but on too few rows to rule out a change that matters."
     )
+
+
+def test_rare_prediction_kept_in_matrix():
+    y = [str(i) for i in range(15) for _ in range(20)] + ["15"]
+    df = pd.DataFrame({"x": range(len(y)), "y": y, "p": ["15"] * 20 + y[20:]})
+    r = vm.ConfusionMatrix().run(vm.Dataset(df, label="y", prediction="p"))
+    matrix = r.blocks[0]["items"][0]
+    assert matrix["labels"][matrix["rows"].index("0")][-1] == 20
+    assert all(sum(row) == 1 for row in matrix["values"])

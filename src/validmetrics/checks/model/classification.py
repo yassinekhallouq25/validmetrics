@@ -254,12 +254,36 @@ class ConfusionMatrix(ModelCheck):
             summary = f"The most common mistake is {names[i]} predicted as {names[j]} ({many})."
         keep = np.sort(np.argsort(-table.sum(axis=1))[:15])  # the most common classes
         shown, part = [names[k] for k in keep], np.ix_(keep, keep)
+        omitted = np.setdiff1d(np.arange(len(names)), keep)
+        columns = shown.copy()
+        if omitted.size:
+            other = "Other predictions"
+            while other in names:
+                other += "*"
+            columns.append(other)
         charts = []
         for side, counts in found.tables.items():
             counts, axes = counts.to_numpy(), ("True class", "Predicted class")
-            values, title = self._shares(counts)[part], found.names.of(side)
+            visible = counts[part]
+            if omitted.size:
+                rest = counts[np.ix_(keep, omitted)].sum(axis=1)
+                visible = np.column_stack((visible, rest))
             charts.append(
-                B.matrix(title, shown, shown, values, "seq", "pct", *axes, labels=counts[part])
+                B.matrix(
+                    found.names.of(side),
+                    shown,
+                    columns,
+                    self._shares(visible),
+                    "seq",
+                    "pct",
+                    *axes,
+                    labels=visible,
+                )
             )
-        note = "Each row adds up to 100%."
+        note = "Each row with observations adds up to 100%."
+        if omitted.size:
+            note += (
+                " Showing the 15 most frequent current classes. "
+                "The last column groups all other predictions."
+            )
         return Shown(summary, [B.beside("Confusion matrix", charts, note=note)])
