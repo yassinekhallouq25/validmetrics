@@ -50,6 +50,13 @@ def test_importance_counts_the_rows_with_an_answer(task):
     assert some.summary == f"{all_known.summary} {gaps} rows have no prediction and don't count."
 
 
+def test_a_model_that_always_says_the_same_leans_on_nothing():
+    data = ds(frame(300), features=["a", "b"])
+    res = vm.FeatureImportance().run(data, model=Answers(lambda X: np.full(len(X), "no")))
+    assert res.metrics["unused_features"] == 2
+    assert res.summary == "No feature had a measurable effect."
+
+
 @pytest.mark.parametrize("when", ["never", "in order"])
 def test_importance_needs_answers(when):
     df = frame(300).sort_values("a", ignore_index=True)

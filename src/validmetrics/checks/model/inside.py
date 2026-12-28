@@ -117,7 +117,9 @@ class FeatureImportance(ModelCheck):
                 text += f", even together with {others}" if others else ""
             notes[str(f.name)] = [(text, False)]
         summary = f"The model leans most on {features[0].name}."
-        if unused:
+        if unused == len(features):
+            summary = "No feature had a measurable effect."
+        elif unused:
             summary += f" {plural(unused, 'feature')} had no measurable effect."
         note = f"{'F1 lost' if found.classify else 'RMSE added'} when the feature is shuffled."
         if any(f.twins for f in features):
