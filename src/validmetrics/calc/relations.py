@@ -17,6 +17,8 @@ from .encode import encode
 from .kinds import NUM
 from .values import as_str, categories, numbers
 
+REST = "\ue000rest\ue000"  # stands for all rare categories. No text of yours is that
+
 # ---- links between columns ----
 
 
@@ -59,7 +61,7 @@ def _codes(s: pd.Series, limit: int = 30, least: int = 5) -> np.ndarray:
     top = counts.index[:limit][counts[:limit] >= least]
     rare = ~t.isin(top)
     few = len(top) and rare.sum() < least
-    return pd.factorize(t.mask(rare, top[0] if few else "(other)"))[0]
+    return pd.factorize(t.mask(rare, top[0] if few else REST))[0]
 
 
 def _category_link(a: np.ndarray, b: np.ndarray) -> float:

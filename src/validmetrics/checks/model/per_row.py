@@ -9,7 +9,7 @@ import pandas as pd
 
 from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
-from ...calc.values import MISSING, as_str, categories
+from ...calc.values import GAP, as_str, categories, shown
 from ...wording import fmt_ends
 
 
@@ -62,7 +62,8 @@ def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:
 
 
 def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
-    """Readable groups: categories as they are, numbers in equal-size bins.
+    """Readable groups, each with a name that no other has: categories as they are, and numbers in
+    equal-size bins.
 
     ``cuts`` are values where a bin has to end.
     """
@@ -79,11 +80,14 @@ def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
         names = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])]
         code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(names) - 1)
         t = pd.Series([names[i] for i in code], index=s.index, dtype=object)
-        t[v.isna()] = MISSING
-        return pd.Series(pd.Categorical(t, [*names, MISSING], ordered=True), index=s.index)
+        t[v.isna()] = "(missing)"
+        return pd.Series(pd.Categorical(t, [*names, "(missing)"], ordered=True), index=s.index)
     t = categories(s)
-    top = list(t.value_counts().index[:limit])
+    every = t.value_counts().index
+    top = list(every[:limit])
     if kind == NUM:
-        top.sort(key=lambda name: (name == MISSING, name if name == MISSING else float(name)))
-    names = [*top, name_of_rest(top)]
-    return pd.Series(pd.Categorical(t.where(t.isin(top), names[-1]), names), index=s.index)
+        top.sort(key=lambda name: (name == GAP, name if name == GAP else float(name)))
+    names = shown(top, every)
+    rest = name_of_rest(names)
+    t = t.map(dict(zip(top, names))).fillna(rest)
+    return pd.Series(pd.Categorical(t, [*names, rest]), index=s.index)

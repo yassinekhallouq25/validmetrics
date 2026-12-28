@@ -13,7 +13,7 @@ from sklearn.tree import DecisionTreeRegressor
 from ..wording import fmt_ends
 from .encode import for_trees
 from .kinds import NUM
-from .values import categories
+from .values import categories, shown
 
 
 @dataclass
@@ -110,8 +110,8 @@ class _Table:
         t = categories(s)
         groups = pd.Series(value).groupby(t.iloc[: len(value)].to_numpy())
         means = ((groups.sum() + 10 * value.mean()) / (groups.size() + 10)).sort_values()
-        self.levels[c] = list(means.index)
-        code = {name: i for i, name in enumerate(self.levels[c])}
+        code = {name: i for i, name in enumerate(means.index)}
+        self.levels[c] = shown(list(means.index), t.unique())
         return t.map(code).fillna(-1).to_numpy(dtype=float)
 
 

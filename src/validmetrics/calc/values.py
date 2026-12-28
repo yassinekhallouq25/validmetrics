@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from numbers import Number
-from typing import Any
+from typing import Any, Iterable, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -12,7 +12,9 @@ from pandas.api import types as pt
 
 from .placeholders import says_no_number
 
-MISSING = "(missing)"
+# What stands for a missing value among the names of categories. No text of yours is that, and no
+# reader ever sees it (see ``shown``).
+GAP = "\ue000gap\ue000"
 EXACT = 2**53  # a float knows every whole number up to this one
 # Not 007, which can be a code, and no more digits than a number can hold.
 _PLAIN_NUMBER = re.compile(r"\s*[+-]?(?:(?:0|[1-9]\d{0,14})(?:\.\d*)?|\.\d+)\s*")
@@ -86,13 +88,31 @@ def name_of(v: Any) -> str:
     return str(int(v) if whole else v)
 
 
-def categories(s: pd.Series, missing: str = MISSING) -> pd.Series:
-    """One string per row, with missing values as a category of their own."""
+def categories(s: pd.Series) -> pd.Series:
+    """One string per row, and ``GAP`` where there is no value."""
     if s.dtype == object:
-        return s.where(s.notna(), missing).map(name_of).astype(object)
+        return s.where(s.notna(), GAP).map(name_of).astype(object)
     code, values = pd.factorize(s)  # -1 for a gap
-    names = np.array([*map(name_of, values), missing], dtype=object)
+    names = np.array([*map(name_of, values), GAP], dtype=object)
     return pd.Series(names[code], index=s.index, dtype=object)
+
+
+def name_of_gap(names: Iterable[str]) -> str:
+    """What to call the missing values beside these categories: "(missing)", unless one of them is
+    a text of yours with that name."""
+    word, taken = "(missing)", {*names}
+    while word in taken:
+        word = word[:-1] + " value)"
+    return word
+
+
+def shown(names: Sequence[str], every: Optional[Iterable[str]] = None) -> list:
+    """Categories as a reader sees them.
+
+    every: all of the column, when these are only some of them
+    """
+    word = name_of_gap(names if every is None else every) if GAP in names else ""
+    return [word if name == GAP else name for name in names]
 
 
 def as_str(values) -> np.ndarray:
@@ -119,7 +139,9 @@ def tally(s: pd.Series, dropna: bool = True) -> pd.Series:
             return s.value_counts(dropna=dropna)
         except TypeError:
             pass
-    return (strings(s) if dropna else s.astype(object).map(str)).value_counts()
+    return (strings(s) if dropna else s.astype(object).map(str, na_action="ignore")).value_counts(
+        dropna=dropna
+    )
 
 
 def distinct(s: pd.Series) -> int:

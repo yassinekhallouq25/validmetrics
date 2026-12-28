@@ -277,3 +277,33 @@ def test_the_story_only_says_dropped_when_it_did():
     needs = vm.Suite("Mine", [vm.ClassificationQuality().require(), vm.FeatureDrift()])
     rep = needs.run(unscored, good)  # it fails, and that tells nothing about quality
     assert rep["ClassificationQuality"].status == "fail" and not rep._payload()["story"]
+
+
+def test_a_text_that_reads_like_a_gap_is_told_apart_everywhere():
+    """In one dataset the text is common, and in the other the column is empty just as often."""
+
+    def table(seed, text, gap):
+        rng, kinds = (
+            np.random.default_rng(seed),
+            np.array(["(missing)", None, "other"], dtype=object),
+        )
+        group = rng.choice(kinds, 1200, p=[text, gap, 1 - text - gap])
+        y = np.where(group == "(missing)", "yes", rng.choice(["yes", "no"], 1200))
+        df = pd.DataFrame({"g": group, "x": rng.normal(size=1200), "y": y, "p": y})
+        df["when"] = pd.date_range("2026-01-01", periods=1200, freq="60min")
+        return ds(df, prediction="p", datetime="when", features=["g", "x"])
+
+    now, before = table(1, 0.05, 0.5), table(2, 0.5, 0.05)
+    suite = vm.full_suite() + vm.GroupFairness("g") + vm.GroupFairness("x", control="g")
+    rep = suite.run(now, before)
+    assert rep.counts["error"] == 0, rep
+    assert "\ue000" not in rep.to_html() and "\ue000" not in rep.to_json()  # what stands for a gap
+    assert rep["FeatureDrift"].status == "fail" and "g" in rep["FeatureDrift"].features
+    page = rep.features["g"]
+    names = {"(missing)", "(missing value)", "other"}
+    assert {*page["data"]["labels"]} == {*page["label"]["labels"]} == names
+    shares = dict(zip(page["data"]["labels"], page["data"]["current"]))
+    assert shares["(missing)"] < 0.1 and shares["(missing value)"] > 0.4
+    share_of_yes = dict(zip(page["label"]["labels"], page["label"]["current"]))
+    assert share_of_yes["(missing)"] == 1 and share_of_yes["(missing value)"] < 0.7
+    assert page["time"]["title"] == "Share of (missing) over time"

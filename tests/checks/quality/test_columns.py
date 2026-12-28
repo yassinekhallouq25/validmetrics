@@ -40,3 +40,11 @@ def test_one_value_with_gaps_is_not_information():
     assert rows["flag"] == ["yes", pytest.approx(1 / 3), pytest.approx(2 / 3)]
     assert res.status == "warn" and "fine" not in rows
     assert "one value or nothing: flag" in res.summary
+
+
+def test_a_column_that_is_mostly_empty_holds_no_value_called_nan():
+    for others in (["x", "y"], ["x", "(missing)"]):
+        s = pd.Series([None] * 2000 + others)
+        table = vm.ConstantColumns().run(pd.DataFrame({"a": s, "b": range(2002)})).blocks[0]
+        name = "(missing value)" if "(missing)" in others else "(missing)"
+        assert table["rows"][0][:2] == ["a", name]

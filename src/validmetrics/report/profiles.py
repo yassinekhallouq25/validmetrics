@@ -9,7 +9,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from ..calc.counts import MOST, histogram
+from ..calc.counts import MOST, Counts, counts_of, histogram
 from ..calc.dates import name_of_period, on_one_clock
 from ..calc.kinds import CAT, NUM, TEXT
 from ..calc.values import as_str, categories, finite, numbers
@@ -57,29 +57,33 @@ def _profile(ctx: Context, columns: dict, kind: str, targets: dict, clocks: dict
         }
     if kind not in (NUM, CAT):
         return page
-    page["data"] = histogram(columns["current"], columns.get("reference"), kind)
+    now, before = columns["current"], columns.get("reference")
+    common = None if kind == NUM else counts_of(now if before is None else before, now, MOST)
+    page["data"] = common.shares(before is None) if common else histogram(now, before, NUM)
     if page["data"] is None:
         return page
     if "current" in targets:
-        page["label"] = _label_by_value(columns, targets, kind, page["data"])
+        page["label"] = _label_by_value(columns, targets, common)
     if page["label"]:
         if ctx.task == "regression":
             page["label"].update(fmt="num", title=f"Average {ctx.label} by value")
         else:
             page["label"].update(fmt="pct", title=f"Share of {ctx.classes[1]} by value")
     if clocks:
-        page["time"] = _over_time(columns, clocks, kind)
+        page["time"] = _over_time(columns, clocks, common)
     return page
 
 
-def _label_by_value(columns: dict, targets: dict, kind: str, chart: dict) -> Optional[dict]:
-    """Average label within ranges or categories of a feature, for each side that has both."""
+def _label_by_value(columns: dict, targets: dict, common: Optional[Counts]) -> Optional[dict]:
+    """Average label within ranges or categories of a feature, for each side that has both.
+
+    common: the most common categories, or None for a number
+    """
     columns = {k: s for k, s in columns.items() if k in targets}
-    if kind == CAT:
-        names = chart["labels"][:MOST]
-        out = {k: _mean_by_category(s, targets[k], names) for k, s in columns.items()}
+    if common:
+        out = {k: _mean_by_category(s, targets[k], common.names) for k, s in columns.items()}
         some = any(v is not None for v in out.get("current", []))
-        return {"kind": CAT, "labels": names, **out} if some else None
+        return {"kind": CAT, "labels": [*map(common.label, common.names)], **out} if some else None
     both = np.concatenate([finite(s) for s in columns.values()] or [np.array([])])
     if len(np.unique(both)) < 3:
         return None
@@ -109,7 +113,11 @@ def _mean_by_range(s: pd.Series, target: np.ndarray, edges, min_rows: int = 10) 
 
 
 def _over_time(
-    columns: dict, clocks: dict, kind: str, periods: int = 16, min_rows: int = 10
+    columns: dict,
+    clocks: dict,
+    common: Optional[Counts],
+    periods: int = 16,
+    min_rows: int = 10,
 ) -> Optional[dict]:
     """Average of a number, or share of the most common category, per period across both sides."""
     known = [t.dropna() for k, t in clocks.items() if k in columns]
@@ -119,14 +127,14 @@ def _over_time(
     if first == last:
         return None
     step = (last - first) / periods
-    if kind == CAT:
+    if common:
         base = columns.get("reference", columns["current"])
         top = categories(base).value_counts().index[0]
     out = {}
     for k, s in columns.items():
         if k not in clocks:
             continue
-        v = numbers(s) if kind == NUM else (categories(s) == top).to_numpy(dtype=float)
+        v = (categories(s) == top).to_numpy(dtype=float) if common else numbers(s)
         ok = np.isfinite(v) & clocks[k].notna().to_numpy()
         place = ((clocks[k][ok] - first) / step).to_numpy(dtype=float).astype(int)
         code = np.minimum(place, periods - 1)
@@ -137,8 +145,8 @@ def _over_time(
         return None
     days = name_of_period(first, last, periods)
     return {
-        "title": "Average over time" if kind == NUM else f"Share of {top} over time",
-        "fmt": "num" if kind == NUM else "pct",
+        "title": f"Share of {common.label(top)} over time" if common else "Average over time",
+        "fmt": "pct" if common else "num",
         "x_labels": [(first + step * i).strftime(days) for i in range(periods)],
         **out,
     }

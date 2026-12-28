@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from typing import NamedTuple, Optional, Sequence
 
 import numpy as np
 import pandas as pd
 
 from .kinds import CAT, NUM
-from .values import EXACT, categories, finite
+from .values import EXACT, GAP, categories, finite, name_of_gap
 
 OTHER = "(other)"
 BINS = 24  # bars at most
@@ -23,20 +23,40 @@ def name_of_rest(names: Sequence[str]) -> str:
     return rest
 
 
-def counts_of(ref: pd.Series, cur: pd.Series, most: Optional[int] = None) -> tuple:
-    """(names, counts, counts) of the categories on both sides.
+class Counts(NamedTuple):
+    """The categories of a column in two datasets, those first that are common on either side."""
 
-    With ``most``, only so many of those that are common on either side, and the rest as one.
-    """
+    names: list  # as in ``categories``
+    gap: str  # what a reader sees in place of ``GAP``
+    before: np.ndarray  # rows of each of them, and of all others when there are more
+    now: np.ndarray
+
+    def label(self, name: str) -> str:
+        return self.gap if name == GAP else name
+
+    @property
+    def labels(self) -> list:
+        """What a reader sees, for each number of rows."""
+        labels = [*map(self.label, self.names)]
+        return labels if len(self.now) == len(labels) else [*labels, name_of_rest(labels)]
+
+    def shares(self, alone: bool) -> dict:
+        """Ready for the ``dist`` block. ``alone``: both datasets are the same one."""
+        before, now = (rows / rows.sum() for rows in (self.before, self.now))
+        both = {"current": now, "reference": None if alone else before}
+        return {"kind": CAT, "labels": self.labels, **both}
+
+
+def counts_of(ref: pd.Series, cur: pd.Series, most: Optional[int] = None) -> Counts:
+    """``most``: name only so many categories, and count all others as one."""
     a, b = categories(ref).value_counts(), categories(cur).value_counts()
     share = (a / a.sum()).add(b / b.sum(), fill_value=0)
     # Equal ones in the order of their names, which has nothing to do with the rows.
     names = list(share.sort_index().sort_values(ascending=False, kind="stable").index[:most])
-    kept = [side.reindex(names, fill_value=0).to_numpy(dtype=float) for side in (a, b)]
+    rows = [side.reindex(names, fill_value=0).to_numpy(dtype=float) for side in (a, b)]
     if len(share) > len(names):
-        names = [*names, name_of_rest(names)]
-        kept = [np.append(k, side.sum() - k.sum()) for k, side in zip(kept, (a, b))]
-    return names, *kept
+        rows = [np.append(k, side.sum() - k.sum()) for k, side in zip(rows, (a, b))]
+    return Counts(names, name_of_gap(share.index), *rows)
 
 
 def rare_share(classes: int) -> float:
@@ -58,9 +78,7 @@ def binned(ref: np.ndarray, cur: np.ndarray, bins: int = 10):
 def histogram(cur: pd.Series, ref: Optional[pd.Series], kind: str) -> Optional[dict]:
     """Shares per bin or category, ready for the ``dist`` block."""
     if kind != NUM:
-        names, a, b = counts_of(cur if ref is None else ref, cur, MOST)
-        before = None if ref is None else a / a.sum()
-        return {"kind": CAT, "labels": names, "current": b / b.sum(), "reference": before}
+        return counts_of(cur if ref is None else ref, cur, MOST).shares(ref is None)
     now, old = finite(cur), None if ref is None else finite(ref)
     both = now if old is None else np.concatenate([now, old])
     if len(both) == 0:

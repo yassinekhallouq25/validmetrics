@@ -14,7 +14,7 @@ from . import distances as D
 from . import significance as S
 from .counts import binned, counts_of
 from .kinds import CAT, NUM
-from .values import categories, finite
+from .values import categories, finite, shown
 
 # ---- the methods. To add one, write a distance or a test, and give it a line here ----
 
@@ -169,7 +169,8 @@ def _as_wanted(how: Method, kind: str, a, b) -> tuple:
     if kind == NUM:
         return binned(a, b)
     # A test gets every category. To pick some that differ would make chance look like drift.
-    return counts_of(a, b, None if how.is_test else 20)[1:]
+    found = counts_of(a, b, None if how.is_test else 20)
+    return found.before, found.now
 
 
 def _by_size(score: float, method: str, limit: float) -> Drift:
@@ -223,4 +224,4 @@ def class_change(ref: pd.Series, cur: pd.Series) -> Optional[ClassChange]:
             continue
         if sps.fisher_exact([[a, n - a], [b, m - b]])[1] < 0.01 / len(old):
             best = ClassChange(name, a / n, b / m, factor)
-    return best
+    return best and best._replace(name=shown([best.name], {*old.index, *new.index})[0])

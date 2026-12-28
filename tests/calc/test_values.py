@@ -5,10 +5,12 @@ import pandas as pd
 
 import validmetrics as vm
 from validmetrics.calc.values import (
+    GAP,
     as_str,
     categories,
     distinct,
     lost_as_numbers,
+    shown,
     stored_as_numbers,
     tally,
 )
@@ -30,10 +32,10 @@ def test_what_gets_lost_when_a_text_becomes_a_number():
 def test_a_whole_number_has_one_name():
     """One gap in a column of whole numbers is enough for pandas to turn 1 into 1.0."""
     gap = pd.Series([1.0, None, 0.0], index=[4, 4, 2])
-    assert categories(gap).tolist() == ["1", "(missing)", "0"]
+    assert categories(gap).tolist() == ["1", GAP, "0"]
     assert categories(gap).index.equals(gap.index)
     for dtype in (object, "category", "Float64", "float32"):
-        assert categories(gap.astype(dtype)).tolist() == ["1", "(missing)", "0"], dtype
+        assert categories(gap.astype(dtype)).tolist() == ["1", GAP, "0"], dtype
     assert categories(pd.Series([1, 0])).tolist() == ["1", "0"]
     half = pd.Series([0.5, 1.0, np.inf, 1e300, -0.0])
     assert categories(half).tolist() == ["0.5", "1", "inf", "1e+300", "0"]
@@ -41,7 +43,7 @@ def test_a_whole_number_has_one_name():
         "True",
         "x",
         "[1]",
-        "(missing)",
+        GAP,
     ]
     assert as_str([1, 1.0, 0.5, np.nan]).tolist() == ["1", "1", "0.5", "nan"]
 
@@ -54,3 +56,14 @@ def test_lists_and_arrays_are_counted_by_what_they_hold():
         assert distinct(tags) == 2
         res = vm.ConstantColumns().run(pd.DataFrame({"tags": tags[:99], "a": range(99)}))
         assert res.metrics["constant_columns"] == 1, kind
+
+
+def test_a_gap_is_no_text_of_yours():
+    """Whatever a text says, and in every way a column can be stored."""
+    for dtype in (object, "category", "string"):
+        both = pd.Series(["(missing)", None, "a"], dtype=dtype)
+        names = categories(both).tolist()
+        assert names == ["(missing)", GAP, "a"] and len({*names}) == 3, dtype
+        assert shown(names) == ["(missing)", "(missing value)", "a"]
+    assert shown(["a", GAP]) == ["a", "(missing)"]
+    assert shown([GAP], every=["(missing)", "(missing value)"]) == ["(missing value value)"]

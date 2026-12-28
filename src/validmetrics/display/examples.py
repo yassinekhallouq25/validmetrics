@@ -12,7 +12,7 @@ import pandas as pd
 from pandas.api import types as pt
 
 from ..calc.kinds import NUM
-from ..calc.values import categories, numbers
+from ..calc.values import categories, numbers, shown
 from ..data import Dataset
 from ..wording import plural
 from . import blocks as B
@@ -151,10 +151,15 @@ def pairs_to_draw(sides: dict, kinds: dict, rows: int = 300, seed: int = 0) -> d
     sides: {"current": table}, and "reference" when there is one
     """
     out: dict = {"kinds": {str(c): "num" if k == NUM else "cat" for c, k in kinds.items()}}
+    names: dict = {}
     for side, df in sides.items():
         if len(df) > rows:
             df, out["rows"] = df.sample(rows, random_state=seed), rows
         out[side] = {str(c): _as_drawn(df[c], kinds[c]) for c in df.columns}
+        for c in (c for c in df.columns if kinds[c] != NUM):
+            names.setdefault(str(c), set()).update(out[side][str(c)])
+    for side in sides:  # a gap has the same name on both
+        out[side].update({c: shown(out[side][c], every) for c, every in names.items()})
     return out
 
 

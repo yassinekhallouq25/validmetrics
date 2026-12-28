@@ -9,7 +9,7 @@ import pandas as pd
 from ...calc.dates import first_and_last
 from ...calc.describe import statistics
 from ...calc.kinds import DATE, KIND_WORDS
-from ...calc.values import tally
+from ...calc.values import name_of_gap, tally
 from ...core import WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
 from ...errors import Unavailable
@@ -193,5 +193,6 @@ class ConstantColumns(DataCheck):
             if len(present) == 1:
                 return str(present.index[0]), 1 - missing, missing, 0
         counts = count(dropna=False)
-        top = int(counts.iloc[0])
-        return str(counts.index[0]), top / len(s), missing, len(s) - top
+        top, is_gap = int(counts.iloc[0]), counts.index.isna()[0]
+        value = name_of_gap(map(str, counts.index)) if is_gap else str(counts.index[0])
+        return value, top / len(s), missing, len(s) - top
