@@ -58,9 +58,15 @@ class ConflictingLabels(DataCheck):
         if ds.prediction is not None:
             # Stored predictions that differ for the same input point to a hidden feature or an
             # unstable model.
-            said = df[ds.prediction].astype(object).map(str).groupby(keys).transform("nunique")
-            metrics["prediction_conflict_share"] = float((said > 1).mean())
+            predictions = df[ds.prediction]
+            present = predictions.notna()
+            if present.any():
+                values = pd.Series(as_str(predictions[present]))
+                counts = values.groupby(keys[present.to_numpy()]).transform("nunique")
+                metrics["prediction_conflict_share"] = float((counts > 1).mean())
         no_value = {"prediction_conflict_share": "there is no prediction column"}
+        if ds.prediction is not None:
+            no_value["prediction_conflict_share"] = "no labelled row has a prediction"
         if not len(bad):
             return Measured(metrics, no_value=no_value, labels=bad.value_counts())
         other = row_keys(mixed_up(df[ds.features], ctx.seed)).to_numpy()
@@ -76,15 +82,22 @@ class ConflictingLabels(DataCheck):
         return Measured(metrics, rows, no_value=no_value, labels=bad.value_counts())
 
     def show(self, found):
+        conflicts = found.metrics["prediction_conflict_share"]
+        note = ""
+        if conflicts:
+            note = (
+                f"Among labelled rows with predictions, {fmt_value(conflicts, 'pct')} "
+                "have different predictions for identical inputs."
+            )
         if found.labels.empty:
-            return Shown("Identical inputs always have the same label.")
+            return Shown(["Identical inputs always have the same label.", note])
         n, metrics = int(found.labels.sum()), found.metrics
         said = [f"{says(n, 'row', 'share')} inputs but not labels with another row."]
         if metrics["conflict_share"] <= metrics["chance.conflict_share"]:
             said.append(BY_CHANCE)
         items = [B.item(str(k), int(v)) for k, v in found.labels.head(12).items()]
         chart = B.bars("Labels found on conflicting rows", items, "int")
-        return Shown(said, [chart], rows="Rows with the same input and another label")
+        return Shown([*said, note], [chart], rows="Rows with the same input and another label")
 
 
 class ClassBalance(DataCheck):

@@ -39,3 +39,14 @@ def test_unlabelled_segments():
     gone = df.assign(y=df["y"].where(rng.random(len(df)) > np.where(df["g"] == "z", 0.6, 0.05)))
     res = vm.UnlabelledSegments().run(ds(gone))
     assert res.status == "warn" and "g is z" in res.summary
+
+
+def test_only_present_predictions_can_conflict():
+    df = pd.DataFrame({"x": [1] * 100, "y": ["yes"] * 100, "p": ["yes"] * 50 + [None] * 50})
+
+    def check():
+        return vm.ConflictingLabels().run(vm.Dataset(df, label="y", prediction="p"))
+
+    assert check().metrics["prediction_conflict_share"] == 0
+    df.loc[0, "p"] = "no"
+    assert "different predictions" in check().summary
