@@ -149,8 +149,8 @@ def test_a_model_and_its_stored_answers_give_one_report(data, kind, classes, thr
             nothing &= not there.any()
             missing[name] = (known & ~there).sum()
             want = pytest.approx(1 - missing[name] / known.sum()), missing[name]
-        for res in live.results:
-            if f"{name}_coverage" in res.metrics:
+        for res in live.results:  # the drift needs no label, so there it is a share of all rows
+            if f"{name}_coverage" in res.metrics and res.id != "PredictionDrift":
                 found = tuple(res.metrics[k] for k in (f"{name}_coverage", f"missing_{name}s"))
                 assert found == want, res.id
     quality = live["RegressionQuality" if kind == "regression" else "ClassificationQuality"]

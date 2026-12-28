@@ -83,6 +83,31 @@ def test_missing_probabilities_do_not_hide_a_shift(rated, side):
     assert res.status == "fail" and res.summary.startswith(f"{what} shifted (")
 
 
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_a_few_predictions_do_not_speak_for_all(task):
+    """Whichever side they are on. No row needs a label for this."""
+    df = frame(200)
+    said = df["y" if task == "classification" else "a"]
+
+    def batch(first):
+        rows = df[["b"]].assign(p=said.where(df.index < first))
+        return vm.Dataset(rows, prediction="p", task=task)
+
+    every, most, few, none = map(batch, (200, 190, 20, 0))
+    assert vm.PredictionDrift().run(most, most).status == "pass"
+    lost = "180 rows have no prediction and don't count."
+    for sides, share, said in (
+        ((few, every), "prediction_coverage", f"). {lost}"),
+        ((every, few), "reference_prediction_coverage", f"). On the reference, {lost}"),
+    ):
+        res = vm.PredictionDrift().run(*sides)
+        assert [c.metric for c in res.conditions if c.status != "pass"] == [share]
+        assert res.status == "warn" and res.metrics[share] == 0.1 and said in res.summary
+        moved = vm.PredictionDrift().expect(share, vm.gte(0.1))
+        assert moved.run(*sides).status == "pass"
+    assert vm.PredictionDrift().run(every, none).status == "skip"
+
+
 def test_drift_of_numbers_has_no_classes():
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"x": range(400), "y": rng.normal(size=400)})

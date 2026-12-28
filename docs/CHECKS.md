@@ -84,7 +84,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
 | `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20% |
-| `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
+| `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2; Share of rows with a prediction, on both sides: warns below 95% |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
 
 `StatisticsChange` measures how far an average moved in spreads of the reference (`mean_shift`). A column that was constant there has no spread. When it moves, the report shows both averages, and `mean_shift` has no value.
@@ -175,9 +175,9 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 - `scorer_coverage` and `missing_for_scorers` in `ClassificationQuality`: the same for the rows that your own metrics get. Where there are probabilities, those are the rows with both.
 - `charted_rows` in `QualityOverTime` and `compared_rows` in `GroupFairness`: the rows in the periods and groups that were not left out.
 
-`ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on.
+`ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on. `PredictionDrift` needs no label, so there `prediction_coverage` is a share of all rows, on both sides.
 
-`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
+`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

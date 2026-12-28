@@ -12,11 +12,12 @@ from ...calc.describe import statistics
 from ...calc.drift import Drift, class_change, measure_drift
 from ...calc.kinds import CAT, DATE, NUM
 from ...calc.values import as_str
-from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lt
+from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, gte, lt
 from ...data.dataset import as_names
+from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...errors import Unavailable
-from ...wording import fmt_value, plural, small
+from ...wording import fmt_value, not_counted, plural, small
 from ..shared.statistics import StatisticsCheck
 from .base import SIDES, DriftCheck
 
@@ -224,10 +225,41 @@ class PredictionDrift(_SingleDrift):
     question = "Is the model answering differently from before?"
     advice = (
         "Look for features that drifted. If none did, the model may know its training rows by "
-        "heart. Then it is surer about those than about new ones."
+        "heart. Then it is surer about those than about new ones. Where many rows have no "
+        "prediction, find out why first."
     )
     requires = ("reference", "predictions")
+    labels = {
+        **_SingleDrift.labels,
+        "prediction_coverage": ("Share of rows with a prediction", "pct"),
+        "missing_predictions": ("Rows without a prediction", "int"),
+    }
     what, share = "The prediction", "predicted as"
+
+    def default_conditions(self, found):
+        shares = "prediction_coverage", "reference_prediction_coverage"
+        few = [k for k in shares if found.metrics[k] < NEARLY_ALL]  # which don't speak for all rows
+        return super().default_conditions(found) + [
+            Condition(k, gte(NEARLY_ALL), WARN) for k in few
+        ]
+
+    def measure(self, ctx):
+        found = super().measure(ctx)
+        for start, side in (("", "current"), ("reference_", "reference")):
+            there = ctx.predictions.there(side)
+            found.metrics[f"{start}prediction_coverage"] = float(there.mean())
+            found.metrics[f"{start}missing_predictions"] = int((~there).sum())
+        return found
+
+    def show(self, found):
+        out, metrics = super().show(found), found.metrics
+        lost, before = metrics["missing_predictions"], metrics["reference_missing_predictions"]
+        said = [
+            out.summary,
+            not_counted(lost, "prediction"),
+            not_counted(before, "prediction", where="On the reference, "),
+        ]
+        return Shown(said, out.blocks)
 
     def _sides(self, ctx):
         both = [(ctx.predictions.raw(k)[0], ctx.predictions.there(k)) for k in SIDES]
