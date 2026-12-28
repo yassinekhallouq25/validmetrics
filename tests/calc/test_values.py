@@ -72,6 +72,21 @@ def test_lists_and_arrays_are_counted_by_what_they_hold():
         assert res.metrics["constant_columns"] == 1, kind
 
 
+def test_arrays_differ_by_all_of_their_values():
+    """As text, numpy leaves out the middle of a long array, and the last digits of a number."""
+    start = np.arange(3000)
+    long = [np.r_[start, k, start] for k in range(100)]
+    near = [np.array([0.1, 0.2 + k * 1e-12]) for k in range(100)]
+    lists = [[k, None] for k in range(100)]
+    for arrays in (long, near, [np.array(v, dtype=object) for v in lists]):
+        column = pd.Series([*arrays, arrays[0]])
+        assert distinct(column) == categories(column).nunique() == 100
+        res = vm.DuplicateRows().run(vm.Dataset(pd.DataFrame({"x": column})))
+        assert res.metrics["duplicate_rows"] == 1
+    # A file of Parquet gives arrays where there were lists.
+    assert categories(pd.Series(arrays)).tolist() == categories(pd.Series(lists)).tolist()
+
+
 def test_a_gap_is_no_text_of_yours():
     """Whatever a text says, and in every way a column can be stored."""
     for dtype in (object, "category", "string"):

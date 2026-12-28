@@ -115,7 +115,9 @@ def with_places(s: pd.Series) -> pd.Series:
 
 def name_of(v: Any) -> str:
     """How to write a category. A whole number has no decimals, because one gap in a column of them
-    is enough for pandas to turn 1 into 1.0."""
+    is enough for pandas to turn 1 into 1.0. An array looks like a list. By itself, numpy leaves out
+    the middle of a long one."""
+    v = v.tolist() if isinstance(v, np.ndarray) else v
     whole = isinstance(v, (float, np.floating)) and v.is_integer() and abs(v) < 2**64
     return str(int(v) if whole else v)
 
@@ -194,4 +196,4 @@ def distinct(s: pd.Series) -> int:
     try:
         return s.nunique()
     except TypeError:
-        return strings(s).nunique()
+        return categories(s.dropna()).nunique()
