@@ -97,13 +97,15 @@ class Target:
         return "classification"
 
     def _some_answers(self) -> list:
-        """What a model of an unknown kind says about the first rows."""
+        """What a model of an unknown kind says about the first rows. Nothing, if it has no answer
+        for any of them."""
         ds = self._sides[0]
         some = ds.given[ds.inputs].head(200)
         try:
-            return [pd.Series(np.ravel(self._model.predict(some))).dropna()]
+            said = pd.Series(np.ravel(self._model.predict(some))).dropna()
         except Exception:  # each check that needs the model will tell
             return []
+        return [said] if len(said) else []
 
     # ---- labels and predictions in one form ----
 

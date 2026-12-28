@@ -76,7 +76,7 @@ def reject_words(columns: Sequence):
     """Names such as 'high' where amounts should be. A few of them only count as gaps."""
     for values in columns:
         words = _words(values)
-        if 2 * len(words) >= len(values):
+        if len(words) and 2 * len(words) >= len(values):
             what = "The prediction" if values.name is None else repr(values.name)
             raise ValueError(
                 f"{what} holds words such as {source(words.iloc[0])}, and a regression needs "

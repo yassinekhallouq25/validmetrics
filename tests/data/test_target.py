@@ -8,7 +8,7 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 import validmetrics as vm
-from samples import ds, frame01
+from samples import ds, frame, frame01
 
 
 def test_what_is_predicted_is_worked_out_and_shown():
@@ -88,6 +88,25 @@ def test_a_model_of_an_unknown_kind_is_asked():
         judged(df, lambda X: (X["a"] > 0).astype(int))
     broken = vm.ClassificationQuality().run(ds(df), model=Own(lambda X: X["nothing"]))
     assert broken.status == "error" and "nothing" in broken.summary
+
+
+@pytest.mark.parametrize("gap", [np.nan, None, pd.NA])
+@pytest.mark.parametrize("task", ["classification", "regression", None])
+def test_a_model_without_any_answer(gap, task):
+    """It tells nothing about the task, and there is no score to judge it by."""
+
+    class Broken:
+        def predict(self, X):
+            return np.full(len(X), gap, dtype=object)
+
+    df = frame(300)
+    data = ds(df if task == "classification" else df.assign(y=df["b"]), task=task)
+    rep = vm.full_suite().run(data, data, model=Broken())
+    assert rep.counts["error"] == 0 and rep.meta["task"] == (task or "regression")
+    assert rep["MissingPredictions"].status == "fail"
+    about_the_object = ("MissingPredictions", "PredictionSpeed", "ModelInfo")
+    others = [r for r in rep.results if r.group == "Model" and r.id not in about_the_object]
+    assert others and {r.status for r in others} == {"skip"}, others
 
 
 # ---- the classes ----
