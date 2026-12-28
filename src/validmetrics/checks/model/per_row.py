@@ -9,8 +9,12 @@ import pandas as pd
 
 from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
-from ...calc.values import GAP, as_str, categories, shown
+from ...calc.values import GAP, as_str, categories, distinct, shown
+from ...errors import Unavailable
 from ...wording import fmt_ends
+
+# What stands in a column of numbers instead of a finite one.
+ODD = ("-infinity", "infinity", "(no number)", "(missing)")
 
 
 class Yardstick(NamedTuple):
@@ -63,31 +67,47 @@ def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:
 
 def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:
     """Readable groups, each with a name that no other has: categories as they are, and numbers in
-    equal-size bins.
-
-    ``cuts`` are values where a bin has to end.
-    """
-    if kind == NUM and s.nunique() > limit:
-        v = pd.to_numeric(s, errors="coerce")
-        edges = np.unique(np.nanquantile(v, np.linspace(0, 1, limit + 1)))
-        if len(cuts):  # instead of the ends that are close to them
-            here = np.sort(v.dropna().to_numpy())
-            places = [np.searchsorted(here, x) / len(here) for x in (edges, np.sort(cuts))]
-            near = np.abs(np.subtract.outer(*places)).min(axis=1) < 0.5 / limit
-            near[[0, -1]] = False
-            edges = np.unique(np.append(edges[~near], cuts))
-        ends = fmt_ends([float(e) for e in edges])
-        names = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])]
-        code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(names) - 1)
-        t = pd.Series([names[i] for i in code], index=s.index, dtype=object)
-        t[v.isna()] = "(missing)"
-        return pd.Series(pd.Categorical(t, [*names, "(missing)"], ordered=True), index=s.index)
+    equal-size bins. ``cuts`` are values where a bin has to end."""
+    if kind == NUM and distinct(s) > limit:
+        return _in_bins(s, limit, cuts)
     t = categories(s)
     every = t.value_counts().index
     top = list(every[:limit])
     if kind == NUM:
-        top.sort(key=lambda name: (name == GAP, name if name == GAP else float(name)))
+        top.sort(key=_by_size)
     names = shown(top, every)
     rest = name_of_rest(names)
     t = t.map(dict(zip(top, names))).fillna(rest)
     return pd.Series(pd.Categorical(t, [*names, rest]), index=s.index)
+
+
+def _by_size(name: str) -> tuple:
+    """To sort numbers by their size, with anything else behind them and the gap at the end."""
+    try:
+        return 0, float(name)
+    except ValueError:
+        return 1 + (name == GAP), 0.0
+
+
+def _in_bins(s: pd.Series, limit: int, cuts) -> pd.Series:
+    """A row without a finite number is in no bin. It has a group that says what it holds."""
+    v = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+    fine = np.isfinite(v)
+    here = np.sort(v[fine])
+    if not len(here):
+        raise Unavailable(f"There is no number in {s.name} to make groups of")
+    edges = np.unique(np.quantile(here, np.linspace(0, 1, limit + 1)))
+    if len(cuts):  # instead of the ends that are close to them
+        places = [np.searchsorted(here, x) / len(here) for x in (edges, np.sort(cuts))]
+        near = np.abs(np.subtract.outer(*places)).min(axis=1) < 0.5 / limit
+        near[[0, -1]] = False
+        edges = np.unique(np.append(edges[~near], cuts))
+    ends = fmt_ends([float(e) for e in edges])
+    bins = [f"{a} to {b}" for a, b in zip(ends[:-1], ends[1:])] or ends
+    code = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, len(bins) - 1)
+    names = np.select(
+        [fine, v == -np.inf, v == np.inf, s.notna().to_numpy()],
+        [np.array(bins, dtype=object)[code], *ODD[:3]],
+        ODD[3],
+    )
+    return pd.Series(pd.Categorical(names, [*bins, *ODD], ordered=True), index=s.index)

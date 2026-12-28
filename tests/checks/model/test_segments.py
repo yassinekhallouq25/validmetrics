@@ -103,3 +103,25 @@ def test_a_search_in_some_features_says_so():
     note = "Searched in the 6 features that errors depend on most."
     assert note in vm.WeakSegments().run(ds(df, prediction="p")).summary
     assert note not in vm.WeakSegments(max_features=9).run(ds(df, prediction="p")).summary
+
+
+@pytest.mark.parametrize(
+    "odd, said",
+    [
+        ([None], "x is missing"),
+        ([np.inf, -np.inf], "x is no finite number"),
+        ([None, np.inf], "x is missing or no finite number"),
+    ],
+)
+def test_rows_without_a_finite_number_are_called_what_they_are(odd, said):
+    n = 2000
+    df = pd.DataFrame({"x": np.random.default_rng(0).normal(size=n), "y": ["a", "b"] * (n // 2)})
+    here = np.arange(n) % 5 == 0
+    df.loc[here, "x"] = np.resize(np.array(odd, dtype=float), here.sum())
+    df["p"] = np.where(here, "a", df["y"])
+    res = vm.WeakSegments().run(ds(df, prediction="p"))
+    assert f"where {said}," in res.summary
+    names = {i["label"] for i in res.blocks[1]["items"][0]["blocks"][0]["items"] if i.get("flag")}
+    assert names == {
+        "(missing)" if v is None else "infinity" if v > 0 else "-infinity" for v in odd
+    }

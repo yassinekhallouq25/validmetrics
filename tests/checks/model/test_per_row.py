@@ -6,6 +6,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds
+from validmetrics.checks.model.per_row import levels
 
 COSTLY = {
     "GroupFairness": lambda cost: vm.GroupFairness("g", cost=cost),
@@ -55,3 +56,47 @@ def test_the_text_missing_is_no_missing_value():
     assert "where g is (missing value)" in segment.summary
     grid = vm.SegmentHeatmap("g", "x", bins=3).run(told_apart(x=np.arange(300.0)))
     assert "g is (missing value)" in grid.summary and "at 0%" in grid.summary
+
+
+def numbers_with(*odd, n=400):
+    x = pd.Series(np.arange(n, dtype=float), dtype=object)
+    x.iloc[: len(odd)] = pd.Series(list(odd), dtype=object)
+    return x
+
+
+def test_values_that_are_no_finite_number_have_groups_of_their_own():
+    odd = [np.inf] * 40 + [-np.inf] * 3 + [None] * 40 + ["free"] * 40 + [[1]]
+    s = numbers_with(*odd)
+    found = levels(s, "num", 4)
+    sizes = found.value_counts()
+    assert sizes[["infinity", "-infinity", "(missing)", "(no number)"]].tolist() == [40, 3, 40, 41]
+    bins = [name for name in found.cat.categories if " to " in name]
+    assert len(bins) == 4 and sizes[bins].sum() == 400 - len(odd) and "124 to" in bins[0]
+    few = levels(pd.Series([2.0, np.inf, 10, None, "x"] * 9, dtype=object), "num", 9)
+    assert list(few.cat.categories) == ["2", "10", "inf", "x", "(missing)", "(other)"]
+    with pytest.raises(vm.Unavailable, match="no number in x to make groups of"):
+        levels(pd.Series([[i] for i in range(99)], name="x"), "num", 4)
+
+
+def test_one_infinity_does_not_stop_a_comparison_of_groups():
+    y = ["a", "b"] * 200
+    df = pd.DataFrame({"x": numbers_with(np.inf).astype(float), "z": range(400), "y": y, "p": y})
+    data = ds(df, prediction="p")
+    res = vm.GroupFairness("x", max_groups=5).run(data)
+    assert res.status == "pass" and res.left_out == {"infinity": "fewer than 30 rows"}
+    assert res.metrics["evaluated_rows"] == 399
+    grid = vm.SegmentHeatmap("x", "z", bins=3).run(data)
+    assert grid.status == "info" and grid.metrics["lowest_cell"] == 1
+
+
+def test_lists_where_the_reference_has_numbers():
+    ref = pd.DataFrame({"x": np.arange(400.0), "z": range(400), "y": ["a", "b"] * 200})
+    ref["p"] = ref["y"]
+    few = ref.assign(x=[[i % 2] for i in range(400)])
+    many = ref.assign(x=[[i] for i in range(400)])
+    checks = vm.GroupFairness("x"), vm.SegmentHeatmap("x", "z", bins=3)
+    for check in checks:
+        res = check.run(ds(few, prediction="p"), ds(ref, prediction="p"))
+        assert res.status in ("pass", "info"), res
+        res = check.run(ds(many, prediction="p"), ds(ref, prediction="p"))
+        assert res.status == "skip" and "There is no number in x" in res.summary

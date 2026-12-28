@@ -78,6 +78,7 @@ class _Table:
         self.names = list(frame.columns)
         self.levels: dict = {}  # category column: its categories, in the order of their codes
         self.gaps: dict = {}  # number column with missing values: the limit that separates them
+        self.instead: dict = {}  # the same column: what those rows have instead of a number
         self.spread: dict = {}  # number column: how far apart its values are
         columns = [
             self._number(c, frame[c]) if kinds[c] == NUM else self._category(c, frame[c], value)
@@ -95,6 +96,8 @@ class _Table:
         floor = known.min() - (np.ptp(known) or 1.0)
         if len(known) < len(v):
             self.gaps[c] = (floor + known.min()) / 2
+            odd = "no finite number" if s.notna().to_numpy()[np.isnan(v)].any() else ""
+            self.instead[c] = " or ".join(filter(None, ["missing" if s.isna().any() else "", odd]))
         return np.where(np.isnan(v), floor, v)
 
     def cuts(self, column: int, a: float, b: float) -> list:
@@ -162,12 +165,13 @@ def _in_words(c, a: float, b: float, table: _Table) -> str:
         return f"{c} is {', '.join(inside[:3])}{more}"
     gap, end = table.gaps.get(c), ""
     if gap is not None:
+        instead = table.instead[c]
         if b <= gap + abs(gap) * 1e-9:
-            return f"{c} is missing"
+            return f"{c} is {instead}"
         if np.isinf(b) and a <= gap:
-            return f"{c} is present"
+            return f"{c} is present" if instead == "missing" else f"{c} is a finite number"
         if np.isinf(a):
-            end = " or missing"
+            end = f" or {instead}"
         elif a <= gap:
             a = -np.inf
     low, high = np.isfinite((a, b))
