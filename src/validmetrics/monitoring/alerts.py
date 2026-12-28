@@ -137,11 +137,8 @@ def _explained(check: dict, broken: set) -> bool:
 
     broken: the ids of the checks that failed, and not by chance
     """
-    lacks = check.get("lacks")
-    if lacks is None:  # stored before 0.14.3, which did not say
-        return bool(broken)
     kinds = {name.partition(".")[0] for name in broken}  # NewCategories.by.region is one as well
-    return not kinds.isdisjoint(EXPLAINED.get(lacks, ()))
+    return not kinds.isdisjoint(EXPLAINED.get(check.get("lacks"), ()))
 
 
 def is_watched(key: str, watched: set) -> bool:

@@ -67,7 +67,11 @@ def test_a_value_close_to_its_limit_is_no_news_every_week():
 
 def test_a_crash_is_an_alert_unless_the_batch_explains_it():
     assert names(runs(importance=[P, E])) == ["importance"]
-    assert names(runs(importance=[P, E], sure_schema=[P, F])) == ["sure_schema"]
+    both = runs(importance=[P, E], sure_schema=[P, F])
+    assert names(both) == ["importance", "sure_schema"]
+    importance, schema = both[-1]["checks"]
+    importance["lacks"], schema["id"] = "answers", "SchemaMatch"
+    assert names(both) == ["sure_schema"]
 
 
 @pytest.mark.parametrize(
@@ -80,7 +84,7 @@ def test_a_crash_is_an_alert_unless_the_batch_explains_it():
         ("column", "SchemaMatch", True),
         ("column", "NewCategories", False),
         ("", "SchemaMatch", False),  # the check itself went wrong
-        (None, "DuplicateRows", True),  # an older version stored it, and did not say why
+        (None, "SchemaMatch", False),  # nobody knows
     ],
 )
 def test_only_what_a_broken_batch_explains_is_left_out(lacks, broken, hidden):

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from ..core import ConditionResult
-from ..core.status import ORDER
+from ..core.status import ERROR, ORDER
 from ..display.blocks import clean
 from ..version import __version__
 from ..wording import numbered
@@ -76,10 +77,22 @@ def as_run(run: dict) -> dict:
     # Before 0.10.1 there were no keys, and a check that came twice had the same name twice.
     keys = numbered([c.get("key") or c["id"] for c in run["checks"]])
     names = numbered([c["name"] for c in run["checks"]])
-    checks = [{**c, "key": k, "name": n} for c, k, n in zip(run["checks"], keys, names)]
+    checks = [
+        {**c, "key": k, "name": n, "lacks": _lacks(c)}
+        for c, k, n in zip(run["checks"], keys, names)
+    ]
     # To compare, and to show: midnight in Paris is still the day before in UTC.
     times = {"at": when.astimezone(timezone.utc).isoformat(), "local": when.isoformat()}
     return {**run, **times, "name": str(run["name"]), "checks": checks}
+
+
+def _lacks(stored: dict) -> str:
+    """What an error was about (see ``CheckResult``). Before 0.14.3, only its text told."""
+    if "lacks" in stored or stored["status"] != ERROR:
+        return stored.get("lacks", "")
+    if re.search(r"predict(_proba)? failed on ", stored["summary"]):
+        return "answers"
+    return "column" if re.search(r"olumns? not found|has no column", stored["summary"]) else ""
 
 
 def as_condition(stored: dict) -> ConditionResult:

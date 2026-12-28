@@ -8,7 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import REPO, ds, frame01, told
-from validmetrics.report.export import SCHEMA
+from validmetrics.report.export import SCHEMA, as_run
 
 
 def test_history(tmp_path):
@@ -184,3 +184,24 @@ def test_trends_have_no_chart_of_rows_that_nobody_judges(tmp_path):
     titles = [[b["title"] for b in c["blocks"]] for c in (quality, fair)]
     assert "Share of labelled rows with a prediction" in titles[0]
     assert not [t for t in titles[1] if "ows" in t]
+
+
+@pytest.mark.parametrize(
+    "said, lacks",
+    [
+        ("ValueError: predict failed on a DataFrame with a and b: KeyError: 'c'", "answers"),
+        ("ValueError: predict_proba failed on a DataFrame with a: ValueError: no", "answers"),
+        ("ValueError: Column not found: 'region'", "column"),
+        ("ValueError: the current data has no column 'region'", "column"),
+        ("RuntimeError: no price today", ""),
+    ],
+)
+def test_errors_of_older_versions_tell_what_they_lacked(said, lacks):
+    run = vm.Suite("Daily", [vm.MissingValues()]).run(frame01(100)).to_dict()
+    run["at"], check = "2026-01-01", run["checks"][0]
+    del check["lacks"]
+    check.update(status="error", summary=said)
+    assert as_run(run)["checks"][0]["lacks"] == lacks
+    assert (
+        as_run({**run, "checks": [{**check, "lacks": "column"}]})["checks"][0]["lacks"] == "column"
+    )
