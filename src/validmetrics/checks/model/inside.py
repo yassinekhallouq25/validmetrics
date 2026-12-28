@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 import time
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,7 @@ from ...calc.kinds import CAT, NUM
 from ...calc.relations import associations
 from ...calc.scores import f1, rmse
 from ...core import WARN, Condition, Measured, Shown, finite_or_none, lt
+from ...data.target import classes_of
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
 from ...wording import fmt_value, not_counted, plural
@@ -131,6 +132,16 @@ class FeatureImportance(ModelCheck):
         return Shown([summary, not_counted(found.unanswered, "prediction")], [chart], notes)
 
 
+class _Stage:
+    """A boosted model after some of its rounds, for the rows that it was made with."""
+
+    def __init__(self, model: Any, answers: Callable):
+        """answers: gives the probabilities when a threshold of yours decides, and else the classes
+        or numbers"""
+        self.classes_ = classes_of(model)
+        self.predict = self.predict_proba = lambda X: answers()
+
+
 class TrainingCurve(ModelCheck):
     name = "Boosting rounds"
     aka = "boosting overfit, learning curve"
@@ -140,6 +151,12 @@ class TrainingCurve(ModelCheck):
         "value shown."
     )
     requires = ("model", "label", "reference_label")
+    # How to ask each library for an answer after the first k rounds.
+    FIRST = {
+        "xgboost": lambda k: {"iteration_range": (0, k)},
+        "lightgbm": lambda k: {"num_iteration": k},
+        "catboost": lambda k: {"ntree_end": k},
+    }
     labels = {
         "decline": ("Quality lost by training past the best round", "pct"),
         "best_rounds": ("Best number of rounds", "int"),
@@ -174,39 +191,46 @@ class TrainingCurve(ModelCheck):
         )
 
     def _curve(self, ctx, which: str, classify: bool) -> tuple:
-        """(points of (rounds, score), rounds trained) for one side. There is no score when some
-        rows have no prediction, or one beyond all bounds."""
+        """(points of (rounds, score), all rounds) for one side. There is no score when some rows
+        have no prediction, or one beyond all bounds."""
         df = ctx.sample(ctx.labelled(which), 10000)
         y = ctx.target.comparable(df[ctx.side(which).label])
-        total, predict_at = self._stages(
-            ctx.model, ctx.sample(ctx.inputs(which, labelled=True), 10000)
-        )
-        points = []
+        X, points = ctx.sample(ctx.inputs(which, labelled=True), 10000), []
+        total, stage = self._stages(ctx.model, X, ctx.threshold is not None)
         for k in np.unique(np.linspace(1, total, min(self.steps, total)).astype(int)):
-            p, there = ctx.predictions.in_one_form(predict_at(int(k)))
-            score = (f1 if classify else rmse)(y, p) if there.all() else None
-            points.append([int(k), finite_or_none(score)])
+            p, there = ctx.predictions.with_model(stage(int(k))).answers(X)
+            score = finite_or_none((f1 if classify else rmse)(y, p)) if there.all() else None
+            points.append([int(k), score])
         return points, total
 
-    @staticmethod
-    def _stages(model, X) -> tuple:
-        """(rounds, predict_at): predictions using only the first k rounds."""
+    def _stages(self, model: Any, X: pd.DataFrame, rated: bool) -> tuple:
+        """(how many rounds the model uses, k -> the same model after only its first k rounds).
+
+        rated: whether to ask for probabilities, because a threshold of yours decides on them
+        """
+        how = "predict_proba" if rated else "predict"
         if hasattr(model, "steps"):  # a pipeline: prepare the data, then look at the last step
             X = model[:-1].transform(X) if len(model.steps) > 1 else X
             model = model[-1]
-        library = type(model).__module__.split(".")[0]
         if hasattr(model, "staged_predict"):
-            stages = list(model.staged_predict(X))
-            return len(stages), lambda k: stages[k - 1]
-        if library == "xgboost":
-            rounds = model.get_booster().num_boosted_rounds()
-            return rounds, lambda k: model.predict(X, iteration_range=(0, k))
+            if not hasattr(model, f"staged_{how}"):
+                raise Unavailable(f"With a threshold, the model needs staged_{how}")
+            said = list(getattr(model, f"staged_{how}")(X))
+            return len(said), lambda k: _Stage(model, lambda: said[k - 1])
+        library = type(model).__module__.split(".")[0]
+        if library not in self.FIRST:
+            raise NotApplicable("Only applies to boosted models")
+        ask, first = getattr(model, how), self.FIRST[library]
+        return self._rounds(model, library), lambda k: _Stage(model, lambda: ask(X, **first(k)))
+
+    @staticmethod
+    def _rounds(model: Any, library: str) -> int:
+        """How many rounds are behind an answer."""
         if library == "lightgbm":
-            rounds = model.booster_.current_iteration()
-            return rounds, lambda k: model.predict(X, num_iteration=k)
+            return model.booster_.current_iteration()
         if library == "catboost":
-            return model.tree_count_, lambda k: model.predict(X, ntree_end=k)
-        raise NotApplicable("Only applies to boosted models")
+            return model.tree_count_
+        return model.get_booster().num_boosted_rounds()
 
     def show(self, found):
         lost = found.metrics["decline"]

@@ -105,6 +105,10 @@ class Predictions:
             self._chances[which] = Chances(y[keep], proba[keep])
         return self._chances[which]
 
+    def with_model(self, model: Any) -> Predictions:
+        """The same for another model with the same classes, such as this one after fewer rounds."""
+        return Predictions(self._sides, model, self._target, self.threshold)
+
     def answers(self, table: pd.DataFrame) -> tuple:
         """What the model says for these rows, at your threshold if you set one: (predictions, True
         for the rows that have one)."""

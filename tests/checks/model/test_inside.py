@@ -130,6 +130,50 @@ def test_a_model_that_learns_until_its_numbers_explode(gone):
     assert learned(gone, gone).status == "skip"
 
 
+def test_answers_after_each_round_are_read_like_any_other():
+    """In a list, numpy would make the text 'nan' of a gap, and count it as one more class."""
+    side = ds(frame(300))
+    some = Rounds(lambda a: ["yes"] * len(a), lambda a: ["yes"] * (len(a) - 1) + [np.nan])
+    res = vm.TrainingCurve().run(side, side, model=some)
+    assert res.status == "warn" and res.summary.endswith(
+        "In the end, some rows have no prediction."
+    )
+    short = Rounds(lambda a: ["yes"] * len(a), lambda a: ["yes"] * 7)
+    res = vm.TrainingCurve().run(side, side, model=short)
+    assert res.status == "error" and "predict returned 7 values for 300 rows" in res.summary
+
+
+class Rated(Rounds):
+    """The same with probabilities of "no" and "yes"."""
+
+    classes_ = ["no", "yes"]
+
+    def staged_predict_proba(self, X):
+        return [np.column_stack([1 - p, p]) for p in Rounds.staged_predict(self, X)]
+
+    def staged_predict(self, X):
+        return [np.where(p[:, 1] >= 0.5, "yes", "no") for p in self.staged_predict_proba(X)]
+
+    def predict_proba(self, X):
+        return self.staged_predict_proba(X)[-1]
+
+
+def test_the_curve_goes_by_your_threshold():
+    """What is best at 0.5 can be bad for the decisions that you really make."""
+    side = ds(frame(600))
+    good, shy = (lambda a: 1 / (1 + np.exp(-3 * a))), (lambda a: 0.4 / (1 + np.exp(-3 * a)))
+    model = Rated(good, shy)
+    for threshold, status in ((None, "warn"), (0.2, "pass")):
+        res = vm.TrainingCurve().run(side, side, model=model, threshold=threshold)
+        quality = vm.ClassificationQuality().run(side, model=model, threshold=threshold)
+        assert res.status == status, res
+        assert res.blocks[0]["series"][0]["points"][-1] == [2, quality.metrics["f1"]]
+    only_classes = Rounds(lambda a: np.where(a > 0, "yes", "no"))
+    only_classes.classes_, only_classes.predict_proba = ["no", "yes"], model.predict_proba
+    res = vm.TrainingCurve().run(side, side, model=only_classes, threshold=0.2)
+    assert res.status == "skip" and "staged_predict_proba" in res.summary
+
+
 def test_rounds_of_a_model_that_answers_in_a_column():
     """As CatBoost does with more than two classes."""
 
