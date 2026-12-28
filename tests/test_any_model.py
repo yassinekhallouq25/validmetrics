@@ -277,12 +277,15 @@ def test_a_training_curve_ends_with_the_scores_of_the_model(data, kind, rounds, 
     if res.status == "skip":
         assert whole.status == "skip" or whole.metrics["prediction_coverage"] < 1
         return
-    at, end = res.data["curves"]["current"][-1]
+    (at, end), best = res.data["curves"]["current"][-1], res.metrics["best_rounds"]
     assert at == rounds
     if whole.status == "skip" or whole.metrics["prediction_coverage"] < 1:
         assert end is None and res.status == "warn"
         return
     assert end == pytest.approx(whole.metrics[score])
+    top = next(v for k, v in res.data["curves"]["current"] if k == best)
+    worse = end - top if kind == "regression" else top - end
+    assert worse >= 0 and (res.status == "pass") == (worse == 0 or worse < 0.05 * top)
 
 
 WAYS = {"1": int, "1.0": float, "'1'": str, "True": bool, "'True'": lambda k: str(bool(k))}

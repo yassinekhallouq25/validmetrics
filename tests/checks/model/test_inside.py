@@ -130,6 +130,23 @@ def test_a_model_that_learns_until_its_numbers_explode(gone):
     assert learned(gone, gone).status == "skip"
 
 
+@pytest.mark.parametrize("steps", [1, 2, 20])
+def test_a_model_that_was_perfect_once(steps):
+    """No percentage tells how much worse than 0 an RMSE is. That is no reason to pass."""
+    side = ds(frame(300).assign(y=lambda d: d["a"]), task="regression")
+    exact, off, noise = (lambda a: a), (lambda a: a + 100), (lambda a: a * (1 + 2e-16))
+
+    def learned(*rounds):
+        return vm.TrainingCurve(steps).run(side, side, model=Rounds(*rounds))
+
+    res = learned(exact, off)
+    assert res.status == "warn" and res.metrics["decline"] is None
+    assert res.conditions[0].why == "no percentage tells how much worse than perfect it got"
+    assert res.summary == "Quality peaks at 1 of 2 rounds, at an RMSE of 0. In the end, it is 100."
+    for good in ((exact, exact), (off, exact), (exact, noise), (noise, exact)):
+        assert learned(*good).status == "pass", good
+
+
 @pytest.mark.parametrize("steps", [1, 2, 3, 7, 50])
 def test_the_curve_ends_with_the_model_as_it_is(steps):
     side = ds(frame(300).assign(y=lambda d: d["a"]), task="regression")

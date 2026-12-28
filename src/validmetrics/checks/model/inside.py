@@ -179,15 +179,17 @@ class TrainingCurve(ModelCheck):
             raise Unavailable("Some rows have no prediction after any number of rounds")
         rounds, best = (max if classify else min)(known, key=lambda p: p[1])
         end = curves["current"][-1][1]
-        lost = np.inf  # nothing is as bad as no answer
-        if end is not None:
-            lost = abs(best - end) / best if best else 0.0
+        lost, why = abs(best - (end or 0)) / (best or np.inf), ""
+        if end is None:  # nothing is as bad as no answer
+            lost, why = np.inf, "some rows have no prediction in the end"
+        elif end > best == 0:
+            lost, why = np.inf, "no percentage tells how much worse than perfect it got"
         return Measured(
             {"decline": lost, "best_rounds": rounds, "rounds": total},
-            no_value={"decline": "some rows have no prediction in the end"} if end is None else {},
+            no_value={"decline": why},
             curves=curves,
             classify=classify,
-            broken=end is None,
+            ends=(best, end),
         )
 
     def _curve(self, ctx, which: str, classify: bool) -> tuple:
@@ -197,10 +199,13 @@ class TrainingCurve(ModelCheck):
         y = ctx.target.comparable(df[ctx.side(which).label])
         X, points = ctx.sample(ctx.inputs(which, labelled=True), 10000), []
         total, stage = self._stages(ctx.model, X, ctx.threshold is not None)
+        exact = 0.0 if classify else 1e-12 * float(np.abs(y).max())  # a smaller error is rounding
         # The last one is always there, because that is the model as it is.
         for k in np.unique(np.linspace(1, total, max(2, min(self.steps, total))).astype(int)):
             p, there = ctx.predictions.with_model(stage(int(k))).answers(X)
             score = finite_or_none((f1 if classify else rmse)(y, p)) if there.all() else None
+            if score is not None and score <= exact:
+                score = 0.0
             points.append([int(k), score])
         return points, total
 
@@ -236,10 +241,12 @@ class TrainingCurve(ModelCheck):
         return model.get_booster().num_boosted_rounds() if best is None else best + 1
 
     def show(self, found):
-        lost = found.metrics["decline"]
+        lost, (best, end) = found.metrics["decline"], found.ends
         summary = "Quality peaks at {best_rounds} of {rounds} rounds".format(**found.metrics)
-        if found.broken:  # the numbers of a model that learns too fast can grow without end
+        if end is None:  # the numbers of a model that learns too fast can grow without end
             summary += ". In the end, some rows have no prediction."
+        elif lost >= 10:  # or infinite, when it was perfect before
+            summary += f", at an RMSE of {fmt_value(best)}. In the end, it is {fmt_value(end)}."
         else:
             summary += f" and then drops by {fmt_value(lost, 'pct')}." if lost > 0.001 else "."
         series = [
