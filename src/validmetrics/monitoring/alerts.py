@@ -67,7 +67,7 @@ def alert_state(runs: List[dict], after: int, watched: Optional[set] = None) -> 
             closed.append(c["name"])
         if story.is_open and c["status"] in BAD:
             weight, since = c.get("weight", 5), datetime.fromisoformat(story.since)
-            told = c["key"], c["name"], c["summary"], weight, story.failed, since
+            told = c["key"], c["name"], c.get("summary", ""), weight, story.failed, since
             found.append(Alert(*told, is_new=story.changed))
     return sorted(found, key=lambda a: (-a.weight, -a.runs, a.name)), closed, opened
 

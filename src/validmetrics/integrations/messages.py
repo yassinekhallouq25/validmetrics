@@ -31,7 +31,7 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
 
     A folder keeps a receipt for each one: the alerts that were open when a message last got there.
     So a message that fails is sent again, nobody hears the same twice, and an alert is only said
-    to be over where it was told.
+    to be over where it was told. After a batch that came late, what counts is what is still open.
     """
     store = result._store
     if not isinstance(store, Folder):
@@ -50,7 +50,11 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
         over = [k for k in before if k not in now and is_watched(k, result._watched)]
         news = over or any(before.get(k) != since for k, since in now.items())
         if always or news and not is_old:
-            alerts = [replace(a, is_new=before.get(a.key) != now.get(a.key)) for a in result.alerts]
+            alerts = [
+                replace(a, is_new=a.key not in before or before[a.key] != now.get(a.key))
+                for a in result.alerts
+                if a.key in now or always
+            ]
             yield replace(result, cleared=[before[k][0] for k in over], alerts=alerts)
         else:
             yield None

@@ -95,7 +95,11 @@ class Monitor:
         newest = _newest(now, at, self.every)
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
-        runs = self._runs(before=when)
+        known = [(utc(r["at"]), r) for r in self.history.monitoring_runs(self.suite.name)]
+        runs, later = (
+            [r for date, r in known if date < when],
+            [r for date, r in known if date > when],
+        )
         suite = self._for(runs, at)
         if len(now):
             report = suite.run(
@@ -114,7 +118,11 @@ class Monitor:
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
         watched = {c.key for c in self.suite.checks}
-        state = alert_state(runs, self.after, watched)
+        alerts, cleared, unresolved = alert_state(runs, self.after, watched)
+        if later:  # what is open is up to the latest batch, and not up to one that came late
+            runs += later
+            cleared, unresolved = [], alert_state(runs, self.after, watched)[2]
+        state = alerts, cleared, unresolved, bool(later)
         return Watched(report, *state, self.history.store, runs[-1]["at"], watched)
 
     def overdue(self, now=None) -> str:
@@ -146,10 +154,6 @@ class Monitor:
 
     # ---- what is known from earlier batches ----
 
-    def _runs(self, before: pd.Timestamp) -> List[dict]:
-        """The runs for earlier dates, the oldest first."""
-        return [r for r in self.history.monitoring_runs(self.suite.name) if utc(r["at"]) < before]
-
     def _for(self, runs: List[dict], at) -> Suite:
         """The suite, with what its checks need to know about earlier batches."""
         suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
@@ -174,14 +178,17 @@ class Watched:
     cleared: the names of checks that had an alert in the batch before, and are fine again
     unresolved: {check: (its name, since when)} for all alerts that are open, also when the check
              was skipped this time or was fine only once
+    late:    whether a batch for a later date was checked before this one. Then ``unresolved`` is
+             what is open since that later one, and ``alerts`` are about this one only
     """
 
     report: Report
     alerts: List[Alert] = field(default_factory=list)
     cleared: List[str] = field(default_factory=list)
     unresolved: dict = field(default_factory=dict)
+    late: bool = False
     _store: Any = field(default=None, repr=False)
-    _at: str = ""
+    _at: str = ""  # the date of the latest batch, up to which the alerts are known
     _watched: set = field(default_factory=set, repr=False)  # the checks of the suite
 
     @property
@@ -193,13 +200,16 @@ class Watched:
     @property
     def is_news(self) -> bool:
         """Whether something changed since the batch before, so that a message says something."""
-        return bool(self.cleared) or any(a.is_new for a in self.alerts)
+        return not self.late and (bool(self.cleared) or any(a.is_new for a in self.alerts))
 
     def message(self, link: str = "") -> str:
         """The alerts as a short text, for a chat or an email."""
-        many = plural(len(self.alerts), "alert") if self.alerts else "no alerts"
-        lines = [f"{self.report.name}: {many}"]
+        said = "nothing failed this time" if self.pending else "no alerts"
+        said = plural(len(self.alerts), "alert") if self.alerts else said
+        lines = [f"{self.report.name}: {said}"]
         lines += [f"{k}: {v}" for k, v in self.report.about.items()]
+        if self.late:
+            lines.append("This batch came late. One for a later date was checked before.")
         lines += [f"- {'' if a.is_new else 'Still: '}{a}" for a in self.alerts]
         if self.pending:
             lines.append(f"Still unresolved: {some(self.pending)}")

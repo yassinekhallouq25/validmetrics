@@ -155,3 +155,59 @@ def test_a_check_that_left_the_suite_is_not_said_to_be_fine(tmp_path, monkeypatc
     later = [check(f"2026-01-0{n}", data) for n in (4, 5)]
     assert [r.pending for r in later] == [[], []]
     assert len(sent) == 3 and "Fine again: Batch size" in sent[2] and "Missing" not in sent[2]
+
+
+class Kept:
+    """Another place for texts than a folder."""
+
+    def __init__(self):
+        self.texts = []
+
+    def write(self, name, text):
+        self.texts.append((name, text))
+
+    def read(self):
+        yield from self.texts
+
+
+@pytest.mark.parametrize("folder", [True, False])
+def test_a_batch_that_comes_late_is_old_news(tmp_path, monkeypatch, folder):
+    data, post = frame01(200), MagicMock()
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    history = tmp_path if folder else vm.History(Kept())
+    monitor = vm.Monitor(data, history=history, suite=vm.Suite("Volume", [vm.BatchSize()]))
+    empty = data.iloc[:0]
+    assert not messages.to_slack(monitor.check(data, at="2026-01-02"), HOOK)
+    late = monitor.check(empty, at="2026-01-01")
+    assert late.late and late.alerts and not late.unresolved and not late.is_news
+    with pytest.raises(AssertionError, match="came late(.|\n)*The batch is empty"):
+        late.raise_if_alert()  # the job for this batch still has to stop
+    assert not messages.to_slack(late, HOOK)
+    if folder:  # which knows that nobody heard of a problem, so there is none to be over
+        assert not messages.to_slack(monitor.check(data, at="2026-01-02"), HOOK)
+    assert not post.called
+    assert messages.to_slack(late, HOOK, always=True) and post.called
+    now = monitor.check(empty, at="2026-01-03")
+    assert not now.late and messages.to_slack(now, HOOK)
+
+
+def test_a_late_batch_can_tell_what_is_open_today(tmp_path, monkeypatch):
+    """Two failures in a row are an alert, also when the first of them arrives last."""
+    data, sent = frame01(200), []
+
+    def post(call, timeout):
+        sent.append(json.loads(call.data)["text"])
+        return MagicMock()
+
+    monkeypatch.setattr(messages.request, "urlopen", post)
+    monitor = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Gaps", [vm.MissingValues()]))
+    gaps = data.assign(a=float("nan"))
+    results = [monitor.check(gaps, at=f"2026-01-0{day}") for day in (3, 2)]
+    assert [messages.to_slack(r, HOOK) for r in results] == [False, True]
+    assert results[1].pending == ["Missing values"] and not results[1].alerts
+    first, *_, last = sent[0].splitlines()
+    assert first == "Gaps: nothing failed this time" and last == "Still unresolved: Missing values"
+    assert not messages.to_slack(monitor.check(gaps, at="2026-01-04"), HOOK)  # known since then
+    monitor.check(data, at="2026-01-05")
+    assert messages.to_slack(monitor.check(data, at="2026-01-06"), HOOK)
+    assert "Fine again: Missing values" in sent[1]
