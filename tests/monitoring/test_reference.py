@@ -34,9 +34,14 @@ class Partly:
 
     classes_ = ["no", "yes"]
 
+    def __init__(self, lost=slice(None)):
+        self.lost = lost  # the probabilities that are missing there
+
     def predict_proba(self, X):
-        p = np.where(X["g"] == "x", np.nan, 1 / (1 + np.exp(-X["a"] - X["b"])))
-        return np.column_stack([1 - p, p])
+        p = 1 / (1 + np.exp(-X["a"] - X["b"]))
+        both = np.column_stack([1 - p, p])
+        both[X["g"] == "x", self.lost] = np.nan
+        return both
 
     def predict(self, X):
         said = np.where(X["a"] + X["b"] > 0, "yes", "no").astype(object)
@@ -44,14 +49,15 @@ class Partly:
 
 
 @pytest.mark.parametrize("threshold", [None, 0.5])
-def test_a_row_without_an_answer_stays_one(threshold):
+@pytest.mark.parametrize("lost", [slice(None), 0, 1])
+def test_a_row_without_an_answer_stays_one(threshold, lost):
     """As a class of its own, it makes the scores before look so bad that a drop goes unnoticed."""
-    old, new = ds(frame(1000, seed=1)), ds(frame(400, seed=2))
-    kept = vm.Reference(old, Partly(), threshold=threshold).dataset
+    old, new, model = ds(frame(1000, seed=1)), ds(frame(400, seed=2)), Partly(lost)
+    kept = vm.Reference(old, model, threshold=threshold).dataset
     said = kept.df[kept.prediction]
     assert {*said.dropna()} == {"no", "yes"} and said.isna().equals(old.df["g"] == "x")
     suite = vm.Suite("Now and then", [vm.ClassificationQuality(), vm.PredictionDrift()])
-    direct, saved = (suite.run(new, r, Partly(), threshold=threshold) for r in (old, kept))
+    direct, saved = (suite.run(new, r, model, threshold=threshold) for r in (old, kept))
     assert [r.metrics for r in direct.results] == [r.metrics for r in saved.results]
 
 

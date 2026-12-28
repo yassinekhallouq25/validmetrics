@@ -145,6 +145,9 @@ class Predictions:
             proba, made_from = None, None
             if self._target.task == "classification":
                 proba = self._from_model(table) if ds.proba is None else self._from_columns(ds)
+            if proba is not None:  # a row that lacks one of them has none
+                whole = np.isfinite(proba).all(axis=1, keepdims=True)
+                proba = np.where(whole, proba, np.nan)
             if self.threshold is not None:
                 said, made_from = self._decided(proba), proba
             elif ds.prediction is not None:
