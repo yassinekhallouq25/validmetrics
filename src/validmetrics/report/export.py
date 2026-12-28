@@ -66,8 +66,9 @@ def as_run(run: dict) -> dict:
     when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
     if "created" in run:  # which tells the later one of two runs for the same date
         datetime.fromisoformat(run["created"])
-    if not isinstance(run.get("meta") or {}, dict):
-        raise TypeError("meta is no dict")
+    for part in ("meta", "tags"):
+        if not isinstance(run.get(part) or {}, dict):
+            raise TypeError(f"{part} is no dict")
     for c in run["checks"]:
         for part, kind in NEEDED.items():
             if not isinstance(c[part], kind):
@@ -88,6 +89,11 @@ def as_run(run: dict) -> dict:
     # To compare, and to show: midnight in Paris is still the day before in UTC.
     times = {"at": when.astimezone(timezone.utc).isoformat(), "local": when.isoformat()}
     return {**run, **times, "name": str(run["name"]), "checks": checks}
+
+
+def tags_of(run: dict) -> str:
+    """What sets a stored run apart from others of the same date, such as 'model=v1, region=EU'."""
+    return ", ".join(f"{k}={v}" for k, v in sorted((run.get("tags") or {}).items()))
 
 
 def _lacks(stored: dict) -> str:

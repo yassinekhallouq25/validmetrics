@@ -12,7 +12,7 @@ from typing import Iterator, List, Optional, Tuple
 
 import pandas as pd
 
-from .export import as_run
+from .export import as_run, tags_of
 from .locks import alone
 from .page import iframe, render, save_text
 from .report import Report
@@ -136,15 +136,16 @@ class History:
         return sum(1 for _ in self.store.read())
 
     def to_frame(self, name: Optional[str] = None) -> pd.DataFrame:
-        """One row per date, check and numeric metric."""
+        """One row per run, check and numeric metric. ``tags`` tells runs of one date apart."""
         rows = [
-            (pd.Timestamp(r["at"]), r["name"], c["key"], c["status"], k, v)
+            (pd.Timestamp(r["at"]), r["name"], c["key"], c["status"], k, v, tags_of(r))
             for r in self.latest(name)
             for c in r["checks"]
             for k, v in c["metrics"].items()
             if isinstance(v, (int, float))
         ]
-        return pd.DataFrame(rows, columns=["at", "suite", "check", "status", "metric", "value"])
+        columns = ["at", "suite", "check", "status", "metric", "value", "tags"]
+        return pd.DataFrame(rows, columns=columns)
 
     # ---- drawing ----
 

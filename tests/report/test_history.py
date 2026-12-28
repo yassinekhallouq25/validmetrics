@@ -78,6 +78,29 @@ def test_a_second_run_for_a_date_takes_the_place_of_the_first(tmp_path):
     assert hist._payload("Daily")["facts"][0] == ["Runs", "3"]
 
 
+def test_runs_of_one_date_are_told_apart(tmp_path):
+    hist = vm.History(tmp_path)
+
+    def add(value, at, **tags):
+        report = vm.Suite("Daily", [gate("size", value)]).run(frame01(50))
+        hist.add(report, at=pd.Timestamp(at, tz="UTC"), tags=tags)
+        page = hist._payload("Daily")
+        return page["checks"][0]["blocks"][0]["labels"], told(page["story"])
+
+    add(0, "2025-01-01", model="A", region="EU")
+    both = ["01 Jan (model=A, region=EU)", "01 Jan (model=B)"]
+    assert add(0, "2025-01-01", model="B")[0] == both
+    ticks, story = add(2, "2025-01-01", model="B")  # which takes the place of the one before
+    assert ticks == both and story == "Since 01 Jan (model=A, region=EU), Size now fails."
+    table = hist.to_frame()
+    assert [*zip(table["tags"], table["value"])] == [("model=A, region=EU", 0), ("model=B", 2)]
+    assert not table.drop(columns="value").duplicated().any()
+    assert add(0, "2025-06-01")[0] == [*both, "01 Jun"] and hist.to_frame()["tags"].iloc[-1] == ""
+    named = ["01 Jan 2025 (model=A, region=EU)", "01 Jan 2025 (model=B)", "01 Jun 2025"]
+    assert add(0, "2026-01-01")[0] == [*named, "01 Jan 2026"]
+    assert add(0, "2026-01-01 08:00")[0][-2:] == ["01 Jan 2026 00:00", "01 Jan 2026 08:00"]
+
+
 def test_a_broken_run_does_not_hide_the_others(tmp_path):
     hist = vm.History(tmp_path)
     for day in (1, 2):
@@ -91,6 +114,7 @@ def test_a_broken_run_does_not_hide_the_others(tmp_path):
         "no date": {**run, "at": "yesterday"},
         "made at no time": {**run, "created": "bad"},
         "odd meta": {**run, "meta": [1]},
+        "odd tags": {**run, "tags": "north"},
         "no name": {k: v for k, v in run.items() if k != "name"},
         "no numbers": {**run, "checks": [{k: v for k, v in check.items() if k != "metrics"}]},
         "odd status": {**run, "checks": [{**check, "status": "fine"}]},

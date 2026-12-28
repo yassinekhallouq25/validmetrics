@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 from typing import List, Optional
 
+from ..calc.dates import names_of_dates
 from ..checks.model.base import counts_rows
 from ..core import ERROR, FAIL, INFO, PASS, SKIP, WARN, CheckResult
 from ..display import blocks as B
-from ..wording import Names, fmt_value, listed
-from .export import as_condition
+from ..wording import Names, fmt_value, listed, numbered
+from .export import as_condition, tags_of
 from .gauges import figures, gauges, zones
 
 LEVEL = {FAIL: 2, ERROR: 2, WARN: 1, PASS: 0, INFO: 0}  # how serious a result is
@@ -22,8 +24,7 @@ def over_time(runs: List[dict], compact: bool = False) -> dict:
     if len(suites) > 1:
         raise ValueError(f"Several suites are stored here; pass name= one of {suites}")
     stamps = [datetime.fromisoformat(r["local"]) for r in runs]
-    daily = len({s.date() for s in stamps}) == len(stamps)
-    ticks = [s.strftime("%d %b" if daily else "%d %b %H:%M") for s in stamps]
+    ticks = _names_of_runs(runs, stamps)
     # Every run judges another batch, but often against the same reference.
     known = {(r.get("meta") or {}).get("reference_name") for r in runs}
     called = Names(None, known.pop() if len(known) == 1 else None)
@@ -47,6 +48,18 @@ def over_time(runs: List[dict], compact: bool = False) -> dict:
         "names": [called.of("current"), called.of("reference")],
         "compact": compact,
     }
+
+
+def _names_of_runs(runs: List[dict], stamps: List[datetime]) -> list:
+    """The date of each run, with its tags where another one has the same date."""
+    names = names_of_dates(stamps)
+    runs_of = Counter(names)
+    return numbered(
+        [
+            f"{name} ({tags_of(run)})" if runs_of[name] > 1 and run.get("tags") else name
+            for name, run in zip(names, runs)
+        ]
+    )
 
 
 def _step(seen: dict, last: int) -> int:

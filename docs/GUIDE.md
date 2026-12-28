@@ -332,7 +332,7 @@ history.to_frame()
 
 The page starts with what changed since the run before: what now fails, what now needs a look, and what is fine again. Beside each check it shows one streak per run, so you see when something started to go wrong.
 
-A second report for the same date takes the place of the first one, so a script can run again. To keep both, such as one for each region, give them `tags={"region": "north"}`.
+A second report for the same date takes the place of the first one, so a script can run again. To keep both, such as one for each region, give them `tags={"region": "north"}`. The page and the table name them.
 
 Each run is a small JSON file of metrics and findings, with the same content as `report.to_json()`. Findings can name columns and categories, but whole rows are never stored. A damaged file is left out, with a warning that says which one and why.
 

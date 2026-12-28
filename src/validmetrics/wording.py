@@ -160,14 +160,15 @@ def listed(items: list) -> list:
 def numbered(names: Sequence[str]) -> list:
     """The same names, with a number behind those that come again: 'A', 'A (2)'. No two are equal,
     also when one of the names looks like that already."""
-    out: list = []
+    out: dict = {}  # in order, and quick to look in
+    given = {*names}
     for name in names:
         one, k = name, 1
-        while one in out or k > 1 and one in names:
+        while one in out or k > 1 and one in given:
             k += 1
             one = f"{name} ({k})"
-        out.append(one)
-    return out
+        out[one] = True
+    return [*out]
 
 
 def clip(text: str, limit: int = 110) -> str:

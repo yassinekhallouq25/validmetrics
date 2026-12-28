@@ -206,6 +206,18 @@ def names_of_periods(first: pd.Timestamp, last: pd.Timestamp, periods: int) -> l
     return numbered(names)
 
 
+def names_of_dates(dates: list) -> list:
+    """How to write each of these dates: short, and no two different ones alike. They have a year
+    when they span one, because the same day comes again then."""
+    day = "%d %b %Y" if max(dates) - min(dates) >= timedelta(days=365) else "%d %b"
+    names: list = []
+    for more in ("", " %H:%M", " %H:%M:%S", " %H:%M:%S.%f", " %H:%M:%S.%f %z"):
+        names = [when.strftime(day + more) for when in dates]
+        if len({*names}) == len({*zip(names, dates)}):
+            break
+    return names
+
+
 # ---- dates that can't be right, also those that pandas has no room for ----
 
 

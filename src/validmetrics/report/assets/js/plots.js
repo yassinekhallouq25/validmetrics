@@ -190,6 +190,8 @@ function axesOf(b, width, H, dots = false) {
     ? b.x_labels.map((_, i) => i)
     : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
   const xl = b.x_labels ? (v) => b.x_labels[v] : marking(xt, b.x_fmt);
+  // Only the tooltip has room for the tags of a run: 01 Jan (model=v1).
+  const short = b.x_labels ? (v) => xl(v).replace(/ \(.*\)$/, "") : xl;
   const back = [
     (b.bands || []).map((z) => {
       const top = Y(Math.min(z.to, y1)),
@@ -221,8 +223,12 @@ function axesOf(b, width, H, dots = false) {
         opacity: 0.6,
       }),
     s("line", { class: "axis", x1: L, x2: width - R, y1: H - B, y2: H - B }),
-    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) =>
-      s("text", { x: kept(X(t), xl(t), width), y: H - B + 17, "text-anchor": "middle" }, xl(t)),
+    thinned(xt, short, width - L, b.x_labels ? 26 : 14).map((t) =>
+      s(
+        "text",
+        { x: kept(X(t), short(t), width), y: H - B + 17, "text-anchor": "middle" },
+        short(t),
+      ),
     ),
     b.x_title &&
       s(

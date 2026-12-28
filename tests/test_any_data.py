@@ -16,7 +16,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame
-from validmetrics.calc.dates import names_of_periods
+from validmetrics.calc.dates import names_of_dates, names_of_periods
 from validmetrics.calc.describe import statistics
 from validmetrics.calc.drift import METHODS, measure_drift
 from validmetrics.calc.values import GAP
@@ -216,6 +216,22 @@ def test_no_two_periods_have_one_name(first, seconds, periods):
     last = min(first + timedelta(seconds=seconds), datetime(2261, 1, 1))
     ends = (pd.Timestamp(t.replace(tzinfo=timezone.utc)) for t in (first, last))
     assert len({*names_of_periods(*ends, periods)}) == periods
+
+
+PLACES = st.sampled_from(
+    [timezone.utc, timezone(timedelta(hours=9)), timezone(-timedelta(hours=5))]
+)
+MOMENTS = st.datetimes(datetime(2025, 1, 1), datetime(2026, 6, 1), timezones=PLACES)
+CLOSE = st.timedeltas(timedelta(0), timedelta(seconds=3)) | st.sampled_from(
+    [timedelta(days=k) for k in (0, 1, 365)]
+)
+
+
+@given(MOMENTS, st.lists(CLOSE, max_size=4), PLACES)
+def test_no_two_dates_are_written_alike(first, steps, place):
+    dates = [first, *(first + step for step in steps), first.replace(tzinfo=place)]
+    seen = dict(zip(names_of_dates(dates), dates))
+    assert all(seen[name] == when for name, when in zip(names_of_dates(dates), dates))
 
 
 class Low(vm.Check):
