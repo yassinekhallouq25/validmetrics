@@ -45,7 +45,7 @@ class FeatureImportance(ModelCheck):
 
         def score(table):
             # Only ``predict`` is needed, so any wrapper object works, not just scikit-learn models.
-            p = ctx.predictions.answers(table)
+            p, _ = ctx.predictions.answers(table)
             return f1(y, p) if classify else -rmse(y, p)
 
         base, rng = score(X), np.random.default_rng(ctx.seed)

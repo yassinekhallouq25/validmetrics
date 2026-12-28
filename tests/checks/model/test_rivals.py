@@ -113,6 +113,41 @@ def test_a_model_of_amounts_with_gaps_in_its_answers():
     assert "Not checked: gaps (no finite number for 5 rows)." in res.summary
 
 
+class Sure:
+    """It gives the same probability to all rows but the first ones, which get none."""
+
+    classes_ = ["no", "yes"]
+
+    def __init__(self, p, gaps=0):
+        self.p, self.gaps = p, gaps
+
+    def predict_proba(self, X):
+        p = np.where(np.arange(len(X)) < self.gaps, np.nan, self.p)
+        return np.column_stack([1 - p, p])
+
+    def predict(self, X):
+        said = np.where(np.arange(len(X)) < self.gaps, None, "yes" if self.p > 0.5 else "no")
+        return said.astype(object)
+
+
+@pytest.mark.parametrize("threshold", [None, 0.5])
+@pytest.mark.parametrize("gaps", [1, 300])
+def test_a_model_without_an_answer_never_wins(threshold, gaps):
+    """A gap is below any threshold, but that doesn't make it a "no"."""
+    df = frame(300).assign(y=["yes"] * 15 + ["no"] * 285)
+    models = {"broken": Sure(0.1, gaps), "always yes": Sure(0.9), "always no": Sure(0.1)}
+    res = vm.ModelComparison(models).run(ds(df), threshold=threshold)
+    assert res.summary.startswith("always no beats always yes")
+    many = "1 row" if gaps == 1 else "300 rows"
+    assert res.left_out == {"broken": f"no prediction for {many}"}
+    assert res.metrics["score.broken"] is None and res.metrics["coverage"] == 2 / 3
+    limit = vm.ModelComparison(models).expect("score.broken", vm.gt(0.1))
+    judged = limit.run(ds(df), threshold=threshold)
+    assert judged.status == "warn" and "because the model has none" in judged.summary
+    none = {"a": Sure(0.1, gaps), "b": Sure(0.9, gaps)}
+    assert vm.ModelComparison(none).run(ds(df), threshold=threshold).status == "skip"
+
+
 @pytest.mark.parametrize("amount", [False, True])
 def test_nothing_beats_a_simple_model_without_a_mistake(amount):
     """Then a perfect model is not to blame. One that brings nothing still is."""

@@ -189,23 +189,30 @@ class ModelComparison(ModelCheck):
             ctx = ctx.with_model(next(iter(self.models.values())))
         classify, X = ctx.task == "classification", ctx.sample(ctx.inputs(labelled=True), 20000)
         y = ctx.target.comparable(ctx.sample(ctx.labelled(), 20000)[ctx.label])
-        answers, speed = {}, {}
+        answers, broken, speed = {}, {}, {}
         for name, m in self.models.items():
             start = time.perf_counter()
             try:
-                answers[name] = ctx.with_model(m).predictions.answers(X)
+                said, there = ctx.with_model(m).predictions.answers(X)
             except Exception as e:
                 why = f"The model {name!r} can't be compared. {e}"
                 raise lacking(getattr(e, "lacks", ""), why) from e
             speed[name] = (time.perf_counter() - start) / len(X) * 1e6
+            if there.all():
+                answers[name] = said
+            else:  # nobody knows how good it would be there, and these are often the hard rows
+                gaps = plural(int((~there).sum()), "row")
+                broken[name] = f"no {'prediction' if classify else 'finite number'} for {gaps}"
 
         score, score_rows = self._scorers(y, answers, classify)
         scores = {
             k: by_your_function(score, (y, p), f"The score of the model {k!r}")
             for k, p in answers.items()
         }
-        broken = self._broken(scores, answers, classify)
-        ranked = sorted((k for k in scores if k not in broken), key=lambda k: -scores[k])
+        # No model is better or worse than one whose score is no number.
+        odd = {k: v for k, v in scores.items() if finite_or_none(v) is None}
+        broken.update({k: f"its score is {v}" for k, v in odd.items()})
+        ranked = sorted((k for k in scores if k not in odd), key=lambda k: -scores[k])
         coverage = Coverage("model", len(ranked), broken)
         draws = self._resample(ranked, len(y), score_rows, ctx.seed)
         # RMSE is scored as minus RMSE, so that higher is always better.
@@ -220,28 +227,20 @@ class ModelComparison(ModelCheck):
         metrics = {
             "best_score": scores[ranked[0]] * flip,
             **self._lead(ranked, scores, draws),
-            **{f"score.{k}": rows[k][0] for k in scores},
+            **{f"score.{k}": rows[k][0] for k in speed},
         }
-        alone = dict.fromkeys(("lead", "lead_is_real"), "only one model has a score")
-        few = {"lead_is_real": "most random samples of the rows have no score"}
+        no_value = {f"score.{k}": "the model has none" for k in broken}
+        no_value["lead_is_real"] = "most random samples of the rows have no score"
+        if len(ranked) < 2:
+            no_value.update(dict.fromkeys(("lead", "lead_is_real"), "only one model has a score"))
         return Measured(
             metrics,
             coverage=coverage,
-            no_value=alone if len(ranked) < 2 else few,
+            no_value=no_value,
             models=table,
             ranked=len(ranked),
             classify=classify,
         )
-
-    @staticmethod
-    def _broken(scores: dict, answers: dict, classify: bool) -> dict:
-        """{a model whose score is no finite number: why}. No model is better or worse than that."""
-        out = {k: f"its score is {v}" for k, v in scores.items() if finite_or_none(v) is None}
-        for k in out:
-            gaps = 0 if classify else int((~np.isfinite(answers[k])).sum())
-            if gaps:
-                out[k] = f"no finite number for {plural(gaps, 'row')}"
-        return out
 
     @staticmethod
     def _lead(ranked: list, scores: dict, draws: dict) -> dict:

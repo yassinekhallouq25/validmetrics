@@ -95,11 +95,27 @@ class Predictions:
             self._chances[which] = Chances(y[keep], proba[keep])
         return self._chances[which]
 
-    def answers(self, table: pd.DataFrame) -> np.ndarray:
-        """What the model says for these rows, at your threshold if you set one."""
+    def answers(self, table: pd.DataFrame) -> tuple:
+        """What the model says for these rows, at your threshold if you set one: (predictions, True
+        for the rows that have one)."""
         if self.threshold is None:
-            return self._target.comparable(self._said_by_model(table))
-        return self._decided(self._from_model(table))
+            return self.in_one_form(self._said_by_model(table))
+        proba = self._from_model(table)
+        return self.in_one_form(self._decided(proba), proba)
+
+    def in_one_form(self, said: Any, made_from: Optional[np.ndarray] = None) -> tuple:
+        """(predictions as classes or numbers, True for the rows that have one). All of them go
+        through here, wherever they come from, so that nothing takes a gap for an answer.
+
+        made_from: the probabilities that decided. A row without them has no prediction either
+        """
+        said = np.ravel(said)
+        there, pred = ~np.asarray(pd.isna(said), dtype=bool), self._target.comparable(said)
+        if self._target.task != "classification":
+            there &= np.isfinite(pred)
+        if made_from is not None:
+            there &= np.isfinite(made_from).all(axis=1)
+        return pred, there
 
     # ---- one dataset ----
 
@@ -116,25 +132,19 @@ class Predictions:
             if not self.known(which):
                 raise Unavailable("Needs a model or a prediction column")
             table = None if self._model is None else ds.given[ds.inputs]
-            classify = self._target.task == "classification"
-            proba, from_proba = None, False
-            if classify:
+            proba, made_from = None, None
+            if self._target.task == "classification":
                 proba = self._from_model(table) if ds.proba is None else self._from_columns(ds)
             if self.threshold is not None:
-                pred, from_proba = self._decided(proba), True
+                said, made_from = self._decided(proba), proba
             elif ds.prediction is not None:
-                pred = ds.df[ds.prediction].to_numpy()
+                said = ds.df[ds.prediction].to_numpy()
             elif self._model is not None:
-                pred = self._said_by_model(table)
+                said = self._said_by_model(table)
             else:
-                classes, from_proba = np.array(self._target.classes, dtype=object), True
-                pred = classes[proba.argmax(axis=1)]
-            there = ~np.asarray(pd.isna(pred), dtype=bool)
-            pred = self._target.comparable(pred)
-            if not classify:
-                there &= np.isfinite(pred)
-            if from_proba:  # then a row without them has no prediction either
-                there &= np.isfinite(proba).all(axis=1)
+                classes, made_from = np.array(self._target.classes, dtype=object), proba
+                said = classes[proba.argmax(axis=1)]
+            pred, there = self.in_one_form(said, made_from)
             self._raw[which] = pred, proba, there
         return self._raw[which]
 
