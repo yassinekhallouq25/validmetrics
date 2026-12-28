@@ -19,6 +19,7 @@ from urllib.error import URLError
 
 from ..monitoring import Watched
 from ..report.history import Folder
+from ..report.locks import alone
 
 WAIT = 15  # seconds
 
@@ -33,7 +34,7 @@ def _delivery(result, destination, always):
     token = json.dumps([result.report.name, destination]).encode()
     name = ".delivery-" + hashlib.sha256(token).hexdigest()
     receipt = store.path / name
-    with store.exclusive(name + ".lock"):
+    with alone(store.path / (name + ".lock")):
         previous = json.loads(receipt.read_text(encoding="utf8")) if receipt.exists() else None
         current = {key: list(value) for key, value in result.unresolved.items()}
         if (

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import warnings
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
@@ -14,6 +13,7 @@ from typing import Iterator, List, Optional, Tuple
 import pandas as pd
 
 from .export import as_run
+from .locks import alone
 from .page import iframe, render, save_text
 from .report import Report
 from .trends import over_time
@@ -29,25 +29,6 @@ class Folder:
 
     def __str__(self) -> str:
         return str(self.path)
-
-    @contextmanager
-    def exclusive(self, name):
-        """Reject overlapping writers. The OS releases the lock even after a crash."""
-        self.path.mkdir(parents=True, exist_ok=True)
-        with (self.path / name).open("a+b") as handle:
-            try:
-                if os.name == "nt":
-                    import msvcrt
-
-                    handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as exc:
-                raise RuntimeError(f"History busy: {self.path}. Retry.") from exc
-            yield
 
     def write(self, name: str, text: str) -> Path:
         """One new file, also when two runs share a name."""
@@ -103,8 +84,10 @@ class History:
         self.store = store if hasattr(store, "write") and hasattr(store, "read") else Folder(store)
 
     def exclusive(self):
+        """For ``with``: one monitor at a time, so that each of them sees what the others found.
+        Only a folder can be locked."""
         if isinstance(self.store, Folder):
-            return self.store.exclusive(".monitor.lock")
+            return alone(self.store.path / ".monitor.lock")
         return nullcontext()
 
     # ---- storing ----

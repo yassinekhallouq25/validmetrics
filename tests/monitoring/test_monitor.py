@@ -6,6 +6,7 @@ import pytest
 import validmetrics as vm
 from samples import frame01, weekly
 from validmetrics.monitoring.monitor import AlertRaised
+from validmetrics.report import locks
 
 
 @pytest.fixture
@@ -184,8 +185,10 @@ def test_a_history_that_cannot_be_read(tmp_path):
         monitor.check(data)
 
 
-def test_two_runs_at_once(tmp_path):
+def test_two_runs_at_once(tmp_path, monkeypatch):
     data = frame01(200)
     monitor = vm.Monitor(data, suite=vm.Suite("Gaps", [vm.MissingValues()]), history=tmp_path)
+    monkeypatch.setattr(locks, "WAIT", 0)
     with monitor.history.exclusive(), pytest.raises(RuntimeError, match="busy"):
         monitor.check(data)
+    assert len(monitor.history) == 0 and monitor.check(data).report.passed

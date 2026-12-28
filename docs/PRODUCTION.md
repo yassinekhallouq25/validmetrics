@@ -109,7 +109,7 @@ It returns an empty text when all is well.
 
 Skipped, informational and absent checks pause the count. The number in a message counts failures since the incident began, including failures after a partial recovery. `result.alerts` contains current failures. `result.pending` names unresolved checks without a fresh failure. Use `result.raise_if_alert(include_pending=True)` to block until recovery is confirmed.
 
-Run batches in chronological order. Folder monitors reject overlapping writes with a busy error. Retry the job after the earlier batch finishes. Monitoring stops on unreadable history, while browsing trends still warns and skips invalid records. Use a dedicated history folder. For custom stores including MLflow, serialize workers externally.
+Run batches in chronological order. Two monitors on the same folder take turns: the second one waits, and stops with an error after a minute. Monitoring stops on unreadable history, while browsing trends still warns and skips invalid records. Use a dedicated history folder. For custom stores including MLflow, serialize workers externally.
 
 ## Send alerts to people
 
