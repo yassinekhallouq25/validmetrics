@@ -133,6 +133,16 @@ No suite includes these, because they need something from you.
 | `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
 | `MultilabelQuality("labels", "predicted_labels")` | Several labels per row |
 
+The threshold explorer evaluates all distinct probabilities for positive-class F1. The slider includes the optimum and your cutoff alongside hundredth steps. When there are more than 15 classes the confusion matrix shows the 15 most frequent current classes and groups remaining predictions in the last column.
+
+Class balance measures proportions. Check the smallest class count as well before drawing conclusions. Prediction conflicts use only labelled rows with a prediction. A segment search can miss small groups. Standardized changes are undefined for a constant reference, even though its average is known.
+
+Batch dates more than one day beyond the supplied batch time (or now) are excluded from freshness and raise a warning. If all dates are unusable due to future timestamps, the check fails.
+
+MAPE excludes scored rows with a zero target. The report shows the number used. A custom MAPE limit also warns on incomplete coverage unless you set your own `mape_coverage` limit or disable defaults. A limit on `relative_bias` uses the observed ratio of absolute bias to MAE. The default warning uses `confirmed_relative_bias` (zero unless `bias_p_value` is below 0.01). The older `lean_is_real` key also holds this p-value.
+
+Custom scorer names must be distinct from built-in metrics, per-class scores, reference scores and noise estimates. Log loss can be computed on a single-class batch when the class probabilities are known.
+
 ## What a pass covers
 
 These checks go through several things, and can't always check all of them. The result says what was left out and why, `result.left_out` has the whole list, and the metric `coverage` is the share that was checked. To insist on all of it, set a limit: `.expect("coverage", vm.eq(1))`. When nothing is left to check, the check is skipped.

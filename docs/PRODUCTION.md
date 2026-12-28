@@ -75,10 +75,10 @@ You can use your own checks and limits: `Monitor(..., suite=my_suite)`. Without 
 With this many checks, one of them fails by chance now and then. So not every failure is an alert:
 
 - **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance.
-- **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
+- **Other checks must fail on two successive evaluated batches**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
 - **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
 
-- **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once.
+- **An alert is over** after two successive non-failing verdicts by default. Alerts that came at once also end at once.
 
 `result.is_news` is True when an alert is new, or when one is over. `result.cleared` names those.
 
@@ -107,6 +107,10 @@ monitor.overdue()     # "The last batch is for 11 Jan 2026. The next one was due
 
 It returns an empty text when all is well.
 
+Skipped, informational and absent checks pause the count. The number in a message counts failures since the incident began, including failures after a partial recovery. `result.alerts` contains current failures. `result.pending` names unresolved checks without a fresh failure. Use `result.raise_if_alert(include_pending=True)` to block until recovery is confirmed.
+
+Run batches in chronological order. Folder monitors reject overlapping writes with a busy error. Retry the job after the earlier batch finishes. Monitoring stops on unreadable history, while browsing trends still warns and skips invalid records. Use a dedicated history folder. For custom stores including MLflow, serialize workers externally.
+
 ## Send alerts to people
 
 ```python
@@ -117,7 +121,7 @@ to_email(result, "team@example.com", sender="ml@example.com", host="smtp.example
          user="ml", password=os.environ["MAIL_PASSWORD"])
 ```
 
-They only send when there is news, so nobody learns to ignore them. A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
+Call the helpers on every batch, including retries. With folder history, each destination has a separate local receipt for the last successfully sent set of open incidents. An unchanged retry is suppressed. A failed send raises and can be retried on the same result or the next batch while the incident remains open. Retry the same result promptly to preserve short-lived alerts. A new destination receives current open incidents. Recoveries are sent only for incidents previously delivered to that destination. Keep the hidden receipt files with history. Use `always=True` to force a send. A crash after provider acceptance or partial email delivery can still cause duplicates. Custom stores use `is_news` and need external retry and deduplication. A message names columns and numbers, but has no rows of your data. The address of a Slack webhook is a secret: whoever has it can post. Keep it out of your code.
 
 For another tool, `result.message()` is the text.
 
