@@ -301,6 +301,42 @@ def test_the_story_only_says_dropped_when_it_did():
     assert rep["ClassificationQuality"].status == "fail" and not rep._payload()["story"]
 
 
+def test_the_story_tells_better_from_good_enough():
+    """Better than the reference, worse, and about the same, where all of them miss the limit."""
+
+    def told_of(now, before, check, task="classification"):
+        df = frame(1000)
+        if task == "regression":  # now and before are the errors
+            y = df["a"] * 5
+            sides = [df.assign(y=y, p=y + error) for error in (now, before)]
+        else:  # how many answers are right
+            wrong = np.where(df["y"] == "yes", "no", "yes")
+            sides = [
+                df.assign(p=np.where(df.index < 1000 * share, df["y"], wrong))
+                for share in (now, before)
+            ]
+        rep = vm.Suite("Mine", [check]).run(*(ds(d, prediction="p", task=task) for d in sides))
+        assert rep.results[0].status == "fail", rep
+        return told(rep._payload()["story"])
+
+    def f1(**kw):
+        return vm.ClassificationQuality().expect("f1", vm.gte(0.99), **kw)
+
+    improved = "F1 (macro) improved from 0.000 to 0.950, but remains below your required minimum "
+    assert told_of(0.95, 0.0, f1()).startswith(improved + "of 0.990.")
+    assert told_of(0.8, 0.95, f1()).startswith("Quality dropped: F1 (macro) went from 0.950 to 0.8")
+    same = "Quality misses your limit, and it was {} better on the reference."
+    assert told_of(0.95, 0.955, f1()) == same.format("hardly")
+    assert told_of(0.955, 0.95, f1()) == told_of(0.95, 0.95, f1()) == same.format("no")
+    recall = vm.ClassificationQuality().expect("recall.yes", vm.gte(0.99))
+    assert told_of(0.95, 0.5, recall).startswith("Recall of yes improved from ")
+    rmse = vm.RegressionQuality().expect("rmse", vm.lt(1))
+    assert told_of(2.0, 8.0, rmse, "regression") == (
+        "RMSE improved from 8 to 2, but remains above your allowed maximum of 1."
+    )
+    assert told_of(8.0, 2.0, rmse, "regression") == "Quality dropped: RMSE went from 2 to 8."
+
+
 def test_a_text_that_reads_like_a_gap_is_told_apart_everywhere():
     """In one dataset the text is common, and in the other the column is empty just as often."""
 

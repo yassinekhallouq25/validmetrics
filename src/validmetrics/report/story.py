@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from itertools import permutations
 from typing import NamedTuple, Optional
 
 from ..checks.model.base import ROWS
-from ..core import FAIL, INFO, PASS, SKIP, WARN, CheckResult, no_worse_than_reference
-from ..wording import listed, plural, says, small
+from ..core import (
+    FAIL,
+    INFO,
+    PASS,
+    SKIP,
+    WARN,
+    CheckResult,
+    ConditionResult,
+    no_worse_than_reference,
+)
+from ..wording import fmt_value, listed, plural, says, small
 
 
 class _Score(NamedTuple):
@@ -75,6 +85,8 @@ def _main_point(results: list, pages: dict) -> list:
             "Quality dropped although the features did not drift. That points to overfitting, or "
             "to a change in how labels are made."
         ]
+    if dropped:
+        return [_went_from(next(filter(_dropped, poor)))]
     if poor:
         return [_below_the_limit(poor, bool(moved))]
     if moved:
@@ -135,16 +147,52 @@ def _dropped(result: CheckResult) -> bool:
     return value is not None and limit.test(value, found, score.metric) is False
 
 
+def _went_from(result: CheckResult) -> str:
+    """How far quality dropped, when no check of the data can tell more about it."""
+    metric, found = QUALITY[result.id].metric, result.metrics
+    label, fmt = result.labels[metric]
+    ends = (fmt_value(found[k], fmt) for k in (f"reference_{metric}", metric))
+    return "Quality dropped: {} went from {} to {}.".format(label, *ends)
+
+
 def _below_the_limit(poor: list, moved: bool) -> str:
     """Quality that breaks a limit of yours, without having dropped."""
-    if any(f"reference_{QUALITY[r.id].metric}" in r.metrics for r in poor):
-        return "Quality misses your limit, and it was hardly better on the reference."
+    better = filter(None, (_improved(r, c) for r in poor for c in _broken_limits(r)))
+    said = next(better, "")
+    if said:
+        return said
+    for r in poor:
+        score = QUALITY[r.id]
+        now, before = (r.metrics.get(k) for k in (score.metric, f"reference_{score.metric}"))
+        if now is not None and before is not None:
+            was_better = before > now if score.more_is_better else before < now
+            word = "hardly" if was_better else "no"
+            return f"Quality misses your limit, and it was {word} better on the reference."
     if moved:
         return (
             "Quality misses your limit, and the data drifted. Whether that is the reason can't be "
             "told without scores on the reference."
         )
     return "Quality misses your limit."
+
+
+def _improved(result: CheckResult, broken: ConditionResult) -> str:
+    """What to say about a number that is much better than on the reference, and still breaks its
+    limit. Empty for any other."""
+    metric, found = broken.metric, result.metrics
+    now, before = broken.value, found.get(f"reference_{metric}")
+    if now is None or before is None or isinstance(now, str):
+        return ""
+    too_low = broken.low is not None and now <= broken.low
+    noise = math.hypot(*(found.get(f"{side}noise.{metric}") or 0 for side in ("", "reference_")))
+    room = max(QUALITY[result.id].tolerance * abs(before), 2.33 * noise)
+    if (now - before if too_low else before - now) <= room:
+        return ""
+    ends = f"from {fmt_value(before, broken.fmt)} to {fmt_value(now, broken.fmt)}"
+    limit = f"below your required minimum of {fmt_value(broken.low, broken.fmt)}"
+    if not too_low:
+        limit = f"above your allowed maximum of {fmt_value(broken.high, broken.fmt)}"
+    return f"{broken.label} improved {ends}, but remains {limit}."
 
 
 def why_not_judged(results: list, unfit: Optional[dict] = None) -> str:
