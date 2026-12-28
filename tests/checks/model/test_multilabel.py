@@ -40,3 +40,16 @@ def test_numbers_as_labels():
 def test_the_same_column_twice():
     with pytest.raises(ValueError, match="different columns"):
         vm.MultilabelQuality("y", "y")
+
+
+def test_a_reference_that_cannot_be_used_hides_nothing():
+    now = pd.DataFrame({"y": [["a"]] * 100, "p": [["b"]] * 100})
+    check = vm.MultilabelQuality("y", "p").expect("f1", vm.gte(0.9))
+    why = "The reference has nothing to compare with: no rows have both a label and a prediction."
+    assert check.run(now).status == "fail"
+    res = check.run(now, now.assign(p=None))
+    assert res.status == "fail" and why in res.summary
+    assert check.run(now, now[["y"]]).status == "fail"  # training data without predictions
+    relative = vm.MultilabelQuality("y", "p").expect("f1", vm.no_worse_than_reference(0.1))
+    res = relative.run(now, now.assign(p=None))
+    assert res.status == "warn" and "the reference has no value for it" in res.summary

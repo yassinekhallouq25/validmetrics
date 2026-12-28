@@ -1,5 +1,7 @@
 """A pass means that something was checked."""
 
+import copy
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -127,6 +129,29 @@ def test_no_check_passes_without_anything_to_check(what, side):
     assert rep.counts["error"] == 0, rep
     passed = {r.id for r in rep.results if r.status in ("pass", "info")}
     assert not passed & NOTHING_THERE[what, side]
+
+
+@pytest.mark.parametrize("gone", [["p", "y"], [*COLUMNS["features"], "when"]], ids=" ".join)
+def test_a_reference_that_cannot_be_used_hides_no_failure(gone):
+    """What the current data do wrong by themselves, they still do wrong next to it."""
+    now, old = (
+        full_table(400, seed).assign(y2=lambda d: d["y"].map(lambda v: [v]), p2=[["no"]] * 400)
+        for seed in (1, 2)
+    )
+    old[[*gone, *(f"{c}2" for c in gone if c in "yp")]] = np.nan
+    roles = dict(prediction="p", datetime="when", index="id", features=COLUMNS["features"])
+    now, old = ds(now, **roles), ds(old, task="classification", **roles)
+    others = [vm.GroupFairness("cat"), vm.MultilabelQuality("y2", "p2"), vm.BatchSize()]
+    for check in [*vm.full_suite().checks, *others]:
+        if "reference" in check.requires:
+            continue
+        found = check.run(now).metrics
+        own = {m: v for m, v in found.items() if isinstance(v, (int, float)) and "." not in m}
+        strict = copy.copy(check).without_defaults()
+        for metric, value in own.items():
+            strict.expect(metric, vm.gt(abs(value) + 1))
+        judged = [c.status for c in strict.run(now, old).conditions]
+        assert judged == ["fail"] * len(own), check.id
 
 
 def test_a_result_tells_what_was_left_out():

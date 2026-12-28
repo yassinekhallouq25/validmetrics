@@ -12,7 +12,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_r
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value, not_counted, plural
+from ...wording import fmt_value, not_counted, plural, small
 from .base import ModelCheck
 from .scoring import with_reference
 
@@ -85,15 +85,19 @@ class MultilabelQuality(ModelCheck):
 
     def measure(self, ctx):
         now, mistakes, rows = self._one_side(ctx.current)
-        old = {}
+        old, why = {}, ""
         if ctx.reference is not None and not self._lost_columns(ctx.reference):
-            old, *_ = self._one_side(ctx.reference)
+            try:
+                old, *_ = self._one_side(ctx.reference)
+            except (Unavailable, ValueError) as e:  # which tells nothing about the current data
+                why = f"The reference has nothing to compare with: {small(str(e))}."
         known, said = (ctx.current.df[c].notna() for c in (self.label, self.prediction))
         return Measured(
             with_reference(now, old),
             rows,
             basis=plural(int((known & said).sum()), "row"),
             compared=bool(old),
+            not_compared=why,
             unanswered=int((known & ~said).sum()),
             mistakes=mistakes,
         )
@@ -180,7 +184,7 @@ class MultilabelQuality(ModelCheck):
             blocks.append(B.table("Labels with the most mistakes", cols, rows, limit=25))
         summary += f". {share} of rows get exactly the right labels."
         return Shown(
-            [summary, not_counted(found.unanswered, "prediction")],
+            [summary, found.not_compared, not_counted(found.unanswered, "prediction")],
             blocks,
             rows="Rows with a wrong label",
         )
