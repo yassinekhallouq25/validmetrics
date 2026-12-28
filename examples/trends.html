@@ -2639,6 +2639,7 @@ function axesOf(b, width, H, dots = false) {
     y1 += pad;
     if (y0 !== 0) y0 -= pad;
   }
+  if (b.x_labels) [x0, x1] = [0, b.x_labels.length - 1]; // also where a line has no points
   if (dots) {
     const room = (x1 - x0) * 0.025;
     [x0, x1] = [x0 - room, x1 + room];
@@ -2668,9 +2669,11 @@ function axesOf(b, width, H, dots = false) {
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (width - L - R),
     Y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
   const xt = b.x_labels
-    ? b.x_labels.map((_, i) => i).filter((i) => i >= x0 && i <= x1)
+    ? b.x_labels.map((_, i) => i)
     : ticks(x0, x1, clamp(Math.floor(width / 90), 2, 6));
   const xl = b.x_labels ? (v) => b.x_labels[v] : marking(xt, b.x_fmt);
+  // Only the tooltip has room for the tags of a run: 01 Jan (model=v1).
+  const short = b.x_labels ? (v) => xl(v).replace(/ \(.*\)$/, "") : xl;
   const back = [
     (b.bands || []).map((z) => {
       const top = Y(Math.min(z.to, y1)),
@@ -2702,8 +2705,12 @@ function axesOf(b, width, H, dots = false) {
         opacity: 0.6,
       }),
     s("line", { class: "axis", x1: L, x2: width - R, y1: H - B, y2: H - B }),
-    thinned(xt, xl, width - L, b.x_labels ? 26 : 14).map((t) =>
-      s("text", { x: kept(X(t), xl(t), width), y: H - B + 17, "text-anchor": "middle" }, xl(t)),
+    thinned(xt, short, width - L, b.x_labels ? 26 : 14).map((t) =>
+      s(
+        "text",
+        { x: kept(X(t), short(t), width), y: H - B + 17, "text-anchor": "middle" },
+        short(t),
+      ),
     ),
     b.x_title &&
       s(
@@ -3853,9 +3860,10 @@ function tinyDist(d, high = TALL) {
 }
 
 // Where the points of a chart go in its copy, with a little room above and below.
-function tinyScale(series, high) {
+function tinyScale(series, high, labels) {
   const all = series.flatMap((q) => q.points),
-    [x0, x1] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))],
+    xs = labels ? [0, labels.length - 1] : all.map((p) => p[0]),
+    [x0, x1] = [Math.min(...xs), Math.max(...xs)],
     ys = all.map((p) => p[1]),
     [low, y1] = [Math.min(...ys), Math.max(...ys)],
     y0 = low >= 0 && low < y1 * 0.7 ? 0 : low; // as in the large one
@@ -3871,8 +3879,8 @@ const tinyLine = (q, at) =>
     stroke: colorOf(q),
     "stroke-width": 1.8,
   });
-function tinyLines(series, high = TALL) {
-  const at = tinyScale(series, high);
+function tinyLines(series, high = TALL, labels = null) {
+  const at = tinyScale(series, high, labels);
   return small(
     high,
     [...series].reverse().map((q) => tinyLine(q, at)),
@@ -3883,7 +3891,7 @@ function tinyLines(series, high = TALL) {
 const sketch = {
   dist: (b, high) => tinyDist(b.data, high),
   explorer: (b, high) => tinyDist(b.items[0].data, high),
-  line: (b, high) => tinyLines(b.series, high),
+  line: (b, high) => tinyLines(b.series, high, b.x_labels),
   beside: (b, high) => sketch[b.items[0].type]?.(b.items[0], high),
   points(b, high = TALL) {
     const at = tinyScale(b.series, high),
