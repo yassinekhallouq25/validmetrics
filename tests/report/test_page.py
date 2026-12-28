@@ -224,6 +224,16 @@ def test_a_report_without_results_says_why(tmp_path):
     assert repr(vm.Suite("Empty", []).run(frame01())) == "Empty: There are no checks."
 
 
+def test_two_checks_of_a_kind_are_two_in_a_table():
+    checks = [vm.MissingValues().only(c).named(f"Gaps in {c}") for c in "ab"]
+    suite = vm.Suite("Mine", [*checks, vm.DuplicateRows(), vm.DuplicateRows()])
+    report = suite.run(frame(200).assign(a=None))
+    table = report.to_frame()
+    assert [*table["check"]] == ["Gaps in a", "Gaps in b", "DuplicateRows", "DuplicateRows (2)"]
+    assert [*table["status"][:2]] == ["fail", "pass"]
+    assert all(report[r.check].summary == r.finding for r in table.itertuples())
+
+
 def test_every_suite_gives_strict_json():
     cur, ref = frame(300, 1), frame(300, 2)
     cur["when"] = ref["when"] = pd.date_range("2026-01-01", periods=300)

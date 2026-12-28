@@ -128,9 +128,10 @@ class Report:
         return text
 
     def to_frame(self) -> pd.DataFrame:
+        """One row per check, by the name that ``report[...]`` finds it with."""
         return pd.DataFrame(
             [
-                {"check": r.id, "group": r.group, "status": r.status, "finding": r.summary}
+                {"check": r.key, "group": r.group, "status": r.status, "finding": r.summary}
                 for r in self.results
             ]
         )
