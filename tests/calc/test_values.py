@@ -48,6 +48,20 @@ def test_a_whole_number_has_one_name():
     assert as_str([1, 1.0, 0.5, np.nan]).tolist() == ["1", "1", "0.5", "nan"]
 
 
+def test_a_number_in_32_bits_has_the_name_that_you_see():
+    """It is as near to 0.1 as it can be, and Python would call it 0.10000000149011612."""
+    rates = pd.Series([0.1, 0.25, 3], dtype="float32")
+    forms = ["float32", "Float32", *(["category"] if pd.__version__[0] != "1" else [])]
+    for s in map(rates.astype, forms):  # pandas 1 keeps categories in 64 bits
+        assert categories(s).tolist() == as_str(s).tolist() == ["0.1", "0.25", "3"], s.dtype
+    df = pd.DataFrame({"rate": [0.1, 0.7] * 50, "x": range(100)})
+    short, text = df.astype({"rate": "float32"}), df.astype({"rate": str})
+    for sides in ((short, text), (text, short), (short, df)):
+        sides = [vm.Dataset(side, cat_features=["rate"]) for side in sides]
+        assert vm.RowOverlap().run(*sides).metrics["overlap_rows"] == 100
+        assert vm.NewCategories().run(*sides).status == "pass"
+
+
 def test_lists_and_arrays_are_counted_by_what_they_hold():
     """A file of Parquet holds lists as arrays, and to pandas each array is another value."""
     for kind in (list, np.array):

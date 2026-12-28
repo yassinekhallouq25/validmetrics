@@ -125,6 +125,9 @@ def categories(s: pd.Series) -> pd.Series:
     if s.dtype == object:
         return s.where(s.notna(), GAP).map(name_of).astype(object)
     code, values = pd.factorize(s)  # -1 for a gap
+    stored = s.dtype.categories.dtype if isinstance(s.dtype, pd.CategoricalDtype) else s.dtype
+    if str(stored).lower() == "float32":
+        values = np.asarray(values, dtype="float32")  # or Python makes 0.10000000149011612 of 0.1
     names = np.array([*map(name_of, values), GAP], dtype=object)
     return pd.Series(names[code], index=s.index, dtype=object)
 
@@ -155,7 +158,11 @@ def shown(names: Sequence[str], every: Optional[Iterable[str]] = None) -> list:
 
 def as_str(values) -> np.ndarray:
     """Class labels as plain strings, so 1, 1.0 and np.int64(1) all agree."""
-    return np.array([*map(name_of, np.asarray(values).tolist())], dtype=object)
+    if str(getattr(values, "dtype", "")) == "Float32":  # some versions make 64 bits of these
+        values = values.to_numpy(dtype="float32", na_value=np.nan)
+    v = np.asarray(values)
+    v = v if v.dtype == "float32" else v.tolist()  # see ``categories``
+    return np.array([*map(name_of, v)], dtype=object)
 
 
 def in_order(classes) -> list:
