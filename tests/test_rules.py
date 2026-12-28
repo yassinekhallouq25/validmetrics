@@ -130,6 +130,29 @@ def test_rules_across_columns():
     assert r.broken("hi", [r.length(5), r.contains("h")]) == ["has at least 5 characters"]
 
 
+@pytest.mark.parametrize(
+    "one,other,same",
+    [
+        ('{"x": [true]}', '{"x": [1]}', False),  # which is the same to Python
+        ("false", "0", False),
+        ("1e400", "2e400", False),  # as floats, both are infinite
+        ("1e400", "10E+399", True),
+        ("9007199254740993", "9007199254740992", False),
+        ("0.1", "0.10000000000000000001", False),
+        ("[1, 0.5]", "[1.0,5e-1]", True),
+        ('{"a": 1, "b": {"c": null}}', '{"b": {"c": null}, "a": 1}', True),
+        ('{"a": null}', "{}", False),
+        ("[1, 2]", "[2, 1]", False),
+        ("[" * 900 + "]" * 900, "[ " * 900 + "]" * 900, True),
+        ("1e" + "9" * 30, "2e" + "9" * 30, False),  # beyond every number there is
+        ("NaN", "NaN", False),
+    ],
+)
+def test_the_same_json(one, other, same):
+    df = pd.DataFrame({"a": [one, other], "b": [other, one]})
+    assert r.json_equals("b")(df, "a").tolist() == [same, same]
+
+
 def test_sql_rule():
     pytest.importorskip("sqlglot")
     df = pd.DataFrame({"q": ["SELECT a FROM t WHERE b = 1", "SELECT FROM WHERE", "hello"]})

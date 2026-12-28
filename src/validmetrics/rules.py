@@ -10,6 +10,7 @@ import ast
 import json
 import re
 from datetime import date
+from decimal import Decimal
 from numbers import Number
 from typing import Any, Callable, Iterable, List, NamedTuple
 
@@ -279,12 +280,23 @@ def _listed(other, how, want) -> Rule:
 # ---- structured text ----
 
 
-def _json(t) -> tuple:
-    """(whether it is JSON, what it holds). Python also reads NaN and Infinity, which JSON lacks."""
+def _json(t, exact: bool = False) -> tuple:
+    """(whether it is JSON, what it holds). Python also reads NaN and Infinity, which JSON lacks.
+
+    exact: keep all digits of a number. As a float, 1e400 and 2e400 are both infinite
+    """
+    how = dict(parse_int=_number, parse_float=_number) if exact else {}
     try:
-        return True, json.loads(t, parse_constant=_no_json)
+        return True, json.loads(t, parse_constant=_no_json, **how)
     except (ValueError, RecursionError):
         return False, None
+
+
+def _number(t: str):
+    try:
+        return Decimal(t)
+    except ArithmeticError:  # with an exponent beyond all bounds. Then it has to be written alike
+        return t
 
 
 def _no_json(name: str):
@@ -296,13 +308,28 @@ def is_json() -> Rule:
 
 
 def json_equals(other: str) -> Rule:
-    """Both columns hold the same JSON, whatever the key order or spacing."""
+    """Both columns hold the same JSON, whatever the key order or spacing. 1 and 1.0 are the same
+    number, and true is none."""
 
     def same(a, b):
-        (ok, x), (ok2, y) = _json(str(a)), _json(str(b))
-        return ok and ok2 and x == y
+        (ok, x), (ok2, y) = (_json(str(t), exact=True) for t in (a, b))
+        return ok and ok2 and _same_json(x, y)
 
     return _pairs(f"is the same JSON as {other}", other, same)
+
+
+def _same_json(one, other) -> bool:
+    """Whether two texts say the same, after Python has read them. To it, True is 1."""
+    left = [(one, other)]
+    while left:
+        a, b = left.pop()
+        if isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys():
+            left += [(v, b[k]) for k, v in a.items()]
+        elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            left += zip(a, b)
+        elif isinstance(a, (dict, list)) or isinstance(a, bool) != isinstance(b, bool) or a != b:
+            return False
+    return True
 
 
 _TYPES = {
