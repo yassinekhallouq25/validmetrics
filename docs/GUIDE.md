@@ -301,6 +301,8 @@ vm.RowRules({
 
 `r.apply(df, rules)` returns the result for every row, and `r.broken(value, rules)` checks a single value. Only `not_null` judges missing values. The result tells how many the other rules had to skip.
 
+The usual limits are on `pass_share`, the share of all rows that break no rule. In a column with many gaps, that says little: when 199 of 200 values are missing and the last one is wrong, 99.5% break no rule. `judged_pass_share` is the share of the rows that have a value to judge, so 0% there. To set a limit on it: `.expect("judged_pass_share", vm.gte(0.95))`.
+
 ## Compare groups and models
 
 ```python

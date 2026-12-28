@@ -11,7 +11,7 @@ from ..core import FAIL, WARN, Check, Condition, Coverage, Measured, Shown, gte
 from ..display import blocks as B
 from ..display.examples import Rows
 from ..rules import judge, listed
-from ..wording import fmt_value, plural
+from ..wording import fmt_value, plural, says
 
 
 class RowRules(Check):
@@ -28,9 +28,11 @@ class RowRules(Check):
     finds_rows = True
     compares = False
     labels = {
-        "pass_share": ("Rows that follow every rule", "pct"),
-        "worst_rule_share": ("Rows that follow the weakest rule", "pct"),
-        "pass": ("Rows that follow", "pct"),
+        "pass_share": ("Rows that break no rule", "pct"),
+        "judged_rows": ("Rows with a value to judge", "int"),
+        "judged_pass_share": ("Rows that break no rule, of those with a value to judge", "pct"),
+        "worst_rule_share": ("Values that follow the weakest rule", "pct"),
+        "pass": ("Values that follow", "pct"),
         "judged": ("Values judged by", "pct"),
     }
 
@@ -59,8 +61,11 @@ class RowRules(Check):
         rules_of: dict = {}  # {column: the places of its rules}
         for k, rule in enumerate(self.rules):
             rules_of.setdefault(rule.column, []).append(k)
+        fine, seen = follow.all(axis=1), judged.any(axis=1).to_numpy()
         metrics = {
-            "pass_share": float(follow.all(axis=1).mean()),
+            "pass_share": float(fine.mean()),
+            "judged_rows": int(seen.sum()),
+            "judged_pass_share": float(fine[seen].mean()),
             "worst_rule_share": min(share.values()),
             **{f"pass.{name}": share.get(name) for name in got},
             **{f"judged.{name}": float(judged[name].mean()) for name in got},
@@ -93,16 +98,24 @@ class RowRules(Check):
             if v < 1:
                 text = f"{fmt_value(1 - v, 'pct')} of values break a rule: {rule.name}"
                 notes.setdefault(str(rule.column), []).append((text, v < 0.95))
-        summary = "Every row follows every rule."
-        if found.rows is not None:
-            summary = f"{fmt_value(found.metrics['pass_share'], 'pct')} of rows follow every rule."
-        elif found.gaps:
-            summary = "No value breaks a rule."
         gaps = f"{plural(found.gaps, 'missing value')} {'was' if found.gaps == 1 else 'were'}"
         note = "Missing values are only judged by not_null."
         return Shown(
-            [summary, f"{gaps} not judged." if found.gaps else ""],
-            [B.bars("Rows that follow each rule", items, "pct", note=note)],
+            [self._summary(found), f"{gaps} not judged." if found.gaps else ""],
+            [B.bars("Values that follow each rule", items, "pct", note=note)],
             notes,
             rows="Rows that break a rule",
+        )
+
+    @staticmethod
+    def _summary(found) -> str:
+        """Next to gaps, a share of all rows would sound as if every one of them had been judged."""
+        share, rows = (found.metrics[k] for k in ("judged_pass_share", "judged_rows"))
+        if found.rows is None:
+            return "No value breaks a rule." if found.gaps else "Every row follows every rule."
+        if not found.gaps:
+            return f"{fmt_value(share, 'pct')} of rows follow every rule."
+        broken = says(int(found.rows.hit.sum()), "row", "break")
+        return (
+            f"{broken} a rule, {fmt_value(1 - share, 'pct')} of the {rows:,} with a value to judge."
         )

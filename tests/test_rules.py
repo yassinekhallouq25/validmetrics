@@ -298,6 +298,24 @@ def test_a_rule_that_cannot_run_is_named():
     assert '"x fine"' in vm.RowRules(rules).run(df).summary
 
 
+def test_a_share_says_of_what_it_is():
+    """One wrong value next to 199 gaps: 99.5% of all rows break no rule, and not one follows it."""
+    df = pd.DataFrame({"x": [42, *[None] * 199], "y": range(200)})
+    check = vm.RowRules({"x": r.in_range(0, 5)})
+    res = check.expect("pass_share", vm.gte(0.99)).run(df)
+    assert res.status == "pass" and res.metrics["pass_share"] == 0.995
+    assert res.metrics["judged_rows"] == 1 and res.metrics["judged_pass_share"] == 0
+    assert res.summary == (
+        "1 row breaks a rule, 100% of the 1 with a value to judge. 199 missing values were not "
+        "judged."
+    )
+    assert check.expect("judged_pass_share", vm.gte(0.99)).run(df).status == "fail"
+    full = vm.RowRules({"y": r.in_range(0, 99)}).run(df)
+    assert full.summary == "50% of rows follow every rule." and full.metrics["judged_rows"] == 200
+    assert full.metrics["judged_pass_share"] == full.metrics["pass_share"] == 0.5
+    assert full.labels["pass.y is from 0 to 99"][0] == "Values that follow: y is from 0 to 99"
+
+
 def test_rules_without_values_to_judge():
     df = pd.DataFrame({"x": [None] * 20, "y": [1.0, None] * 10}, dtype=float)
     nothing = vm.RowRules({"x": r.in_range(0, 1)}).run(df)

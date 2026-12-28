@@ -226,7 +226,7 @@ A report lists all of its plots under *Plots*. Each column also has its distribu
 | Your model against simple ones | `BaselineComparison` |
 | Feature importance | `FeatureImportance` |
 | Training curve of a boosted model | `TrainingCurve` |
-| Quality by group, models compared, rows that follow each rule, F1 by label | `GroupFairness`, `ModelComparison`, `RowRules`, `MultilabelQuality` |
+| Quality by group, models compared, values that follow each rule, F1 by label | `GroupFairness`, `ModelComparison`, `RowRules`, `MultilabelQuality` |
 
 ## The three packages side by side
 
