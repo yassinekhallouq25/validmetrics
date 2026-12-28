@@ -257,11 +257,26 @@ def has_link() -> Rule:
 
 def equals(other: str) -> Rule:
     """The value equals another column. A missing value there counts as different."""
-    return _pairs(f"equals {other}", other, lambda a, b: a == b if pd.notna(b) else False)
+    return _pairs(f"equals {other}", other, _is_same)
+
+
+def _is_same(a, b) -> bool:
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):  # as files of Parquet hold a list
+        return np.array_equal(a, b)
+    return not _is_gap(b) and bool(a == b)
+
+
+def _items(group) -> list:
+    """What a row of another column lists. A single value is a list of one, and a gap an empty
+    one, however it is written."""
+    if not isinstance(group, (list, tuple, set, np.ndarray)):
+        group = [group]
+    return [v for v in group if not _is_gap(v)]
 
 
 def in_column(other: str) -> Rule:
-    """The value is in the list that another column holds for the same row."""
+    """The value is in the list that another column holds for the same row. Nothing is in a list
+    that is missing."""
     return _item(other, True)
 
 
@@ -271,9 +286,7 @@ def not_in_column(other: str) -> Rule:
 
 def _item(other: str, want: bool) -> Rule:
     def one(value, group):
-        if isinstance(group, (list, tuple, set, np.ndarray)):
-            return (value in group) == want
-        return (value == group) == want
+        return any(_is_same(value, v) for v in _items(group)) == want
 
     return _pairs(f"is {'' if want else 'not '}in {other}", other, one)
 
@@ -291,8 +304,8 @@ def _listed(other, how, want) -> Rule:
     join = _joiner(how)
 
     def one(text, words):
-        words = words if isinstance(words, (list, tuple, set, np.ndarray)) else [words]
-        return join(_whole_word(name_of(w)).search(name_of(text)) for w in words) == want
+        found = (_whole_word(name_of(w)).search(name_of(text)) for w in _items(words))
+        return join(found) == want
 
     start = f"has {how}" if want else "does not have any"
     return _pairs(f"{start} of the words in {other}", other, one)

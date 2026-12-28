@@ -158,6 +158,33 @@ def test_rules_across_columns():
     assert r.broken("hi", [r.length(5), r.contains("h")]) == ["has at least 5 characters"]
 
 
+@pytest.mark.parametrize("gap", [None, np.nan, pd.NA, pd.NaT, [], [None], [np.nan, pd.NA]])
+def test_nothing_in_the_other_column(gap):
+    """Each kind of gap is an empty list: nothing equals it, is in it, or is a word of it."""
+    df = pd.DataFrame({"a": ["None of them", "x"]})
+    df["b"] = pd.Series([gap, "x"], dtype=object)
+    for rule, want in (
+        (r.in_column("b"), False),
+        (r.not_in_column("b"), True),
+        (r.has_words_from("b"), False),
+        (r.no_words_from("b"), True),
+        *([] if isinstance(gap, list) else [(r.equals("b"), False)]),
+    ):
+        found = rule(df, "a").tolist()
+        assert found == [want, not rule.name.startswith(("is not", "does not"))], rule.name
+
+
+def test_a_list_can_be_an_array():
+    """That is how a file of Parquet holds one."""
+    lists = [["a", "b"], ["b"], []]
+    df = pd.DataFrame({"x": lists, "one": ["a", "a", "a"]})
+    df["y"] = pd.Series([np.array(["a", "b"]), np.array(["c"]), np.array([])], dtype=object)
+    df["z"] = pd.Series([np.array(v) for v in lists], dtype=object)
+    assert r.equals("y")(df, "x").tolist() == r.equals("y")(df, "z").tolist() == [True, False, True]
+    assert r.equals("z")(df, "x").all() and r.equals("x")(df, "z").all()
+    assert r.in_column("y")(df, "one").tolist() == r.in_column("x")(df, "one").tolist()
+
+
 @pytest.mark.parametrize(
     "one,other,same",
     [
