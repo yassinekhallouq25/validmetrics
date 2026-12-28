@@ -272,6 +272,7 @@ def test_the_story_only_says_dropped_when_it_did():
     better = batch(0.9, 6, shift=1.5)
     assert told_of(better, bad) == "The data drifted, but quality held up."
     assert "the data drifted. Whether that is the reason" in told_of(moved, unscored, limit=0.95)
+    assert "no reference score" in told_of(better, unscored, limit=0.5)
     needs = vm.Suite("Mine", [vm.ClassificationQuality().require(), vm.FeatureDrift()])
     rep = needs.run(unscored, good)  # it fails, and that tells nothing about quality
     assert rep["ClassificationQuality"].status == "fail" and not rep._payload()["story"]

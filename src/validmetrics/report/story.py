@@ -77,19 +77,28 @@ def _main_point(results: list, pages: dict) -> list:
     if poor:
         return [_below_the_limit(poor, bool(moved))]
     if moved:
-        passed = [r for r in quality if r.status == PASS]
-        if any(map(_dropped, passed)):
-            return ["The data drifted and quality dropped, but it still keeps to your limit."]
-        if passed and not any(r.weak for r in passed):
-            return ["The data drifted, but quality held up."]
-        if passed:
-            return ["The data drifted."]
-        return ["The data drifted. Whether that hurts the model was not checked here."]
+        return _drift_story(quality)
     free = next((r for r in quality if r.status == INFO), None)
     if free:
         name = [free.name, free.id]
         return ["The scores of the model were not judged, because ", name, " has no limit yet."]
     return []
+
+
+def _drift_story(quality: list) -> list:
+    passed = [r for r in quality if r.status == PASS]
+    if any(map(_dropped, passed)):
+        return ["The data drifted and quality dropped, but it still keeps to your limit."]
+    if passed and any(r.metrics.get(f"reference_{QUALITY[r.id].metric}") is None for r in passed):
+        return [
+            "The data drifted. Quality met the configured limits, but there is "
+            "no reference score to assess a change."
+        ]
+    if passed and not any(r.weak for r in passed):
+        return ["The data drifted, but quality held up."]
+    if passed:
+        return ["The data drifted."]
+    return ["The data drifted. Whether that hurts the model was not checked here."]
 
 
 def _dropped(result: CheckResult) -> bool:
