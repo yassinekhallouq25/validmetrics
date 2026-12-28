@@ -120,6 +120,8 @@ class Check:
         return self
 
     def without_defaults(self) -> Check:
+        """Judge by your limits alone. That goes for a check on a model too, which otherwise warns
+        when only a part of the rows is behind a score."""
         self._use_defaults = False
         return self
 
