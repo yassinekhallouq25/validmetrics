@@ -84,6 +84,7 @@ class Dataset:
         missing = [c for c in dict.fromkeys(wanted) if c not in df.columns]
         if missing:
             raise ValueError(f"Columns not found in the data: {missing}")
+        mixups.reject_one_name_twice(wanted)
         mixups.reject_two_roles(self._roles(), self.features)
 
     @property

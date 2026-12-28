@@ -65,6 +65,18 @@ def reject_two_roles(roles: Sequence, features: Sequence):
         raise ValueError(f"features has columns more than once: {twice}")
 
 
+def reject_one_name_twice(columns: Sequence):
+    """A report calls a column by its name as a text. There, 1 and "1" would be the same one."""
+    known: dict = {}
+    for c in dict.fromkeys(columns):
+        other = known.setdefault(str(c), c)
+        if other != c:
+            raise ValueError(
+                f"The names {source(other)} and {source(c)} read the same in a report. Give one of "
+                "the two columns another name"
+            )
+
+
 def reject_two_tasks(sides: dict):
     """The same column can't hold classes in one dataset and amounts in the other.
 

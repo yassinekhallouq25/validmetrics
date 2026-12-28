@@ -56,6 +56,19 @@ def test_a_column_has_one_role():
     vm.Dataset(df, "y", proba=["p", "q"], datetime="when", index="when")  # rows named by their time
 
 
+def test_two_names_that_read_the_same():
+    """The numbers and the page of the one were those of the other, whichever came last."""
+    df = pd.DataFrame({1: [None] * 200, "1": range(200), "t": range(200)})
+    for order in ([1, "1", "t"], ["1", 1, "t"]):
+        with pytest.raises(ValueError, match="read the same in a report"):
+            vm.Dataset(df[order])
+    with pytest.raises(ValueError, match='The names 1 and "1" read the same'):
+        vm.Dataset(df, 1, features=["1", "t"])
+    # A column that has no part in it doesn't matter.
+    res = vm.MissingValues().run(vm.Dataset(df, features=["1", "t"]))
+    assert res.metrics["missing.1"] == 0 and res.status == "pass"
+
+
 def test_the_wrong_way_round_gets_a_warning():
     train, test = ds(frame(seed=1), name="Train"), ds(frame(seed=2), name="test.csv")
     with pytest.warns(UserWarning, match=r"run\(test, train\)"):
