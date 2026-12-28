@@ -160,7 +160,7 @@ class TrainingCurve(ModelCheck):
     labels = {
         "decline": ("Quality lost by training past the best round", "pct"),
         "best_rounds": ("Best number of rounds", "int"),
-        "rounds": ("Rounds trained", "int"),
+        "rounds": ("Rounds that the model uses", "int"),
     }
 
     def __init__(self, steps: int = 20):
@@ -197,7 +197,8 @@ class TrainingCurve(ModelCheck):
         y = ctx.target.comparable(df[ctx.side(which).label])
         X, points = ctx.sample(ctx.inputs(which, labelled=True), 10000), []
         total, stage = self._stages(ctx.model, X, ctx.threshold is not None)
-        for k in np.unique(np.linspace(1, total, min(self.steps, total)).astype(int)):
+        # The last one is always there, because that is the model as it is.
+        for k in np.unique(np.linspace(1, total, max(2, min(self.steps, total))).astype(int)):
             p, there = ctx.predictions.with_model(stage(int(k))).answers(X)
             score = finite_or_none((f1 if classify else rmse)(y, p)) if there.all() else None
             points.append([int(k), score])
@@ -225,12 +226,14 @@ class TrainingCurve(ModelCheck):
 
     @staticmethod
     def _rounds(model: Any, library: str) -> int:
-        """How many rounds are behind an answer."""
+        """How many rounds are behind an answer. After early stopping, these are fewer than there
+        are trees."""
         if library == "lightgbm":
             return model.booster_.current_iteration()
         if library == "catboost":
             return model.tree_count_
-        return model.get_booster().num_boosted_rounds()
+        best = getattr(model, "best_iteration", None)
+        return model.get_booster().num_boosted_rounds() if best is None else best + 1
 
     def show(self, found):
         lost = found.metrics["decline"]

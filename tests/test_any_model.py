@@ -247,6 +247,44 @@ def test_a_model_with_a_gap_never_wins(data, kind, threshold):
         assert res.metrics["lead"] is res.metrics["score.it"] is None
 
 
+class Boosted:
+    """A model that had other answers after its earlier rounds."""
+
+    def __init__(self, rounds):
+        self.rounds = rounds
+        if all(m.proba is not None for m in rounds):
+            self.classes_, self.predict_proba = rounds[-1].classes_, rounds[-1].predict_proba
+            self.staged_predict_proba = lambda X: [m.predict_proba(X) for m in rounds]
+
+    def predict(self, X):
+        return self.rounds[-1].predict(X)
+
+    def staged_predict(self, X):
+        return (m.predict(X) for m in self.rounds)
+
+
+@given(st.data(), KINDS, st.integers(1, 4), st.integers(1, 30), st.booleans())
+def test_a_training_curve_ends_with_the_scores_of_the_model(data, kind, rounds, steps, cut):
+    model = Boosted([data.draw(models(kind)) for _ in range(rounds)])
+    settings = dict(model=model, threshold=0.5 if cut and hasattr(model, "classes_") else None)
+    sides, quality = [ds(rows(kind, seed=seed), **ROLES) for seed in (1, 2)], vm.RegressionQuality()
+    if kind == "classification":
+        quality = vm.ClassificationQuality()
+    score = "rmse" if kind == "regression" else "f1"
+    whole = quality.run(*sides, **settings)
+    res = vm.TrainingCurve(steps).run(*sides, **settings)
+    assert res.status != "error", res
+    if res.status == "skip":
+        assert whole.status == "skip" or whole.metrics["prediction_coverage"] < 1
+        return
+    at, end = res.data["curves"]["current"][-1]
+    assert at == rounds
+    if whole.status == "skip" or whole.metrics["prediction_coverage"] < 1:
+        assert end is None and res.status == "warn"
+        return
+    assert end == pytest.approx(whole.metrics[score])
+
+
 WAYS = {"1": int, "1.0": float, "'1'": str, "True": bool, "'True'": lambda k: str(bool(k))}
 
 

@@ -130,6 +130,18 @@ def test_a_model_that_learns_until_its_numbers_explode(gone):
     assert learned(gone, gone).status == "skip"
 
 
+@pytest.mark.parametrize("steps", [1, 2, 3, 7, 50])
+def test_the_curve_ends_with_the_model_as_it_is(steps):
+    side = ds(frame(300).assign(y=lambda d: d["a"]), task="regression")
+    rounds = [lambda a, k=k: a * 0.8**k for k in range(30, 0, -1)] + [lambda a: a * 3]
+    model = Rounds(*rounds)
+    res = vm.TrainingCurve(steps).run(side, side, model=model)
+    points = res.blocks[0]["series"][0]["points"]
+    assert points[0][0] == 1 and points[-1][0] == res.metrics["rounds"] == 31
+    assert points[-1][1] == vm.RegressionQuality().run(side, model=model).metrics["rmse"]
+    assert res.status == "warn" and len(points) == max(2, min(steps, 31))
+
+
 def test_answers_after_each_round_are_read_like_any_other():
     """In a list, numpy would make the text 'nan' of a gap, and count it as one more class."""
     side = ds(frame(300))
@@ -172,6 +184,40 @@ def test_the_curve_goes_by_your_threshold():
     only_classes.classes_, only_classes.predict_proba = ["no", "yes"], model.predict_proba
     res = vm.TrainingCurve().run(side, side, model=only_classes, threshold=0.2)
     assert res.status == "skip" and "staged_predict_proba" in res.summary
+
+
+def test_early_stopping_with_xgboost():
+    """It keeps the trees of the last rounds, but doesn't use them for an answer."""
+
+    class Booster:
+        num_boosted_rounds = staticmethod(lambda: 9)
+
+    class Stopped:
+        __module__, best_iteration = "xgboost.sklearn", 4
+        get_booster = staticmethod(Booster)
+
+        def predict(self, X, iteration_range=(0, 5)):
+            return X["a"] * iteration_range[1] / 5
+
+    side = ds(frame(300).assign(y=lambda d: d["a"]), task="regression")
+    res = vm.TrainingCurve().run(side, side, model=Stopped())
+    assert res.status == "pass" and res.metrics["rounds"] == res.metrics["best_rounds"] == 5
+    del Stopped.best_iteration
+    res = vm.TrainingCurve().run(side, side, model=Stopped())
+    assert res.status == "warn" and res.metrics["rounds"] == 9
+
+
+def test_early_stopping_with_the_real_xgboost():
+    xgboost = pytest.importorskip("xgboost")
+    train, test, check = (frame(400, seed) for seed in range(3))
+    model = xgboost.XGBClassifier(n_estimators=300, early_stopping_rounds=20)
+    x, codes = ["a", "b"], {"no": 0, "yes": 1}
+    model.fit(train[x], train["y"].map(codes), eval_set=[(check[x], check["y"].map(codes))])
+    sides = [ds(df.assign(y=df["y"].map(codes)), features=x) for df in (test, train)]
+    res = vm.TrainingCurve().run(*sides, model=model)
+    assert res.metrics["rounds"] == model.best_iteration + 1 < 300
+    f1 = vm.ClassificationQuality().run(*sides, model=model).metrics["f1"]
+    assert res.blocks[0]["series"][0]["points"][-1][1] == pytest.approx(f1)
 
 
 def test_rounds_of_a_model_that_answers_in_a_column():
