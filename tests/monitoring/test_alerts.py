@@ -33,6 +33,7 @@ def test_most_alerts_wait():
 
 def test_a_check_without_a_verdict_neither_counts_nor_ends_a_streak():
     (alert,) = active(runs(quality=[F, S, S, F]))
+    assert "2 failures since" in str(alert)
     assert alert.runs == 2 and alert.since.day == 1 and alert.is_new
     assert names(runs(quality=[F, F, S])) == []
 
@@ -40,7 +41,7 @@ def test_a_check_without_a_verdict_neither_counts_nor_ends_a_streak():
 def test_an_alert_is_new_once():
     three = runs(drift=[F, F, F])
     assert [active(three[:n])[0].is_new for n in (2, 3)] == [True, False]
-    assert "3 times in a row, since 01 Jan 2026" in str(active(three)[0])
+    assert "3 failures since 01 Jan 2026" in str(active(three)[0])
 
 
 def test_an_alert_is_over_when_the_check_is_fine_twice():

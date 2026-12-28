@@ -62,7 +62,7 @@ def test_drift_waits_for_a_second_time(monitor):
     assert "FeatureDrift" in names(second) and second.is_news
     assert "of what the model relies on" in second.message("https://example.com/r")
     third = monitor.check(weekly(7, shift=1))
-    assert "Still: Feature drift (3 times in a row" in third.message()
+    assert "Still: Feature drift (3 failures since" in third.message()
     fourth = monitor.check(weekly(8))
     assert fourth.alerts == [] and not fourth.is_news
     fifth = monitor.check(weekly(9))
@@ -129,7 +129,7 @@ def test_a_day_is_that_of_the_batch(tmp_path, zone):
     watched = vm.Monitor(day("2026-03-01"), history=tmp_path, suite=suite, every="1D", after=1)
     watched.check(day("2026-04-07"))
     message = watched.check(day("2026-04-08")).message()
-    assert "2 times in a row, since 07 Apr 2026" in message
+    assert "2 failures since 07 Apr 2026" in message
     facts = dict(watched.history._payload("Daily")["facts"])
     assert (facts["First"], facts["Latest"]) == ("07 Apr 2026", "08 Apr 2026")
     late = watched.overdue(now="2026-04-20")
@@ -160,3 +160,17 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
 def test_settings_that_make_no_sense(tmp_path, bad):
     with pytest.raises(ValueError):
         vm.Monitor(weekly(0), history=tmp_path, **bad)
+
+
+def test_an_alert_waits_for_its_recovery(tmp_path):
+    data = frame01(200)
+    suite = vm.Suite("Gaps", [vm.MissingValues()])
+    monitor = vm.Monitor(data, suite=suite, history=tmp_path)
+    broken = data.assign(a=float("nan"))
+    monitor.check(broken, at="2025-01-01")
+    assert monitor.check(broken, at="2025-01-02").alerts
+    recovering = monitor.check(data, at="2025-01-03")
+    assert recovering.pending and not recovering.alerts
+    with pytest.raises(AlertRaised):
+        recovering.raise_if_alert(include_pending=True)
+    assert monitor.check(data, at="2025-01-04").cleared

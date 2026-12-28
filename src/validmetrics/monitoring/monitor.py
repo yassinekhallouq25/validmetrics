@@ -19,7 +19,7 @@ from ..report.export import as_run
 from ..snippets import source
 from ..suites import Suite, monitoring_suite
 from ..wording import plural, some
-from .alerts import Alert, active, cleared
+from .alerts import Alert, alert_state
 from .reference import Reference
 from .usual import moving, settings_of, spans_enough
 
@@ -54,7 +54,7 @@ class Monitor:
         model:     the model. Not needed when the batches hold its predictions
         history:   where to keep the results: a folder, or a ``History``
         every:     how often a batch comes, such as "7D" or "12h"
-        after:     how many times in a row a check has to fail before there is an alert
+        after:     consecutive failing verdicts needed to open an alert (skips pause)
         suite:     the checks (default: ``monitoring_suite()``)
         positive, threshold, examples: as in ``Suite.run``. A ``Reference`` has the first two
         """
@@ -109,7 +109,10 @@ class Monitor:
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
-        return Watched(report, active(runs, self.after), cleared(runs, self.after))
+        return Watched(
+            report,
+            *alert_state(runs, self.after),
+        )
 
     def overdue(self, now=None) -> str:
         """A sentence when the next batch should be here by now, and empty when all is well. Run
@@ -171,6 +174,13 @@ class Watched:
     report: Report
     alerts: List[Alert] = field(default_factory=list)
     cleared: List[str] = field(default_factory=list)
+    unresolved: dict = field(default_factory=dict)
+
+    @property
+    def pending(self) -> List[str]:
+        """Open alerts without a fresh failure, including skipped checks."""
+        active_keys = {a.key for a in self.alerts}
+        return [v[0] for k, v in self.unresolved.items() if k not in active_keys]
 
     @property
     def is_news(self) -> bool:
@@ -183,12 +193,14 @@ class Watched:
         lines = [f"{self.report.name}: {many}"]
         lines += [f"{k}: {v}" for k, v in self.report.about.items()]
         lines += [f"- {'' if a.is_new else 'Still: '}{a}" for a in self.alerts]
+        if self.pending:
+            lines.append(f"Still unresolved: {some(self.pending)}")
         lines += [f"Fine again: {some(self.cleared)}"] if self.cleared else []
         return "\n".join([*lines, *([link] if link else [])])
 
-    def raise_if_alert(self) -> Watched:
-        """Stop a pipeline when something needs someone."""
-        if self.alerts:
+    def raise_if_alert(self, *, include_pending: bool = False) -> Watched:
+        """Stop on current alerts, optionally also during recovery or skipped checks."""
+        if self.alerts or (include_pending and self.pending):
             raise AlertRaised(self.message())
         return self
 

@@ -22,7 +22,7 @@ class Alert:
     """A check that needs someone.
 
     key:    the check, as in ``report[key]``
-    runs:   how many times in a row it has failed
+    runs:   failures since this incident began, excluding skips and recovery attempts
     since:  the date of the first of them
     is_new: False when the run before said the same
     """
@@ -36,7 +36,7 @@ class Alert:
     is_new: bool = True
 
     def __str__(self) -> str:
-        again = "" if self.runs == 1 else f" ({self.runs} times in a row, since {_day(self.since)})"
+        again = "" if self.runs == 1 else f" ({self.runs} failures since {_day(self.since)})"
         return f"{self.name}{again}: {self.summary}"
 
 
@@ -47,18 +47,32 @@ def active(runs: List[dict], after: int = 2) -> List[Alert]:
     runs:  what ``History.runs`` returns for one suite, the oldest first
     after: how many times in a row a check has to fail. Those that are ``certain`` don't wait
     """
-    found = []
+    return alert_state(runs, after)[0]
+
+
+def alert_state(runs, after):
+    """Derive active, cleared and unresolved incidents in one history traversal."""
+    found, closed, opened = [], [], {}
     for c, story in _stories(runs, after):
+        if story.is_open:
+            opened[c["key"]] = (c["name"], story.since)
+        elif story.changed:
+            closed.append(c["name"])
         if story.is_open and c["status"] in BAD:
             weight, since = c.get("weight", 5), datetime.fromisoformat(story.since)
             told = c["key"], c["name"], c["summary"], weight, story.failed, since
             found.append(Alert(*told, is_new=story.changed))
-    return sorted(found, key=lambda a: (-a.weight, -a.runs, a.name))
+    return sorted(found, key=lambda a: (-a.weight, -a.runs, a.name)), closed, opened
+
+
+def unresolved(runs: List[dict], after: int = 2) -> dict:
+    """Open incidents, including those recovering or absent from the latest batch."""
+    return alert_state(runs, after)[2]
 
 
 def cleared(runs: List[dict], after: int = 2) -> List[str]:
     """The names of the checks whose alert is over with the latest of these runs."""
-    return [c["name"] for c, story in _stories(runs, after) if story.changed and not story.is_open]
+    return alert_state(runs, after)[1]
 
 
 @dataclass
@@ -92,17 +106,21 @@ class _Story:
 def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
     """(its latest result, how it got there) for each check of the latest run."""
     stories: dict = {}
+    latest = {}
     for run in runs:
         # Without a column, or without rows, other checks can't run. That is no news of its own.
         explained = any(c["status"] == FAIL and c.get("certain") for c in run["checks"])
+        for key in latest:
+            latest[key] = {**latest[key], "status": SKIP}
         for c in run["checks"]:
             status = SKIP if c["status"] == ERROR and explained else c["status"]
+            latest[c["key"]] = {**c, "status": status}
             certain = bool(c.get("certain")) or status == ERROR
             at = run.get("local", run["at"])
             stories.setdefault(c["key"], _Story()).go_on(status, at, certain, after)
         for key in stories.keys() - {c["key"] for c in run["checks"]}:
             stories[key].changed = False
-    return [(c, stories[c["key"]]) for c in runs[-1]["checks"]] if runs else []
+    return [(c, stories[c["key"]]) for c in latest.values()]
 
 
 def _day(when: datetime) -> str:
