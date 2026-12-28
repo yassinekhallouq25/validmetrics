@@ -15,7 +15,8 @@ from .placeholders import says_no_number
 # What stands for a missing value among the names of categories. No text of yours is that, and no
 # reader ever sees it (see ``shown``).
 GAP = "\ue000gap\ue000"
-EXACT = 2**53  # a float knows every whole number up to this one
+# A float knows every whole number below this one. 2**53 + 1 as a float is 2**53 too.
+EXACT = 2**53
 # Not 007, which can be a code, and no more digits than a number can hold.
 _PLAIN_NUMBER = re.compile(r"\s*[+-]?(?:(?:0|[1-9]\d{0,14})(?:\.\d*)?|\.\d+)\s*")
 

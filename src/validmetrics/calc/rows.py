@@ -27,7 +27,7 @@ def row_keys(df: pd.DataFrame, dates: Sequence = ()) -> pd.Series:
             )
         elif is_number(s):
             plain[i] = pd.Series(s.to_numpy(dtype=float, na_value=np.nan), index=s.index)
-            if s.dtype.kind in "iu" and np.abs(plain[i]).max() > EXACT:
+            if s.dtype.kind in "iu" and np.abs(plain[i]).max() >= EXACT:
                 rest[i] = _lost_by_float(s.fillna(0), plain[i].fillna(0).to_numpy())
         else:
             plain[i] = categories(s)

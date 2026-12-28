@@ -69,7 +69,7 @@ def _as_numbers(s: pd.Series) -> Optional[pd.Series]:
     if there.all():
         return pd.Series(values, index=s.index)
     out = np.full(len(s), np.nan)
-    if whole and np.abs(values.astype(float)).max(initial=0) > EXACT:
+    if whole and np.abs(values.astype(float)).max(initial=0) >= EXACT:
         out = pd.array([pd.NA] * len(s), dtype="Int64" if values.dtype.kind == "i" else "UInt64")
     out[there] = values
     return pd.Series(out, index=s.index)

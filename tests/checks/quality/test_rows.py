@@ -47,6 +47,24 @@ def test_long_numbers_are_told_apart(dtype):
     assert res.metrics["overlap_rows"] == 200 and res.rows[:200].all()
 
 
+@pytest.mark.parametrize("dtype", ["int64", "Int64", object])
+def test_ids_where_a_float_starts_to_skip_numbers(dtype):
+    """2**53 + 1 as a float is 2**53. With advice to drop rows, that must not count as the same."""
+    rest = pd.DataFrame({"x": np.arange(200), "y": ["yes", "no"] * 100})
+    even, odd = (rest.assign(id=pd.Series([v] * 200, dtype=dtype)) for v in (2**53, 2**53 + 1))
+    both = pd.concat([even, odd.assign(y=["no", "yes"] * 100)], ignore_index=True)
+    assert vm.DuplicateRows().run(both[["x", "id"]]).metrics["duplicate_rows"] == 0
+    assert vm.ConflictingLabels().run(ds(both)).metrics["conflict_groups"] == 0
+    assert vm.RowOverlap().run(ds(odd), ds(even)).metrics["overlap_rows"] == 0
+
+    again = pd.concat([both, odd[:50]], ignore_index=True)
+    res = vm.DuplicateRows().run(again[["x", "id"]])
+    assert np.flatnonzero(res.rows).tolist() == [*range(400, 450)]
+    assert vm.ConflictingLabels().run(ds(again)).metrics["conflict_groups"] == 50
+    res = vm.RowOverlap().run(ds(both), ds(odd))
+    assert np.flatnonzero(res.rows).tolist() == [*range(200, 400)]
+
+
 def test_a_gap_is_no_empty_text():
     df = pd.DataFrame({"a": np.arange(200) // 2, "b": ["", None] * 100})
     assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0
