@@ -2,49 +2,82 @@
 
 ## 0.14.3
 
-Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite or missing, a reference with nothing to compare with, batches that come late, messages that get lost. There are no new checks. On ordinary data, all verdicts are the same as before.
+Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite, missing, very long or very small, batches that come late or empty, messages that get lost. There are no new checks. On ordinary data, all verdicts are the same as before.
 
-**Make your `Reference` again if your model leaves out some rows.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass. Do the same if you use `every=` and one week of your training data has hardly any labels: that week could make any score normal.
+**What can change for you**
+
+- **Make your `Reference` again if your model leaves out some rows.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass. Do the same if you use `every=` and one week of your training data has hardly any labels: that week could make any score normal.
+- When fewer than 95% of the rows with a label have a prediction, `GroupFairness`, `QualityOverTime` and `WeakSegments` warn, like the checks that compare a score with a limit. To allow more gaps: `.expect("prediction_coverage", vm.gte(0.8))`.
+- `coverage` of `GroupFairness`, `QualityOverTime` and `GroupBy` is lower when a group or a period could not be judged at all. Before, nobody heard of it.
+- `LabelLeakage`, `IdentifierLeakage`, `WeakSegments` and others can find something in a column of long IDs or in a very small unit, where they saw nothing.
+- An empty batch is an alert, whatever your suite looks at.
+- A column exactly at its drift limit has drifted, in every check. A threshold that can't be one, such as 5 for a p-value, is an error.
+- A table with the columns 1 and "1" is refused, and so is a CSV file with two columns of one name.
+- In `RowRules`, a function of yours that returns nan means "not good", and one that returns a text is an error. For `in_list`, 1 and "1" are the same, and a date without a time is the whole day. In JSON, `true` is not 1.
+- `Report.to_frame()` calls a check by the name that you gave it, and `History.to_frame()` has one more column, `tags`.
 
 **No answer is not a good answer**
 
+- `GroupFairness` and `QualityOverTime` left out the rows without an answer first, and then looked at which groups and periods there are. So a group for which the model had no answer at all was nowhere, and the check passed. Now they name what they could not judge, with the reason, and the chart shows all of the time. `GroupBy` also names the groups that only the reference has.
 - `ModelComparison` could put a model first that had no answer at all: with a threshold, a missing probability counted as the negative class. The same happened to a model whose score was no number. Both are left out now, with the reason.
 - `MissingPredictions` said that every row has a prediction when a model returned a list with `nan` between its texts. It also warns now when a prediction is the text "nan", which `astype(str)` makes of a gap.
 - `FeatureImportance` named the most important feature of a model that never answered. Now it only looks at rows with an answer.
 - `TrainingCurve` passed a boosted model that has no number for some rows after its last rounds.
+- A drift function of yours that returned nan passed every column. Now that column counts as not checked.
 - When the reference had no predictions, `MultilabelQuality` was skipped, even with every label of the batch wrong. Now only the comparison is missing.
 
 **A few rows don't speak for all**
 
-- With 200 predictions and two probabilities, a limit on ROC AUC held and `Calibration` passed. `MultilabelQuality` passed on one right answer when the other 99 rows had no prediction.
-- Where a score is judged, by your limit or against the reference, 95% of the rows with a label have to be behind it now, or the check warns. A metric of your own goes by the rows that your function got. And a limit that compares with the reference needs 95% of the rows there too. To allow more gaps: `.expect("prediction_coverage", vm.gte(0.8))`.
+- With 200 predictions and two probabilities, a limit on ROC AUC held and `Calibration` passed. `MultilabelQuality` passed on one right answer when the other 99 rows had no prediction. Now 95% of the rows with a label have to be behind a score that is judged, or the check warns. A metric of your own goes by the rows that your function got. And a limit that compares with the reference needs 95% of the rows there too.
 - All checks that score rows say how many have no prediction, and tell how many are behind their score, under the same names: `evaluated_rows`, `prediction_coverage`, `proba_coverage` and others. [What a pass covers](docs/CHECKS.md#what-a-pass-covers) has the list.
+- With ten labelled rows in the reference, 34 of 100 models that had not changed got a warning, because all ten can be right by chance. Now at most 3 do, whatever the size of the reference.
+- `Calibration` warned about 10 to 25% of the models with perfect probabilities in a batch of 20 rows. Now a gap has to be larger than chance explains, and a pass on few rows says that it means little.
 - `PredictionDrift` was skipped when a batch came without probabilities, although it had predictions. It compares the predicted classes then. And it warns when fewer than 95% of the rows on one side have a prediction.
 - With `Reference(..., every="7D")`, one week with four labels in it could make an F1 of 0 normal, and after that no batch was ever too bad. Now a normal score is only learned from weeks with at least 30 scored rows.
-- Rows whose true value is 0 have no percentage error, so a limit on `mape` could rest on a single row. It warns about them now.
+- Rows whose true value is 0 have no percentage error, so a limit on `mape` or `reference_mape` could rest on a single row. It warns about them now.
 - `SampleSize` looks at the size of the reference too.
 
 **No pass without a number**
 
 - A score of your own that came out infinite, such as after a division by zero, kept to a limit like `gte(0.99)`. That limit counts as not tested now, and the check warns. The result, the export and the page all say that there is no value.
 - An infinite cost hid the gap between two groups, so `GroupFairness` and `QualityOverTime` passed. Now it is an error that says what your function returned.
+- A model that was perfect and got a lot worse with more rounds passed `TrainingCurve`, because a drop from 0 has no percentage. The curve now ends with the model as it is, also after early stopping and with your `threshold=`.
+- A model of two classes that was always sure of A passed `Calibration`, although half of the rows had a new class C. The check looks at both classes now.
 - A limit on `relative_bias` goes by what was measured, also when chance could explain it.
 - A score of your own can't be called `f1`, or like any other number of its check. It took the place of the real one.
+
+**Long, tiny and nearly equal numbers**
+
+- 2**53 + 1 counted as 2**53. So rows with other IDs were duplicates, conflicting labels and shared rows, and the report had code to remove them. The command line now also keeps all digits of long IDs in a file with gaps.
+- The other way round, `RowOverlap` missed shared rows when one file had a number as text, and older versions of pandas took 0.0 and -0.0 for two values. Times count to the microsecond.
+- The small trees behind `LabelLeakage`, `IdentifierLeakage`, `PowerChange`, `BaselineComparison`, `WeakSegments` and `SegmentHeatmap` could not tell apart IDs of 11 digits, or lengths of a few micrometres in metres. So a perfect leak passed.
+- Drift, averages and everything about errors come out right for numbers of any size. Beyond 1e154, some were infinite or 0, and a group with much larger errors passed.
+- 0.1 + 0.2 is not quite 0.3 for a computer. Such a difference in the last digit is no drift and no new category any more. And 0.1 with 32 bits is called 0.1, not 0.10000000149011612.
+- Arrays in the cells of a column are compared by all of their values.
 
 **Alerts**
 
 - A message that didn't get through was lost. Now the next call sends it, each channel and address hears everything once, and "fine again" only goes to those who heard of the alert. The history has to be a folder for that.
+- An empty batch gave no alert when your suite had no `BatchSize`.
 - A batch that came late sent old news, and the next one said that it was fine again. Now people hear of what is open after the latest batch. `result.late` says when one was late.
 - One new category hid every check that stopped with an error, also when the reason was a mistake in your own function. A broken batch only explains errors that are about the same thing now.
 - An alert stays open while its check is skipped, or was fine only once. `result.pending` names those, and `raise_if_alert(include_pending=True)` stops for them too.
 - After one batch dated 2099, `overdue()` would have said nothing until then. A batch whose date can't be yet counts for the day it was checked. In `BatchDates`, one row from 2099 no longer makes an old batch look new.
+- For batches of an hour, a day is a long time. A row from ten hours ahead made the next ten batches look old. If your dates have a time zone, such a row is left out now. And a computer with a wrong clock no longer holds back the messages of the others.
 - Two jobs can use the same folder: the second one waits. A file in there that can't be read stops the monitor, because an open alert could be in it.
 
 [Send alerts to people](docs/PRODUCTION.md#send-alerts-to-people) explains the rest.
 
+**Your own rules**
+
+- A gap in the other column stopped `in_column`, or counted as the word "None" in `has_words_from`. Now it is an empty list, however it is written.
+- With pandas 3, `in_list` never found a date that was given as text, and `not_in_list` let every one pass. One decimal in the list made 2**53 of 2**53 + 1.
+- In JSON, 1e400 was the same number as 2e400.
+- `RowRules` says how many rows had something to judge: with 199 gaps and one wrong value, "99.5% of rows follow every rule" stood there.
+
 **What stopped a check, or counted wrongly**
 
-- A report stopped when a model of amounts only returned `nan`, or had `None` among its amounts. A `pd.NA` among probabilities stopped every check on predictions.
+- A report stopped when a model of amounts only returned `nan`, or had `None` among its amounts. A `pd.NA` among probabilities stopped every check on predictions. With pandas 3, so did a column of bytes.
 - A missing value and the text "(missing)" were one category. `GroupFairness` took them for the same group, and a change from one to the other was no drift.
 - An infinite number or a list in a feature stopped `GroupFairness` and `SegmentHeatmap`. Such rows are a group of their own now. `SegmentHeatmap` also takes a column that is no feature.
 - With older versions of pandas, `QualityOverTime` stopped at thirty years of data. And it gave periods of less than a minute the same name.
@@ -53,14 +86,17 @@ Another search for mistakes, this time at the edges: models that have no answer 
 - `ConflictingLabels` took a missing prediction for another class.
 - A batch with a single class has a log loss now, and `StatisticsChange` shows the averages of a column that was constant before.
 - A limit such as `.expect("reference_f1", vm.gte(0.8))` ended in an error when there was no reference. It counts as not tested now.
+- Two quantiles such as 0.999999 and 0.9999991 had one name, and a feature called "the label" was lost in `CorrelationChange`.
 
 **The report says what is**
 
 - Accuracy that fell from 100% to 0% "got worse by 298.5%". `QualityOverTime` now gives the first and the last period, and how many percentage points are between them. Its limits judge what they did before.
-- The overview no longer says that columns are missing when there is a new one, or that a score was about the same on the reference when it went from 0.00 to 0.95.
+- The overview no longer says that columns are missing when there is a new one, or that a score was about the same on the reference when it went from 0.00 to 0.95. It only says that quality held up when enough rows on both sides have a score.
+- The page with all runs showed what a check had found before as if it were new, when the latest run didn't have that check. It says so now. Runs of one date have their tags beside them, and dates a year when they span one.
 - With `control`, `GroupFairness` said that accuracy is 100% for every group when it was 0% for all of them at another level.
 - With more than 15 classes, the confusion matrix has a column for all other predictions, so that each row adds up.
 - `RegressionErrors` could list an error under the wrong direction when there were few.
+- With a handful of very long texts in a column, the page had 16 MB. They are cut in its charts now.
 
 **If you change the package:** `tests/test_any_data.py` and `tests/test_any_model.py` say what has to hold for any data and any model, and look for something that breaks it. They need Hypothesis, which `pip install -e ".[dev]"` brings.
 
