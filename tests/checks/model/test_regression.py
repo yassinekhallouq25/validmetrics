@@ -65,3 +65,11 @@ def test_mape_discloses_zero_targets():
     assert check.expect("mape_coverage", vm.gte(0.9)).run(ds).status == "fail"
     empty = check.run(amounts([0] * 100, [2] * 100))
     assert empty.metrics["mape"] is None and empty.status != "pass"
+
+
+def test_error_directions():
+    y = np.arange(12)
+    high = vm.RegressionErrors().run(amounts(y, y + 1))
+    assert [v["name"] for v in high.blocks[-1]["items"]] == ["Too high"]
+    perfect = vm.RegressionErrors().run(amounts(y, y))
+    assert "zero" in perfect.summary and len(perfect.blocks) == 1

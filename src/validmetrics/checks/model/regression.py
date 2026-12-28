@@ -171,13 +171,17 @@ class RegressionErrors(ModelCheck):
         """The eight worst rows in each direction."""
         size, places = len(ctx.current), np.flatnonzero(ctx.predictions.kept())
         beside = {**true_and_predicted(ctx), "Error": spread_out(err, places, size)}
-        order = places[np.argsort(err, kind="stable")]
+        order = np.argsort(err, kind="stable")
         return {
             side: take(
                 ctx.current,
                 Rows(marked(worst, size), hidden=[ctx.label], beside=beside, order=worst, limit=8),
             )
-            for side, worst in (("Too high", order[::-1][:8]), ("Too low", order[:8]))
+            for side, worst in (
+                ("Too high", places[order[err[order] > 0][::-1][:8]]),
+                ("Too low", places[order[err[order] < 0][:8]]),
+            )
+            if len(worst)
         }
 
     def show(self, found):
@@ -185,6 +189,8 @@ class RegressionErrors(ModelCheck):
         way = "too high" if bias > 0 else "too low"
         summary = f"Predictions are {fmt_value(abs(bias))} {way} on average"
         summary += "." if found.sure else ", which is within chance."
+        if bias == 0:
+            summary = "Average prediction error is zero."
         note = (
             "Average distance from the true value, on rows that played no part in finding the "
             "group."
