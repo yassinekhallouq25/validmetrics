@@ -41,8 +41,13 @@ def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarra
     table = ctx.side(which).given[ctx.predictions.kept(which)]
     true, said = (_as_labelled(ctx, v) if classify else v for v in (s.y, s.pred))
     each = np.asarray(cost(true, said, table), dtype=float)
-    if each.shape != true.shape or not (each >= 0).all():
-        raise ValueError("cost must return one number for each row, 0 or more")
+    wanted = "cost must return one number for each row"
+    if each.shape != true.shape:
+        raise ValueError(f"{wanted}. There are {len(true):,}")
+    odd = each[~(np.isfinite(each) & (each >= 0))]
+    if len(odd):  # one infinite cost makes the average infinite, and no gap can be told
+        found = f"It returned {odd[0]} for {len(odd):,} of {len(each):,}"
+        raise ValueError(f"{wanted}, finite and not below 0. {found}")
     return each
 
 
