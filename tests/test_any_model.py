@@ -17,7 +17,7 @@ pytest.importorskip("hypothesis")
 from hypothesis import given  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
-N, SHARES = 240, [0, 0.01, 0.4, 0.98, 1]  # rows, and how many of them get a gap
+N, SHARES = 240, [0, 0.01, 0.04, 0.4, 0.98, 1]  # rows, and how many of them get a gap
 GAPS = {"classification": [None, np.nan, pd.NA]}
 GAPS["regression"] = [*GAPS["classification"], np.inf, -np.inf]
 KINDS, NAMES = st.sampled_from([*GAPS]), ["no", "yes", "maybe"]
@@ -108,6 +108,16 @@ BY_PROBA = ("ThresholdExplorer", "GainsCurve", "Calibration")
 ROLES = dict(features=["row", "x", "g"], datetime="when")
 
 
+def stored(df, model):
+    """The same rows with what the model says about each of them, in columns."""
+    df, roles = df.assign(p=model.said[df["row"]]), dict(prediction="p")
+    if model.proba is not None:
+        roles["proba"] = {name: f"p_{name}" for name in model.classes_}
+        columns = dict(zip(roles["proba"].values(), model.proba.T))
+        df = df.assign(**{c: p[df["row"]] for c, p in columns.items()})
+    return ds(df, **ROLES, **roles)
+
+
 def report(suite, *sides, **settings):
     rep = suite.run(*sides, **settings)
     assert rep.counts["error"] == 0, rep
@@ -129,13 +139,8 @@ def test_a_model_and_its_stored_answers_give_one_report(data, kind, classes, thr
     rated = model.proba is not None
     settings = dict(threshold=threshold if rated and classes == 2 else None)
     sides = [rows(kind, classes, seed) for seed in ((1,) if alone else (1, 2))]
-    stored, roles = [df.assign(p=model.said[df["row"]]) for df in sides], dict(prediction="p")
-    if rated:
-        roles["proba"] = {name: f"p_{name}" for name in model.classes_}
-        columns = dict(zip(roles["proba"].values(), model.proba.T))
-        stored = [df.assign(**{c: p[df["row"]] for c, p in columns.items()}) for df in stored]
     live = report(SUITE, *(ds(df, **ROLES) for df in sides), model=model, **settings)
-    kept = report(STORED, *(ds(df, **ROLES, **roles) for df in stored), **settings)
+    kept = report(STORED, *(stored(df, model) for df in sides), **settings)
     assert live.meta["task"] == kept.meta["task"] == kind
     for res in kept.results:  # up to the last digit, because the classes can come in another order
         assert res.metrics == pytest.approx(live[res.id].metrics), res.id
@@ -174,15 +179,55 @@ def test_a_saved_reference_keeps_what_the_model_said(data, kind, classes):
         assert res.metrics == pytest.approx(stored[res.id].metrics), res.id
 
 
-@given(st.data())
-def test_a_limit_on_a_score_only_holds_for_most_of_the_rows(data):
-    model, df = data.draw(models("classification")), rows("classification")
-    check = vm.ClassificationQuality().expect("f1", vm.gte(0)).expect("roc_auc", vm.gte(0))
-    res, known = check.run(ds(df, **ROLES), model=model), df["row"][df["y"].notna()]
-    shares = [answered(model, "classification", False)[known].mean(), 0]
+def rows_behind(model, kind, df):
+    """For each kind of score, True for the labelled rows that count for it."""
+    known = df["row"][df["y"].notna()]
+    said, rated = answered(model, kind, False)[known], np.zeros(len(known), dtype=bool)
     if model.proba is not None:
-        shares[1] = answered(model, "classification", True)[known].mean()
-    assert (res.status == "pass") == (min(shares) >= 0.95), res
+        rated = answered(model, kind, True)[known]
+    both = said & rated  # which is what your own metrics get, if there are any
+    return {"prediction": said, "proba": rated, "scorer": both if both.any() else said}
+
+
+@given(st.data(), KINDS, st.booleans(), st.booleans())
+def test_a_score_needs_most_rows_of_each_side_that_it_rests_on(data, kind, alone, compare):
+    """Those are 95% of the rows with a label. The two sides have models with gaps of their own."""
+    sides, shares, sizes, got = [], {}, [], []
+    for start, seed in (("", 1), ("reference_", 2))[: 1 if alone else 2]:
+        model, df = data.draw(models(kind)), rows(kind, seed=seed)
+        sides.append(stored(df, model))
+        behind = rows_behind(model, kind, df)
+        sizes.append(behind["scorer"].sum())
+        shares.update({f"{start}{k}_coverage": there.mean() for k, there in behind.items()})
+
+    def mine(true, *_):
+        got.append(len(true))
+        return 1.0
+
+    quality, usual, rests_on = vm.RegressionQuality, "rmse", {"mine": "prediction"}
+    if kind == "classification":
+        quality, usual, rests_on = vm.ClassificationQuality, "f1", {"mine": "scorer"}
+        rests_on["roc_auc"] = "proba"
+    score = data.draw(st.sampled_from([usual, *rests_on]))
+    limit = vm.near_reference(1e9) if compare else vm.gte(0)
+    res = quality({"mine": mine}).expect(score, limit).run(*sides)
+    if not sizes[0]:
+        assert res.status == "skip" and not got
+        return
+    assert got == [n for n in sizes if n]
+    for name in {*shares} & {*res.metrics}:
+        assert res.metrics[name] in (None, pytest.approx(shares[name])), name
+
+    needs = set()
+    for metric, compares in {usual: True, score: compare}.items():  # the check itself compares
+        share = f"{rests_on.get(metric, 'prediction')}_coverage"
+        if not compares:
+            needs.add(share)
+        elif res.metrics.get(f"reference_{metric}") is not None:
+            needs |= {share, f"reference_{share}"}
+    few = {name for name in needs if 0 < shares[name] < 0.95}
+    assert {c.metric for c in res.conditions if c.metric in shares} == few
+    assert not few or res.status != "pass"
 
 
 @given(st.data(), KINDS, st.sampled_from([None, 0.5]))
