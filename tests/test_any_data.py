@@ -1,0 +1,196 @@
+"""What holds for any data, tried on tables and numbers that Hypothesis makes up.
+
+Each test tries the same few cases every time, so that none of them fails by chance. To look
+further: ``pytest tests/test_any_data.py --hypothesis-profile=thorough``.
+"""
+
+import json
+import math
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+from samples import ds, frame
+from validmetrics.calc.dates import names_of_periods
+from validmetrics.calc.values import GAP
+from validmetrics.checks.model.per_row import levels
+from validmetrics.core.limits import verdict
+from validmetrics.integrations import messages
+
+pytest.importorskip("hypothesis")
+
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+WORDS = ["a", "b", "(missing)", "(other)", "(missing value)", "nan", "None", "", "1", "infinity"]
+NUMBERS = [np.inf, -np.inf, np.nan, None, 0, 1, 0.1, -1e300, 5e-324, 2**60]
+NESTED = [[1], ["a"], [], {"k": 1}, (1, 2), True, pd.NaT]
+CLASSES = [["yes", "no"], [0, 1], ["(missing)", "b"], [1, "1", 2], [True, False], "amounts"]
+
+
+def some_of(*values):
+    return st.lists(st.sampled_from([v for vs in values for v in vs]), min_size=1, max_size=5)
+
+
+@st.composite
+def tables(draw, classes):
+    """A few odd values, again and again, next to ordinary numbers."""
+    n = draw(st.sampled_from([1, 40, 150]))
+    rng = np.random.default_rng(draw(st.integers(0, 2**32 - 1)))
+
+    def column(values):
+        return pd.Series([values[i] for i in rng.integers(0, len(values), n)], dtype=object)
+
+    df = pd.DataFrame({"x": rng.normal(size=n)})
+    df["odd"] = df["x"].astype(object).where(rng.random(n) < 0.8, column(draw(some_of(NUMBERS))))
+    df["word"] = column(draw(some_of(WORDS, [None])))
+    df["mixed"] = column(draw(some_of(WORDS, NUMBERS, NESTED)))
+    if classes == "amounts":
+        df["y"], df["p"] = df["x"] * 2, column(draw(some_of(NUMBERS)))
+    else:
+        df["y"], df["p"] = column([*classes, None]), column(classes)
+        df.loc[rng.random(n) < draw(st.sampled_from([0, 0.1, 1])), "p"] = None
+    unit = draw(st.sampled_from(["us", "ms", "s", "h", "D"]))
+    df["when"] = pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.integers(0, 3000, n), unit=unit)
+    df["tags"], df["said"] = column([["a"], ["b", None], None]), column([["a"], ["b"], [1], None])
+    return df
+
+
+@st.composite
+def both_sides(draw):
+    classes = draw(st.sampled_from(CLASSES))
+    now, before = draw(tables(classes)), draw(st.none() | tables(classes))
+    roles = dict(prediction="p", datetime="when", features=["x", "odd", "word", "mixed"])
+    task = "regression" if classes == "amounts" else "classification"
+    return [None if df is None else ds(df, task=task, **roles) for df in (now, before)]
+
+
+CHECKS = [
+    vm.GroupFairness("word", min_rows=5),
+    vm.GroupFairness("odd", control="mixed", min_rows=5),
+    vm.SegmentHeatmap("mixed", "odd", min_rows=2),
+    vm.MultilabelQuality("tags", "said"),
+    vm.QualityOverTime(min_rows=2).named("In short periods"),
+    vm.GroupBy(vm.MissingValues(), "word", min_rows=5),
+]
+
+
+@given(both_sides())
+def test_any_table_gives_a_report_that_agrees_with_itself(sides):
+    rep = (vm.full_suite() + vm.Suite("More", CHECKS)).run(*sides)
+    assert rep.counts["error"] == 0, rep
+    page, text = rep.to_html(), rep.to_json()
+    assert GAP not in page and GAP not in text  # only the package knows this sign
+    stored = json.loads(text, parse_constant=lambda sign: pytest.fail(f"{sign} is no JSON"))
+    for res, kept in zip(rep.results, stored["checks"]):
+        assert res.metrics == kept["metrics"], res.id
+        assert [c.value for c in res.conditions] == [c["value"] for c in kept["conditions"]]
+        assert all(c.value is not None for c in res.conditions if c.status == "pass"), res.id
+        if res.conditions:
+            assert res.status == verdict(res.conditions) == kept["status"], res.id
+
+
+@given(st.none() | st.floats(), st.floats(-1e6, 1e6), st.sampled_from([vm.lt, vm.gte, vm.eq]))
+def test_a_number_of_yours_passes_only_when_it_is_one(value, limit, compare):
+    data = ds(frame(60).assign(p=lambda d: d["y"]), prediction="p")
+    check = vm.ClassificationQuality({"mine": lambda *_: value}).expect("mine", compare(limit))
+    res, real = check.run(data), value is not None and math.isfinite(value)
+    holds = real and {vm.lt: value < limit, vm.gte: value >= limit, vm.eq: value == limit}[compare]
+    assert (res.status == "pass") == holds and res.metrics["mine"] == (value if real else None)
+    assert json.loads(res._as_report().to_json())["checks"][0]["metrics"]["mine"] == (
+        value if real else None
+    )
+
+
+@given(st.lists(st.floats(), min_size=3, max_size=3))
+def test_a_cost_is_a_finite_number_or_an_error(costs):
+    data = ds(frame(300).assign(p="yes"), prediction="p")
+    each = dict(zip("xyz", costs))
+    res = vm.GroupFairness("g", cost=lambda t, p, rows: rows["g"].map(each)).run(data)
+    fine = all(math.isfinite(c) and c >= 0 for c in costs)
+    assert (res.status != "error") == fine, res
+
+
+@given(some_of(WORDS, [None]), st.integers(1, 6))
+def test_every_category_has_a_name_of_its_own(words, limit):
+    s = pd.Series(words * 20, dtype=object)
+    names = levels(s, "cat", limit).astype(str).groupby(s.where(s.notna(), GAP)).unique()
+    assert (names.str.len() == 1).all()
+    assert len({name for (name,) in names}) == min(len(names), limit + 1)  # one for the rest
+
+
+@given(some_of(NUMBERS, WORDS), st.integers(1, 6))
+def test_rows_without_a_number_share_no_group_with_the_others(values, limit):
+    s = pd.Series([*values, 1.5] * 20, dtype=object)
+    names = levels(s, "num", limit).astype(str)
+    assert not {*names[s.isna()]} & {*names[s.notna()]}
+
+
+@given(
+    st.datetimes(datetime(1700, 1, 1), datetime(2200, 1, 1)),
+    st.floats(1e-4, 1.5e10),
+    st.integers(2, 30),
+)
+def test_no_two_periods_have_one_name(first, seconds, periods):
+    last = min(first + timedelta(seconds=seconds), datetime(2261, 1, 1))
+    ends = (pd.Timestamp(t.replace(tzinfo=timezone.utc)) for t in (first, last))
+    assert len({*names_of_periods(*ends, periods)}) == periods
+
+
+class Low(vm.Check):
+    """A check that can fail by chance, so its alert waits for a second failure."""
+
+    name = "Low values"
+
+    def measure(self, ctx):
+        return vm.Measured({"mean": ctx.current.df["x"].mean()})
+
+    def default_conditions(self, found):
+        return [vm.Condition("mean", vm.lt(1))]
+
+
+EVENTS = st.lists(
+    st.tuples(st.integers(1, 6), st.sampled_from(["fine", "high", "empty"]), st.booleans()),
+    min_size=1,
+    max_size=9,
+)
+
+
+@given(EVENTS)
+def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
+    """Batches come in any order and again, and some messages don't arrive."""
+    fine = pd.DataFrame({"x": np.zeros(120)})
+    batches = {"fine": fine, "high": fine + 5, "empty": fine.iloc[:0]}
+    suite, known, lost = vm.Suite("Daily", [vm.BatchSize(), Low()]), {}, []
+
+    def post(result, webhook, link):
+        if lost[-1]:
+            raise ConnectionError("offline")
+        told = {name for name, _ in known.values()}
+        assert {*result.cleared} <= told, "said to be over, and never told"
+        assert result.unresolved != known, "nothing new"
+        known.clear()
+        known.update(result.unresolved)
+        return True
+
+    with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(messages, "_post", post)
+        monitor = vm.Monitor(fine, history=folder, suite=suite)
+        for day, kind, is_lost in events:
+            lost.append(is_lost)
+            result = monitor.check(batches[kind], at=f"2026-01-0{day}")
+            try:
+                messages.to_slack(result, "https://example.com/hook")
+                assert known == result.unresolved
+            except ConnectionError:
+                pass
+    with tempfile.TemporaryDirectory() as folder:
+        monitor = vm.Monitor(fine, history=folder, suite=suite)
+        last = {day: kind for day, kind, _ in events}
+        for day in sorted(last):
+            in_order = monitor.check(batches[last[day]], at=f"2026-01-0{day}")
+        assert in_order.unresolved == result.unresolved and not in_order.late

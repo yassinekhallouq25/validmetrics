@@ -67,7 +67,8 @@ def test_the_changes_of_this_version_are_listed():
 
 def test_documentation_names_every_file():
     listed = set(re.findall(r"`(\w+\.py)`", read("CONTRIBUTING.md")))
-    assert listed - {"samples.py"} == {path.name for path in ROOT.rglob("*.py")}
+    of_the_tests = {path.name for path in (REPO / "tests").glob("*.py")}
+    assert listed - of_the_tests == {path.name for path in ROOT.rglob("*.py")}
 
 
 def python_in(path):

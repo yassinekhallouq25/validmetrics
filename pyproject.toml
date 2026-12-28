@@ -16,7 +16,7 @@ dependencies = ["numpy>=1.22", "pandas>=1.5", "scipy>=1.8", "scikit-learn>=1.1"]
 [project.optional-dependencies]
 sql = ["sqlglot"]  # rules.is_sql
 mlflow = ["mlflow>=2.3"]  # integrations.mlflow, with aliases for model versions
-dev = ["pytest>=7", "ruff", "sqlglot", "pyarrow", "xgboost", "lightgbm"]
+dev = ["pytest>=7", "hypothesis", "ruff", "sqlglot", "pyarrow", "xgboost", "lightgbm"]
 
 [project.scripts]
 validmetrics = "validmetrics.cli:main"
