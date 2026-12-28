@@ -13,7 +13,7 @@ from ..errors import Unavailable, lacking
 from ..wording import some
 from . import mixups
 from .dataset import Dataset
-from .target import Target, classes_of
+from .target import Target, classes_of, one_per_row
 
 # So many of the rows speak for all of them. ``MissingPredictions`` fails below that too.
 NEARLY_ALL = 0.95
@@ -190,7 +190,7 @@ class Predictions:
             raise lacking(what, f"{method} failed on {given}: {type(e).__name__}: {e}") from e
 
     def _said_by_model(self, table: pd.DataFrame) -> np.ndarray:
-        said = np.asarray(self._ask("predict", table)).ravel()
+        said = one_per_row(self._ask("predict", table))
         if len(said) != len(table):
             raise ValueError(f"predict returned {len(said):,} values for {len(table):,} rows")
         return said

@@ -71,6 +71,34 @@ def test_what_a_model_returns_is_checked_too():
         assert res.status == "error" and re.search(message, res.summary), res.summary
 
 
+class Says:
+    """A model that gives the same answers for any table."""
+
+    def __init__(self, said, proba=None):
+        self.said = said
+        if proba is not None:
+            self.classes_, self.predict_proba = ["no", "yes"], lambda _: proba
+
+    def predict(self, X):
+        return self.said
+
+
+@pytest.mark.parametrize("gap", [np.nan, None, pd.NA])
+@pytest.mark.parametrize("form", [list, lambda said: [[v] for v in said], pd.Series])
+def test_a_gap_among_the_answers_of_a_model_is_no_class(gap, form):
+    """In a list of texts, numpy would make the text 'nan' of it."""
+    df = frame(300)
+    said = form([gap if g == "x" else y for g, y in zip(df["g"], df["y"])])
+    rep = vm.Suite("Answers", [vm.MissingPredictions(), vm.ClassificationQuality()]).run(
+        ds(df), model=Says(said)
+    )
+    missing, quality = rep.results
+    assert missing.status == "fail" and rep.meta["classes"] == 2
+    assert missing.metrics["missing_rows"] == quality.metrics["missing_predictions"]
+    assert quality.metrics["missing_predictions"] == (df["g"] == "x").sum()
+    assert quality.metrics["f1"] == 1
+
+
 def test_a_model_that_fails_says_what_it_was_given(model):
     class Native:
         """Such as a Booster of XGBoost, which takes a matrix of its own kind."""

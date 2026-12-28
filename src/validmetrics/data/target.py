@@ -102,7 +102,7 @@ class Target:
         ds = self._sides[0]
         some = ds.given[ds.inputs].head(200)
         try:
-            said = pd.Series(np.ravel(self._model.predict(some))).dropna()
+            said = pd.Series(one_per_row(self._model.predict(some))).dropna()
         except Exception:  # each check that needs the model will tell
             return []
         return [said] if len(said) else []
@@ -179,6 +179,12 @@ class Target:
             return [*found] or ["0", "1"]
         pos = self.named([self._positive])[0]
         return [*(found - {pos} or {f"not {pos}"}), pos]
+
+
+def one_per_row(said: Any) -> np.ndarray:
+    """What ``predict`` returned. The gaps in a list stay gaps: between texts, numpy would make the
+    text 'nan' of them."""
+    return np.asarray(said, dtype=object if isinstance(said, (list, tuple)) else None).ravel()
 
 
 def classes_of(model: Any) -> Any:
