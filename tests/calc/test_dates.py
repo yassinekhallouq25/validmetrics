@@ -1,12 +1,20 @@
 """Dates of any kind."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import validmetrics as vm
 from samples import FORMS, days, ds, frame
-from validmetrics.calc.dates import length_of_time, on_one_clock, seconds, timestamps
+from validmetrics.calc.dates import (
+    length_of_time,
+    names_of_periods,
+    on_one_clock,
+    seconds,
+    timestamps,
+)
 
 
 @pytest.mark.parametrize("form", ["%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%m/%d/%Y", "%d %B %Y"])
@@ -74,3 +82,45 @@ def test_a_length_of_time_has_a_unit():
     for wrong in ("7", " 7.0", 7, 7.0, np.int64(7), "", "-7D", "0D", "weekly", None):
         with pytest.raises(ValueError, match='such as "7D"'):
             length_of_time(wrong)
+
+
+@pytest.mark.parametrize(
+    "first, last, second",
+    [
+        ("1996-01-01", "2025-06-24", "Jun 1998"),
+        ("1677-10-01", "2262-04-01", "Jun 1726"),  # all that pandas can hold in nanoseconds
+        ("1700-01-01", "1990-01-01", "Mar 1724"),  # eleven times that is more than pandas can hold
+        ("2025-12-20", "2026-02-20", "25 Dec 2025"),
+        ("2026-01-01", "2026-12-31", "31 Jan"),
+        ("2026-01-01", "2026-01-01 12:00", "01 Jan 01:00"),
+        ("2026-01-01", "2026-01-01 00:06", "01 Jan 00:00:30"),
+        ("2026-01-01", "2026-01-01 00:00:06", "01 Jan 00:00:00.500"),
+        ("2026-01-01", "2026-01-01 00:00:00.000120", "01 Jan 00:00:00.000010"),
+        ("2026-01-01", "2026-01-01 00:00:00.000000002", "01 Jan 00:00:00.000000 (2)"),
+    ],
+)
+def test_no_two_periods_have_the_same_name(first, last, second):
+    names = names_of_periods(*(pd.Timestamp(t, tz="UTC") for t in (first, last)), 12)
+    assert len({*names}) == 12 and names[1] == second
+
+
+def test_an_hour_that_comes_twice():
+    """When summer time ends, the clock shows 02:00 once more."""
+    ends = (pd.Timestamp(f"2026-10-25 {hour}:00", tz="Europe/Paris") for hour in ("00", "11"))
+    names = names_of_periods(*ends, 12)
+    assert names[2:4] == ["25 Oct 02:00 +0200", "25 Oct 02:00 +0100"]
+
+
+def test_dates_that_are_centuries_apart():
+    """Older versions of pandas can't subtract one of them from the other."""
+    when = np.array(
+        ["1700-01-01", "1900-01-01", "2000-01-01", "2250-01-01"], dtype="datetime64[ns]"
+    )
+    data = frame(400).assign(p=lambda d: d["y"], when=np.repeat(when, 100))
+    data = ds(data, datetime="when", prediction="p")
+    res = vm.QualityOverTime().run(data)
+    assert res.status == "pass" and res.metrics["coverage"] == 1
+    assert res.blocks[0]["x_labels"] == ["Jan 1700", "May 1883", "Jan 1975", "Mar 2204"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # such as one about a chart that failed
+        assert vm.drift_suite().run(data, data).features["g"]["time"]

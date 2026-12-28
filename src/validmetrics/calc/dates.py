@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
+from ..wording import numbered
 from .placeholders import can_be_a_gap
 from .values import numbers, strings, with_places
 
@@ -153,14 +155,31 @@ def first_and_last(s: pd.Series) -> tuple:
     return tuple(t.isoformat(sep=" ")[:size] for t in (when.min(), when.max()))
 
 
-def name_of_period(first, last, periods: int) -> str:
-    """How to write the start of each period, so that they differ and stay short."""
-    days = (last - first).days
-    if days >= 60 * periods:
-        return "%b %Y"
-    if days >= periods:
-        return "%d %b" if first.year == last.year else "%d %b %Y"
-    return "%d %b %H:%M"
+def along(when: pd.Series, first: pd.Timestamp, last: pd.Timestamp) -> np.ndarray:
+    """Where each date lies between the first one, which is 0, and the last one, which is 1."""
+    if last.year - first.year < 290:
+        return ((when - first) / (last - first)).to_numpy(dtype=float)
+    a, b = first.timestamp(), last.timestamp()  # pandas can't always subtract dates so far apart
+    return (seconds(when).to_numpy() - a) / (b - a)
+
+
+def names_of_periods(first: pd.Timestamp, last: pd.Timestamp, periods: int) -> list:
+    """How to write the start of each of so many equal periods: short, and no two of them alike."""
+    # Python has room for any number of years, and unlike pandas it never rounds to whole seconds.
+    a, b = (t.tz_convert("UTC").to_pydatetime(warn=False) for t in (first, last))
+    starts = [(a + (b - a) * k / periods).astimezone(first.tzinfo) for k in range(periods)]
+    days, form = (b - a) / timedelta(days=periods), "%d %b %H:%M"
+    if days >= 60:
+        form = "%b %Y"
+    elif days >= 1:
+        form = "%d %b" if first.year == last.year else "%d %b %Y"
+    names = [t.strftime(form) for t in starts]
+    if len({*names}) < periods:  # such as 02:00, which comes twice on a day in October
+        names = [t.strftime(f"{form} %z") for t in starts]
+    for unit in ("seconds", "milliseconds", "microseconds"):
+        if len({*names}) < periods:
+            names = [f"{t:%d %b} {t.time().isoformat(unit)}" for t in starts]
+    return numbered(names)
 
 
 # ---- dates that can't be right, also those that pandas has no room for ----

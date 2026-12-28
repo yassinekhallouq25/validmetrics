@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from ..calc.counts import MOST, Counts, counts_of, histogram
-from ..calc.dates import name_of_period, on_one_clock
+from ..calc.dates import along, names_of_periods, on_one_clock
 from ..calc.kinds import CAT, NUM, TEXT
 from ..calc.values import as_str, categories, finite, numbers
 from ..data import Context
@@ -126,7 +126,6 @@ def _over_time(
     first, last = min(t.min() for t in known), max(t.max() for t in known)
     if first == last:
         return None
-    step = (last - first) / periods
     if common:
         base = columns.get("reference", columns["current"])
         top = categories(base).value_counts().index[0]
@@ -136,17 +135,16 @@ def _over_time(
             continue
         v = (categories(s) == top).to_numpy(dtype=float) if common else numbers(s)
         ok = np.isfinite(v) & clocks[k].notna().to_numpy()
-        place = ((clocks[k][ok] - first) / step).to_numpy(dtype=float).astype(int)
+        place = (along(clocks[k][ok], first, last) * periods).astype(int)
         code = np.minimum(place, periods - 1)
         n = np.bincount(code, minlength=periods)
         total = np.bincount(code, v[ok], minlength=periods)
         out[k] = [[i, float(total[i] / n[i])] for i in range(periods) if n[i] >= min_rows]
     if sum(map(len, out.values())) < 3:
         return None
-    days = name_of_period(first, last, periods)
     return {
         "title": f"Share of {common.label(top)} over time" if common else "Average over time",
         "fmt": "pct" if common else "num",
-        "x_labels": [(first + step * i).strftime(days) for i in range(periods)],
+        "x_labels": names_of_periods(first, last, periods),
         **out,
     }

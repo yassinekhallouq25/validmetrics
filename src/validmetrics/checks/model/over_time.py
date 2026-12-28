@@ -7,7 +7,7 @@ from typing import Callable, Optional
 import numpy as np
 from scipy import stats as sps
 
-from ...calc.dates import name_of_period, timestamps
+from ...calc.dates import along, names_of_periods, timestamps
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
@@ -48,15 +48,14 @@ class QualityOverTime(ModelCheck):
         when, values = when[dated], values[dated]
         if len(values) < 3 * self.min_rows or when.nunique() < 3:
             raise Unavailable(f"Needs at least {3 * self.min_rows} dated rows")
-        first, span = when.min(), when.max() - when.min()
-        t = ((when - first) / span).to_numpy(dtype=float)  # 0 at the first row and 1 at the last
+        first, last = when.min(), when.max()
+        t = along(when, first, last)
         code = np.minimum((t * self.periods).astype(int), self.periods - 1)
         rows = np.bincount(code, minlength=self.periods)
         used = np.flatnonzero(rows >= self.min_rows)
         if len(used) < 2:
             raise Unavailable("Too few rows per period")
-        days = name_of_period(first, first + span, self.periods)
-        starts = [(first + span * k / self.periods).strftime(days) for k in range(self.periods)]
+        starts = names_of_periods(first, last, self.periods)
         left_out = {
             start: f"fewer than {self.min_rows} rows"
             for start, n in zip(starts, rows)
