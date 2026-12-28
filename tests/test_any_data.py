@@ -165,7 +165,7 @@ def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
     """Batches come in any order and again, and some messages don't arrive."""
     fine = pd.DataFrame({"x": np.zeros(120)})
     batches = {"fine": fine, "high": fine + 5, "empty": fine.iloc[:0]}
-    suite, known, lost = vm.Suite("Daily", [vm.BatchSize(), Low()]), {}, []
+    suite, known, lost, results = vm.Suite("Daily", [vm.BatchSize(), Low()]), {}, [], []
 
     def post(result, webhook, link):
         if lost[-1]:
@@ -182,15 +182,16 @@ def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
         monitor = vm.Monitor(fine, history=folder, suite=suite)
         for day, kind, is_lost in events:
             lost.append(is_lost)
-            result = monitor.check(batches[kind], at=f"2026-01-0{day}")
+            results.append(monitor.check(batches[kind], at=f"2026-01-0{day}"))
             try:
-                messages.to_slack(result, "https://example.com/hook")
-                assert known == result.unresolved
+                messages.to_slack(results[-1], "https://example.com/hook")
             except ConnectionError:
-                pass
+                continue
+            assert known == results[-1].unresolved
+            assert not any(messages.to_slack(old, "https://example.com/hook") for old in results)
     with tempfile.TemporaryDirectory() as folder:
         monitor = vm.Monitor(fine, history=folder, suite=suite)
         last = {day: kind for day, kind, _ in events}
         for day in sorted(last):
             in_order = monitor.check(batches[last[day]], at=f"2026-01-0{day}")
-        assert in_order.unresolved == result.unresolved and not in_order.late
+        assert in_order.unresolved == results[-1].unresolved and not in_order.late

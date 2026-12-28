@@ -123,7 +123,7 @@ class Monitor:
             runs += later
             cleared, unresolved = [], alert_state(runs, self.after, watched)[2]
         state = alerts, cleared, unresolved, bool(later)
-        return Watched(report, *state, self.history.store, runs[-1]["at"], watched)
+        return Watched(report, *state, self.history.store, watched)
 
     def overdue(self, now=None) -> str:
         """A sentence when the next batch should be here by now, and empty when all is well. Run
@@ -188,7 +188,6 @@ class Watched:
     unresolved: dict = field(default_factory=dict)
     late: bool = False
     _store: Any = field(default=None, repr=False)
-    _at: str = ""  # the date of the latest batch, up to which the alerts are known
     _watched: set = field(default_factory=set, repr=False)  # the checks of the suite
 
     @property

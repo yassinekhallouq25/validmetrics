@@ -29,9 +29,9 @@ WAIT = 15  # seconds
 def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Optional[Watched]]:
     """What to tell a destination, or None when there is nothing new for it.
 
-    A folder keeps a receipt for each one: the alerts that were open when a message last got there.
-    So a message that fails is sent again, nobody hears the same twice, and an alert is only said
-    to be over where it was told. After a batch that came late, what counts is what is still open.
+    A folder keeps a receipt for each one: the alerts that it knows of, and since which check. So a
+    message that fails is sent again, nobody hears the same twice, and an alert is only said to be
+    over where it was told. After a batch that came late, what counts is what is still open.
     """
     store = result._store
     if not isinstance(store, Folder):
@@ -41,11 +41,11 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
     name = ".delivery-" + hashlib.sha256(token).hexdigest()  # a webhook is a secret
     receipt = store.path / name
     with alone(store.path / (name + ".lock")):
-        told = {"at": "", "open": {}}
+        told, checked = {"checked": "", "open": {}}, result.report.created.isoformat()
         if receipt.exists():
             told = json.loads(receipt.read_text(encoding="utf8"))
         before, now = told["open"], {key: list(since) for key, since in result.unresolved.items()}
-        is_old = result._at < told["at"]
+        is_old = checked < told["checked"]  # and says what was open at that time
         # Of a check that was taken out of the suite, nobody can say that it is fine again.
         over = [k for k in before if k not in now and is_watched(k, result._watched)]
         news = over or any(before.get(k) != since for k, since in now.items())
@@ -58,9 +58,9 @@ def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Opti
             yield replace(result, cleared=[before[k][0] for k in over], alerts=alerts)
         else:
             yield None
-        if not is_old and now != before:  # not when sending failed, because that stops at yield
+        if not is_old:  # and nothing failed, because that stops at yield
             part = store.path / (name + ".tmp")
-            part.write_text(json.dumps({"at": result._at, "open": now}), encoding="utf8")
+            part.write_text(json.dumps({"checked": checked, "open": now}), encoding="utf8")
             part.replace(receipt)
 
 
