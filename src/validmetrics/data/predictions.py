@@ -199,7 +199,7 @@ class Predictions:
         classes = self._target.classes
         if self._model is None or not hasattr(self._model, "predict_proba"):
             return None
-        p = np.asarray(self._ask("predict_proba", table), dtype=float)
+        p = _as_floats(self._ask("predict_proba", table))
         known = classes_of(self._model)
         own = in_order(classes) if known is None else list(self._target.named(known))
         if p.size == len(table) and len(own) == 2:  # only that of the positive class
@@ -247,7 +247,7 @@ class Predictions:
         except ValueError:  # a batch with too few classes. Each check that needs them will tell
             return ""
         for name, column in by_class.items():
-            p = ds.df[column].to_numpy(dtype=float, na_value=np.nan)
+            p = _as_floats(ds.df[column])
             there = ds.df[by].notna().to_numpy() & np.isfinite(p)
             if mixups.of_another_class(p[there], self._target.comparable(ds.df[by][there]) == name):
                 classes = self._target.classes
@@ -260,7 +260,13 @@ class Predictions:
         name += f" of {ds.name} " if ds.name else " "
         name += ", ".join(map(repr, columns[:5])) + (" and others" if len(columns) > 5 else "")
         try:
-            p = ds.df[columns].to_numpy(dtype=float, na_value=np.nan)
+            p = _as_floats(ds.df[columns])
         except (TypeError, ValueError):
             raise ValueError(f"{name} should hold numbers from 0 to 1, and no text") from None
         return mixups.as_probabilities(p, name)
+
+
+def _as_floats(probabilities: Any) -> np.ndarray:
+    """With nan for any kind of gap. numpy can't read the one of pandas."""
+    p = np.asarray(probabilities)
+    return np.where(pd.isna(p), np.nan, p).astype(float, copy=False)

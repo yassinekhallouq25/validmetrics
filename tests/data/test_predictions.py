@@ -126,6 +126,22 @@ def test_a_model_that_fails_says_what_it_was_given(model):
 # ---- probabilities ----
 
 
+def test_a_probability_can_be_any_kind_of_gap():
+    df, there = frame(300), np.arange(300) >= 30
+    p = pd.Series(1 / (1 + np.exp(-df["a"] - df["b"]))).where(there)
+    want = vm.ClassificationQuality().run(ds(df.assign(p=p), proba="p"))
+    assert want.metrics["missing_probas"] == 30
+    for dtype in ("Float64", object):
+        q = p.astype(dtype).where(there, pd.NA)
+        table = pd.DataFrame({"no": 1 - q, "yes": q})
+        for given in (table, table.to_numpy(dtype=object)):
+            res = vm.ClassificationQuality().run(ds(df), model=Says(None, given), threshold=0.5)
+            assert res.metrics == pytest.approx(want.metrics), res
+        assert vm.ClassificationQuality().run(ds(df.assign(p=q), proba="p")).metrics == want.metrics
+    none = ds(df.assign(p=df["y"], q=pd.NA), prediction="p", proba="q")
+    assert vm.ClassificationQuality().run(none).metrics["missing_probas"] == 300
+
+
 def test_positive_class_and_proba_mapping():
     df = pd.DataFrame({"a": range(40), "y": ["bad", "good"] * 20})
     df["p_bad"] = np.where(df["y"] == "bad", 0.9, 0.2)
