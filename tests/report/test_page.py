@@ -301,6 +301,35 @@ def test_the_story_only_says_dropped_when_it_did():
     assert rep["ClassificationQuality"].status == "fail" and not rep._payload()["story"]
 
 
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_the_story_needs_enough_rows_to_say_that_quality_held_up(task):
+    """A limit such as f1 >= 0.8 needs no reference, so the check passes without a word about it."""
+    limit = {"classification": ("f1", vm.gte(0.8)), "regression": ("rmse", vm.lt(1))}[task]
+    quality = vm.ClassificationQuality() if task == "classification" else vm.RegressionQuality()
+    suite = vm.Suite("Mine", [quality.expect(*limit), vm.FeatureDrift()])
+
+    def told_of(now, before):
+        """How many rows of the 1,000 on each side have a prediction, or how many rows there are."""
+        sides = []
+        for (rows, said), seed, shift in ((now, 1, 1.5), (before, 2, 0)):
+            df = frame(rows, seed, shift)
+            df["p"] = df["y"].where(df.index % 9 > 0, df["y"].shift(1))  # one in nine is a guess
+            if task == "regression":
+                df = df.assign(y=df["a"], p=df["a"] + df["b"] / 9)
+            df["p"] = df["p"].where(df.index < said)
+            sides.append(ds(df, prediction="p", task=task))
+        rep = suite.run(*sides)
+        assert rep.results[0].status == "pass" and rep.results[1].status == "fail", rep
+        assert told(rep._payload()["story"]) == told(rep._payload(compact=True)["story"])
+        return told(rep._payload()["story"])
+
+    unknown = "but too few rows have a score to tell whether it changed."
+    assert told_of((1000, 1000), (1000, 1000)) == "The data drifted, but quality held up."
+    assert told_of((1000, 1000), (1000, 960)) == "The data drifted, but quality held up."
+    for before in ((1000, 2), (1000, 900), (25, 25)):
+        assert told_of((1000, 1000), before).endswith(unknown), before
+
+
 def test_the_story_tells_better_from_good_enough():
     """Better than the reference, worse, and about the same, where all of them miss the limit."""
 

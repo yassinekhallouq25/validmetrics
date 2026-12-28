@@ -16,8 +16,10 @@ from ..core import (
     WARN,
     CheckResult,
     ConditionResult,
+    Op,
     no_worse_than_reference,
 )
+from ..data.predictions import NEARLY_ALL
 from ..wording import fmt_value, listed, plural, says, small
 
 
@@ -125,26 +127,41 @@ def _broken_limits(result: CheckResult) -> list:
 
 def _drift_story(quality: list) -> list:
     passed = [r for r in quality if r.status == PASS]
+    if not passed:
+        return ["The data drifted. Whether that hurts the model was not checked here."]
     if any(map(_dropped, passed)):
         return ["The data drifted and quality dropped, but it still keeps to your limit."]
-    if passed and any(r.metrics.get(f"reference_{QUALITY[r.id].metric}") is None for r in passed):
-        return [
-            "The data drifted. Quality keeps to your limit, but there is no reference score to "
-            "tell whether it changed."
-        ]
-    if passed and not any(r.weak for r in passed):
-        return ["The data drifted, but quality held up."]
-    if passed:
+    if any(r.weak for r in passed):  # which the reader hears about next
         return ["The data drifted."]
-    return ["The data drifted. Whether that hurts the model was not checked here."]
+    why = next(filter(None, map(_cannot_compare, passed)), "")
+    if why:
+        return [f"The data drifted. Quality keeps to your limit, but {why} whether it changed."]
+    return ["The data drifted, but quality held up."]
+
+
+def _usual_limit(result: CheckResult) -> Op:
+    """What counts as worse than on the reference, as in the check itself."""
+    score = QUALITY[result.id]
+    return no_worse_than_reference(score.tolerance, score.more_is_better)
+
+
+def _cannot_compare(result: CheckResult) -> str:
+    """Why nobody can tell from two scores whether quality changed, and empty when it can be told.
+    A limit of yours may need no reference, so the check itself has no reason to say this."""
+    metric, found = QUALITY[result.id].metric, result.metrics
+    if found.get(f"reference_{metric}") is None:
+        return "there is no reference score to tell"
+    shares = (found.get(f"{side}prediction_coverage") or 0 for side in ("", "reference_"))
+    if min(shares) < NEARLY_ALL or _usual_limit(result).weak(found, metric):
+        return "too few rows have a score to tell"
+    return ""
 
 
 def _dropped(result: CheckResult) -> bool:
     """Whether a model does worse than on the reference, by more than chance explains."""
-    score, found = QUALITY[result.id], result.metrics
-    limit = no_worse_than_reference(score.tolerance, score.more_is_better)
-    value = found.get(score.metric)
-    return value is not None and limit.test(value, found, score.metric) is False
+    metric, found = QUALITY[result.id].metric, result.metrics
+    value = found.get(metric)
+    return value is not None and _usual_limit(result).test(value, found, metric) is False
 
 
 def _went_from(result: CheckResult) -> str:
