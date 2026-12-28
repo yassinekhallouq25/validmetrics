@@ -208,6 +208,20 @@ def test_a_chart_can_tell_the_values_of_a_narrow_range_apart():
         assert len({*edges}) == len(edges) == 25, c
 
 
+def test_a_chart_has_no_room_for_long_categories():
+    """It draws a few hundred rows, and each of them comes with its category."""
+    long = {"x": "word " * 3000 + "a", "y": "word " * 3000 + "b", "z": None}
+    df = frame(300).assign(text=lambda d: d["g"].map(long))
+    table = df[["g", "text"]]
+    sides = {"current": table, "reference": table[::-1]}
+    drawn = pairs_to_draw(sides, dict.fromkeys(table, "cat"))
+    names = drawn["current"]["text"]
+    assert drawn["reference"]["text"] == names[::-1] and max(map(len, names)) < 70
+    assert len({*zip(names, df["g"])}) == len({*names}) == 3 and "(missing)" in names
+    data = ds(df, cat_features=["text"])
+    assert len(vm.full_suite().run(data, data).to_html()) < 1e6
+
+
 def test_the_largest_number_there_is_stays_a_number():
     """Some programs write it for a gap. Rounded up, it is infinite, which no page can hold."""
     most = float(np.finfo(float).max)

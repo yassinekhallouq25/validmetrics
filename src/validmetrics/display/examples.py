@@ -14,7 +14,7 @@ from pandas.api import types as pt
 from ..calc.kinds import NUM
 from ..calc.values import categories, numbers, shown
 from ..data import Dataset
-from ..wording import plural
+from ..wording import clip, numbered, plural
 from . import blocks as B
 
 MOST_LABELS = 5_000  # in a report; ``CheckResult.rows`` has all of them
@@ -157,10 +157,17 @@ def pairs_to_draw(sides: dict, kinds: dict, rows: int = 300, seed: int = 0) -> d
             df, out["rows"] = df.sample(rows, random_state=seed), rows
         out[side] = {str(c): _as_drawn(df[c], kinds[c]) for c in df.columns}
         for c in (c for c in df.columns if kinds[c] != NUM):
-            names.setdefault(str(c), set()).update(out[side][str(c)])
-    for side in sides:  # a gap has the same name on both
-        out[side].update({c: shown(out[side][c], every) for c, every in names.items()})
+            names.setdefault(str(c), {}).update(dict.fromkeys(out[side][str(c)]))
+    for c, every in names.items():  # a gap has the same name on both
+        called = dict(zip(every, numbered([_short(name) for name in shown([*every])])))
+        for side in sides:
+            out[side][c] = [called[v] for v in out[side][c]]
     return out
+
+
+def _short(name: str, most: int = 60) -> str:
+    """A page has one of these for each row, and a text can have thousands of letters."""
+    return name if len(name) <= most else clip(name, most)
 
 
 def _as_drawn(s: pd.Series, kind: str) -> list:
