@@ -99,6 +99,13 @@ def test_a_gap_among_the_answers_of_a_model_is_no_class(gap, form):
     assert quality.metrics["f1"] == 1
 
 
+def test_a_model_that_returns_more_than_its_answers():
+    """Such as (answers, state). Nothing is worked out from that, and each check tells."""
+    df = frame(300)
+    res = vm.ClassificationQuality().run(ds(df), model=Says((df["y"].to_numpy(), None)))
+    assert res.status == "error" and "predict returned 2 values for 300 rows" in res.summary
+
+
 def test_a_model_that_fails_says_what_it_was_given(model):
     class Native:
         """Such as a Booster of XGBoost, which takes a matrix of its own kind."""

@@ -11,6 +11,7 @@ import pandas as pd
 from pandas.api.types import is_list_like
 from sklearn.base import is_regressor
 
+from ..calc.storage import plain
 from ..calc.values import as_str, distinct, has_decimals, in_order, is_number, numbers
 from . import mixups
 from .dataset import Dataset
@@ -102,9 +103,14 @@ class Target:
         ds = self._sides[0]
         some = ds.given[ds.inputs].head(200)
         try:
-            said = pd.Series(one_per_row(self._model.predict(some))).dropna()
-        except Exception:  # each check that needs the model will tell
+            said = one_per_row(self._model.predict(some))
+        except Exception:
+            said = np.array([])
+        if len(said) < len(some):  # each check that needs the model will tell
             return []
+        said = pd.Series(said)
+        stored = plain(said)  # as in a dataset: amounts with None among them are still amounts
+        said = (said if stored is None else stored).dropna()
         return [said] if len(said) else []
 
     # ---- labels and predictions in one form ----

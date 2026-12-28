@@ -1,6 +1,7 @@
 """What is predicted: classes or numbers, and which classes there are."""
 
 import warnings
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -83,11 +84,27 @@ def test_a_model_of_an_unknown_kind_is_asked():
     for kw in ({}, dict(task="classification")):  # as a neural network with one output does
         with pytest.raises(ValueError, match="such as [01], .* give it a predict_proba method"):
             judged(df, lambda X: 1 / (1 + np.exp(-X["a"])), **kw)
+        with pytest.raises(ValueError, match="give it a predict_proba method"):  # or one per class
+            judged(df, lambda X: 1 / (1 + np.exp(-X[["a", "b"]].to_numpy())), **kw)
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # some versions of scikit-learn warn about such models
         judged(df, lambda X: (X["a"] > 0).astype(int))
     broken = vm.ClassificationQuality().run(ds(df), model=Own(lambda X: X["nothing"]))
     assert broken.status == "error" and "nothing" in broken.summary
+
+
+@pytest.mark.parametrize("stored", [float, lambda v: v or None, lambda v: Decimal(repr(v))])
+def test_amounts_that_a_model_returns_as_objects(stored):
+    """Such as the answers of a server, with None where a call failed."""
+    df = frame(300).assign(y=lambda d: d["a"].where(d["g"] != "x", 0.0))
+    said = [stored(v) for v in df["y"].tolist()]
+
+    class Remote:
+        def predict(self, X):
+            return np.array(said, dtype=object)
+
+    res = vm.RegressionQuality().run(ds(df), model=Remote())
+    assert res.metrics["rmse"] == 0 and res.metrics["missing_predictions"] == said.count(None)
 
 
 @pytest.mark.parametrize("gap", [np.nan, None, pd.NA])
