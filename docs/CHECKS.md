@@ -37,7 +37,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `StringLengths` | Are any values much longer or shorter than the rest of their column? | Highest share of unusual lengths: warns above 1% |
 | `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 5% |
 | `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1% |
-| `ClassBalance` | Is any class too rare to learn or measure? | Smallest class share: warns below 5%; Classes: warns below 2 |
+| `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
 | `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against the average: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
 | `LabelLeakage` | Can a single feature give the label away? | Strongest single-feature power: warns at or above 80%, fails at or above 95% |

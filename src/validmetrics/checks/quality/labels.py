@@ -103,7 +103,7 @@ class ConflictingLabels(DataCheck):
 class ClassBalance(DataCheck):
     name = "Class balance"
     aka = "class imbalance"
-    question = "Is any class too rare to learn or measure?"
+    question = "Are the class proportions balanced?"
     advice = (
         "Avoid plain accuracy here. Report per-class recall, and consider class weights or "
         "collecting more examples. With a single class, there is nothing to learn or measure."
@@ -112,6 +112,7 @@ class ClassBalance(DataCheck):
     labels = {
         "smallest_share": ("Smallest class share", "pct"),
         "classes": ("Classes", "int"),
+        "smallest_count": ("Rows in the smallest class", "int"),
     }
 
     def default_conditions(self, found):
@@ -120,17 +121,31 @@ class ClassBalance(DataCheck):
 
     def measure(self, ctx):
         label = ctx.labelled()[ctx.label]
-        share = pd.Series(as_str(label)).value_counts(normalize=True)
-        return Measured({"smallest_share": float(share.min()), "classes": len(share)}, share=share)
+        counts = pd.Series(as_str(label)).value_counts()
+        share = counts / counts.sum()
+        return Measured(
+            {
+                "smallest_share": float(share.min()),
+                "classes": len(share),
+                "smallest_count": int(counts.min()),
+            },
+            share=share,
+        )
 
     def show(self, found):
         share = found.share
         rarest = fmt_value(float(share.min()), "pct")
-        summary = f"The rarest class, {share.idxmin()}, makes up {rarest} of rows."
+        summary = (
+            f"The rarest class, {share.idxmin()}, makes up {rarest} of labelled rows "
+            f"(count: {found.metrics['smallest_count']:,})."
+        )
         if len(share) == 1:
             summary = f"Every label is {share.index[0]}."
-        items = [B.item(str(k), v) for k, v in share.head(20).items()]
-        return Shown(summary, [B.bars("Share of rows by class", items, "pct")])
+        items = [B.item(str(k), v) for k, v in share.tail(20).items()]
+        title = "Share of rows by class"
+        if len(share) > 20:
+            title += " (20 least frequent)"
+        return Shown(summary, [B.bars(title, items, "pct")])
 
 
 class UnlabelledSegments(DataCheck):

@@ -56,3 +56,9 @@ def test_unlabelled_rows_are_not_said_to_be_spread_evenly():
     df = pd.DataFrame({"x": ["rare"] * 10 + ["common"] * 990, "y": [None] * 10 + ["a"] * 990})
     r = vm.UnlabelledSegments().run(vm.Dataset(df, label="y"))
     assert "Small groups" in r.summary
+
+
+def test_rows_of_the_smallest_class():
+    df = pd.DataFrame({"x": range(4), "y": list("abcd")})
+    r = vm.ClassBalance().run(vm.Dataset(df, label="y"))
+    assert r.metrics["smallest_count"] == 1
