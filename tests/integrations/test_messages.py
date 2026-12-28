@@ -179,8 +179,7 @@ def test_an_older_result_says_nothing_after_a_newer_one(tmp_path, monkeypatch):
     assert not messages.to_slack(fine, HOOK) and not messages.to_slack(broken, HOOK)
     # What counts is when it was checked. A batch with a wrong date must not silence all others.
     monitor = vm.Monitor(data, history=tmp_path / "runs", suite=monitor.suite)
-    assert messages.to_slack(monitor.check(data.iloc[:0], at="2062-01-01"), HOOK)
-    next((tmp_path / "runs").glob("*.json")).unlink()
+    assert messages.to_slack(monitor.check(data.iloc[:0], at="2262-01-01"), HOOK)
     assert messages.to_slack(monitor.check(data, at="2026-01-01"), HOOK)
     assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
 

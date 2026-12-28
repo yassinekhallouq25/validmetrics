@@ -96,10 +96,9 @@ class Monitor:
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         known = [(utc(r["at"]), r) for r in self.history.monitoring_runs(self.suite.name)]
-        runs, later = (
-            [r for date, r in known if date < when],
-            [r for date, r in known if date > when],
-        )
+        runs, end = [r for date, r in known if date < when], _last_possible(self.every)
+        # A slip in the date of one batch, such as 2062, must not make all others late.
+        later = [r for date, r in known if date > when and (date <= end or when > end)]
         suite = self._for(runs, at)
         if len(now):
             report = suite.run(
@@ -234,12 +233,21 @@ def overdue(history: History, every, now=None, name: Optional[str] = None) -> st
     runs, every = history.latest(name, strict=True), length_of_time(every)
     if not runs:
         return "No batch has come yet."
-    last, now = utc(runs[-1]["local"]), utc(now or datetime.now(timezone.utc))
+    now = utc(now or datetime.now(timezone.utc))
+    runs = [r for r in runs if utc(r["at"]) <= _last_possible(every, now)] or runs
+    last = utc(runs[-1]["local"])
     if (now - last) <= LATE * every:
         return ""
     form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
     due = (last + every).strftime(form)
     return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
+
+
+def _last_possible(every, now=None) -> pd.Timestamp:
+    """The latest date that a batch can be for today: the end of a period that begins now, and one
+    day more because clocks and time zones differ."""
+    now = utc(now or datetime.now(timezone.utc))
+    return now + (every or pd.Timedelta(0)) + pd.Timedelta("1D")
 
 
 def _newest(ds: Dataset, at, every) -> Optional[pd.Timestamp]:

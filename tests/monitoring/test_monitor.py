@@ -146,6 +146,17 @@ def test_a_date_in_the_future_is_a_slip(monitor):
     assert monitor.history.runs()[0]["at"].startswith("2026-01")
 
 
+def test_one_wrong_date_does_not_make_all_other_batches_late(tmp_path):
+    data, suite = frame01(200), vm.Suite("Volume", [vm.BatchSize()])
+    monitor = vm.Monitor(data, history=tmp_path, suite=suite, every="7D")
+    monitor.check(data, at="2262-01-01")
+    broken = monitor.check(data.iloc[:0], at="2026-01-01")
+    assert not broken.late and broken.is_news and broken.unresolved
+    assert "last batch is for 01 Jan 2026" in monitor.overdue("2026-02-01")
+    # Whoever predicts a time to come has only such dates, and there the order counts.
+    assert monitor.check(data, at="2261-01-01").late
+
+
 def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
     suite = vm.Suite("Mine", [vm.FeatureDrift(), vm.BatchSize()])
     suite["BatchSize"].expect("rows", vm.gte(1000))
