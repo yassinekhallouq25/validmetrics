@@ -10,7 +10,7 @@ import pandas as pd
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import Unavailable
-from ...wording import fmt_value
+from ...wording import fmt_value, small
 from .base import ModelCheck
 from .per_row import each_row, levels, named_column, yardstick
 from .scoring import rows_used
@@ -132,7 +132,7 @@ class GroupFairness(ModelCheck):
             noise = np.sqrt(mine.var(ddof=1) / n + rest.var(ddof=1) / len(rest))
             sure = rest.mean() - mine.mean() > 2.5 * noise
         gap = behind if as_share else behind / -usual if usual else 0.0
-        return values[mask].mean(), 1.96 * mine.std(ddof=1) / np.sqrt(n), n, gap, sure
+        return float(values[mask].mean()), 1.96 * mine.std(ddof=1) / np.sqrt(n), n, gap, sure
 
     def _rates(self, s, mask, pos) -> tuple:
         """How often the group is predicted positive, and its recall."""
@@ -159,19 +159,33 @@ class GroupFairness(ModelCheck):
             pos = found.positive
             cols += [(f"Predicted {pos}", "pct"), (f"Recall of {pos}", "pct")]
             table = [[*row, *found.rates[row[0]]] for row in table]
-        low = max(groups, key=lambda g: g.gap)
-        where = low.name + ("" if alone else f" ({self.control}: {low.level})")
-        said, at = [], fmt_value(float(low.value), fmt)
-        if low.gap <= 0:
-            said.append(f"{word} is the same for every group, {at}.")
-        else:
-            said.append(f"{word} is weakest for {where}, at {at}.")
-            said.append("" if low.sure else "The gap is within what chance explains.")
-        said.append(self._other_gap(found))
+        said = [*self._compared(found), self._other_gap(found)]
         chart = self._bars(found) if alone else self._grid(found)
-        text = f"{word} differs between groups", found.metrics["worst_gap"] >= 0.1
-        blocks = [chart, B.table("Group sizes and rates", cols, table)]
-        return Shown(said, blocks, {str(self.column): [text]})
+        gap, notes = found.metrics["worst_gap"], {}
+        if gap:  # one that chance does not explain
+            notes = {str(self.column): [(f"{word} differs between groups", gap >= 0.1)]}
+        return Shown(said, [chart, B.table("Group sizes and rates", cols, table)], notes)
+
+    def _compared(self, found) -> list:
+        """Which group does worst, in sentences. With ``control``, groups are only compared at the
+        same level. So all of them can be equal there, and still differ from level to level."""
+        groups, (word, fmt, _) = found.groups, found.stick
+        low = max(groups, key=lambda g: g.gap)
+        if low.gap > 1e-9:
+            here = "" if self.control is None else f"Where {self.control} is {low.level}, "
+            said = f"{small(word) if here else word} is weakest for {low.name}"
+            chance = "" if low.sure else "The gap is within what chance explains."
+            return [f"{here}{said}, at {fmt_value(low.value, fmt)}.", chance]
+        least, most = (at(groups, key=lambda g: g.value) for at in (min, max))
+        if most.value - least.value < 1e-9 * max(1.0, abs(most.value)):
+            return [f"{word} is the same for every group, {fmt_value(most.value, fmt)}."]
+        ends = " and ".join(
+            f"{fmt_value(g.value, fmt)} where {self.control} is {g.level}" for g in (least, most)
+        )
+        return [
+            f"At each level of {self.control}, {small(word)} is the same for every group.",
+            f"It differs between the levels: {ends}.",
+        ]
 
     def _other_gap(self, found) -> str:
         """How often each group gets the positive class can differ a lot when all are predicted

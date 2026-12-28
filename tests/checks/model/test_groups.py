@@ -43,3 +43,28 @@ def test_a_gap_in_selection_is_told_and_not_judged():
     )
     strict = vm.GroupFairness("g").expect("selection_gap", vm.lte(0.2)).run(data)
     assert strict.status == "fail" and "To judge" not in strict.summary
+
+
+def test_equal_groups_at_levels_that_differ():
+    """Both groups are always right at one level, and always wrong at the other."""
+    n = 400
+    df = pd.DataFrame({"g": ["A", "B"] * (n // 2), "shop": ["One"] * 200 + ["Two"] * 200})
+    df["y"] = ["a", "a", "b", "b"] * (n // 4)
+    other = df["y"].map({"a": "b", "b": "a"})
+
+    def summary(right, **kw):
+        data = ds(df.assign(p=df["y"].where(right, other)), prediction="p")
+        res = vm.GroupFairness("g", **kw).run(data)
+        assert bool(res.features) == ("weakest" in res.summary)  # what the page of g says
+        return res.summary
+
+    first = df["shop"] == "One"
+    assert summary(first, control="shop") == (
+        "At each level of shop, accuracy is the same for every group. It differs between the "
+        "levels: 0% where shop is Two and 100% where shop is One."
+    )
+    assert summary(first | True, control="shop") == "Accuracy is the same for every group, 100%."
+    assert summary(first).startswith("Accuracy is the same for every group, 50%.")
+    # A group is weakest among those next to it, and not in all of the data.
+    worse = summary(first & ((df["g"] == "A") | (df.index % 4 == 1)), control="shop")
+    assert worse.startswith("Where shop is One, accuracy is weakest for B, at 50%.")
