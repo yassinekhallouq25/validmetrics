@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
-from ...calc.encode import encode
+from ...calc.encode import Unit, encode
 from ...calc.scores import (
     Chances,
     Scored,
@@ -95,9 +95,12 @@ class BaselineComparison(ModelCheck):
         fresh = ctx.frames.of()[cols][ctx.predictions.kept()]
         X = encode(pd.concat([known, fresh], ignore_index=True), ctx.frames.kinds)
         learned = ctx.target.comparable(labels[ds.label])
-        make = DecisionTreeClassifier if classify else DecisionTreeRegressor
-        tree = make(max_depth=3, random_state=ctx.seed).fit(X.iloc[: len(labels)], learned)
-        return learned, tree.predict(X.iloc[len(labels) :])
+        make, unit = DecisionTreeClassifier, Unit()
+        if not classify:
+            make, unit = DecisionTreeRegressor, Unit.of(learned)
+        tree = make(max_depth=3, random_state=ctx.seed)
+        tree.fit(X.iloc[: len(labels)], unit.put(learned))
+        return learned, unit.back(tree.predict(X.iloc[len(labels) :]))
 
     @staticmethod
     def _certainty(y, mine, rival, classify, seed: int, rounds: int = 200) -> float:

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from sklearn.tree import DecisionTreeRegressor
 
-from ...calc.encode import encode
+from ...calc.encode import Unit, encode
 from ...calc.kinds import CAT, KIND_WORDS, NUM
 from ...calc.segments import find_segments
 from ...core import WARN, Condition, Measured, Shown, gte
@@ -321,7 +321,7 @@ class SegmentHeatmap(ModelCheck):
             return chosen
         leaf = max(20, len(good) // 50)
         tree = DecisionTreeRegressor(max_depth=5, min_samples_leaf=leaf, random_state=ctx.seed)
-        tree.fit(encode(frame, ctx.frames.kinds).to_numpy(), good)
+        tree.fit(encode(frame, ctx.frames.kinds).to_numpy(), Unit.of(good).put(good))
         ranked = frame.columns[np.argsort(-tree.feature_importances_, kind="stable")]
         return [*chosen, *(c for c in ranked if c not in chosen)][:2]
 

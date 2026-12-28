@@ -13,7 +13,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from ..errors import Unavailable
 from .distances import cramers_v
-from .encode import encode
+from .encode import Unit, encode
 from .kinds import NUM
 from .values import as_str, categories, numbers
 
@@ -131,6 +131,7 @@ def column_power(X: pd.DataFrame, label: pd.Series, kinds: dict, task: str, seed
         folds = StratifiedKFold
     else:
         y = label.to_numpy(dtype=float)
+        y = Unit.of(y).put(y)
         if len(y) < 30:
             raise Unavailable("Needs at least 30 labelled rows")
         tree, judge = DecisionTreeRegressor(**size), _explained_variance

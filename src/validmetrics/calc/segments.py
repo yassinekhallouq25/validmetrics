@@ -11,7 +11,7 @@ from scipy import stats as sps
 from sklearn.tree import DecisionTreeRegressor
 
 from ..wording import fmt_ends
-from .encode import for_trees
+from .encode import Unit, for_trees
 from .kinds import NUM
 from .values import categories, shown
 
@@ -54,18 +54,19 @@ def find_segments(
     second half, makes random slices look bad.
     """
     half = len(value) // 2
-    table = _Table(frame.reset_index(drop=True), kinds, value[:half])
+    aim = Unit.of(value).put(value)[:half]
+    table = _Table(frame.reset_index(drop=True), kinds, aim)
     leaf = max(20, int(min_share * half))
     ranker = DecisionTreeRegressor(max_depth=5, min_samples_leaf=leaf, random_state=seed)
-    weights = ranker.fit(table.coded[:half], value[:half]).feature_importances_
+    weights = ranker.fit(table.coded[:half], aim).feature_importances_
     top = [int(i) for i in np.argsort(-weights, kind="stable")[:max_features]]
     found = []
     for group in [(i,) for i in top] + list(combinations(top, 2)):
         tree = DecisionTreeRegressor(
             max_depth=len(group) + 1, min_samples_leaf=leaf, random_state=seed
         )
-        tree.fit(table.coded[:half][:, group], value[:half])
-        found += _worst_leaf(tree, table, group, value[:half])
+        tree.fit(table.coded[:half][:, group], aim)
+        found += _worst_leaf(tree, table, group, aim)
     found.sort(key=lambda c: -c.low)
     chosen = _without_repeats(found, keep)
     return _measure(chosen, value[half:], half), float(value[half:].mean())
@@ -80,6 +81,7 @@ class _Table:
         self.gaps: dict = {}  # number column with missing values: the limit that separates them
         self.instead: dict = {}  # the same column: what those rows have instead of a number
         self.spread: dict = {}  # number column: how far apart its values are
+        self.unit: dict = {}  # number column: how a tree gets its values
         columns = [
             self._number(c, frame[c]) if kinds[c] == NUM else self._category(c, frame[c], value)
             for c in frame.columns
@@ -88,11 +90,12 @@ class _Table:
 
     def _number(self, c, s: pd.Series) -> np.ndarray:
         """Missing values get a place below all others, so 'is missing' can be a segment too."""
-        v = for_trees(s)
+        v, self.unit[c] = for_trees(s)
         known = v[np.isfinite(v)]
         if not len(known):
             return np.zeros(len(v))
-        self.spread[c] = np.subtract(*np.quantile(known, [0.75, 0.25])) or np.ptp(known)
+        apart = np.subtract(*np.quantile(known, [0.75, 0.25])) or np.ptp(known)
+        self.spread[c] = np.ldexp(apart, -self.unit[c].power)
         floor = known.min() - (np.ptp(known) or 1.0)
         if len(known) < len(v):
             self.gaps[c] = (floor + known.min()) / 2
@@ -105,8 +108,8 @@ class _Table:
         c = self.names[column]
         if c in self.levels:
             return []
-        gaps = self.gaps.get(c)
-        return [x for x in (a, b) if np.isfinite(x) and (gaps is None or x > gaps + 1e-9)]
+        gaps, back = self.gaps.get(c), self.unit[c].back
+        return [back(x) for x in (a, b) if np.isfinite(x) and (gaps is None or x > gaps + 1e-9)]
 
     def _category(self, c, s: pd.Series, value: np.ndarray) -> np.ndarray:
         """Order categories by their average, pulled towards the overall one when they are rare."""
@@ -175,7 +178,8 @@ def _in_words(c, a: float, b: float, table: _Table) -> str:
         elif a <= gap:
             a = -np.inf
     low, high = np.isfinite((a, b))
-    ends = fmt_ends([v for v in (a, b) if np.isfinite(v)], table.spread[c])
+    ends = [float(table.unit[c].back(v)) for v in (a, b) if np.isfinite(v)]
+    ends = fmt_ends(ends, table.spread[c])
     if low and high:
         return f"{c} is from {ends[0]} to {ends[1]}{end}"
     return f"{c} is {'above' if low else 'at most'} {ends[0]}{end}"

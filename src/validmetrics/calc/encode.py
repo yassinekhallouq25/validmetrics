@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import numpy as np
 import pandas as pd
 
@@ -11,9 +13,42 @@ from .values import categories, numbers
 LARGEST = 1e37  # scikit-learn calculates trees in 32 bits, which end soon after
 
 
-def for_trees(s: pd.Series) -> np.ndarray:
-    """The numbers of a column, where a placeholder such as 1.8e308 is only a very large one."""
-    return np.clip(numbers(s), -LARGEST, LARGEST)
+class Unit(NamedTuple):
+    """How a tree gets the numbers of a column or a label: less ``start``, times 2**``power``.
+
+    It takes numbers that are closer than 1e-7 for the same one, and in 32 bits also two IDs of 11
+    digits. So it would find nothing in lengths of a few micrometres that are given in metres.
+    """
+
+    start: float = 0.0
+    power: int = 0
+
+    @classmethod
+    def of(cls, v: np.ndarray) -> Unit:
+        """Nearly every column stays as it is. No absurd value decides about the others."""
+        there = v[np.isfinite(v)]
+        middle = np.median(there) if len(there) else 0.0
+        away = np.abs(there - middle)
+        if not away.any():
+            return cls()
+        usual = np.median(away[away > 0])
+        if 1e-3 <= usual <= 1e30 and abs(middle) <= 1e4 * usual:
+            return cls()
+        return cls(float(middle), 10 - int(np.frexp(usual)[1]))
+
+    def put(self, v: np.ndarray) -> np.ndarray:
+        return v if self == Unit() else np.ldexp(v - self.start, self.power)
+
+    def back(self, v):
+        return v if self == Unit() else np.ldexp(v, -self.power) + self.start
+
+
+def for_trees(s: pd.Series) -> tuple:
+    """(the numbers of a column as a tree gets them, their unit). A placeholder such as 1.8e308 is
+    only a very large one."""
+    v = numbers(s)
+    unit = Unit.of(v)
+    return np.clip(unit.put(v), -LARGEST, LARGEST), unit
 
 
 def encode(df: pd.DataFrame, kinds: dict, gaps_apart: bool = False) -> pd.DataFrame:
@@ -29,7 +64,7 @@ def encode(df: pd.DataFrame, kinds: dict, gaps_apart: bool = False) -> pd.DataFr
     out = {}
     for i, c in enumerate(df.columns):
         if kinds[c] == NUM:
-            v = for_trees(df[c])
+            v, _ = for_trees(df[c])
             there = v[np.isfinite(v)]
             instead = 0.0
             if len(there):
