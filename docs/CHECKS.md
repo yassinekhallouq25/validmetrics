@@ -181,7 +181,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 
 `MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So all of these also warn when fewer than 95% of the labelled rows are behind a score that they judge, by a limit of yours or their own. `BaselineComparison`, `RegressionErrors` and `ConfusionMatrix` only say how many rows have no prediction. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
-A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
+A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `Calibration` does when chance alone makes a gap as large as its limit. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 
 `WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one.
 
@@ -441,7 +441,7 @@ Most false alarms in this kind of tool come from small samples. These rules keep
 - **Unusual rows** are compared with the same values in shuffled combinations, so skewed columns and rare categories don't count as unusual.
 - **Out-of-range values and separation scores** have limits that depend on the number of rows.
 - **Absurd values** always count, even a single age of 999. What is absurd depends on how fast the rest of the column thins out, so the long tail of incomes or prices is not.
-- **Calibration** gaps are compared with the gap that perfect probabilities would show.
+- **Calibration** gaps are compared with those that perfect probabilities would show in as many rows.
 
 I tested the full suite on 108 random datasets with nothing wrong in them, from 200 to 5,000 rows: 6 of about 4,900 results were false alarms. Two checks also fired 33 times for a real reason. The test models were weaker near their decision boundary (`WeakSegments`), and some were barely better than a small tree (`BaselineComparison`).
 

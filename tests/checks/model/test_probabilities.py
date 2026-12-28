@@ -31,6 +31,27 @@ def test_calibration_allows_for_chance():
     assert vm.Calibration().run(ds(too_sure, proba="p")).status == "warn"
 
 
+def rated_right(n, seed):
+    """Rows that have the class yes exactly as often as their probability says."""
+    rng = np.random.default_rng(seed)
+    p = rng.random(n)
+    y = np.where(rng.random(n) < p, "yes", "no")
+    return ds(pd.DataFrame({"x": range(n), "y": y, "p": p}), proba="p", task="classification")
+
+
+def test_calibration_of_a_small_batch():
+    """In a few rows, chance alone makes a large gap. So a gap says little there, and none does
+    too."""
+    results = [vm.Calibration().run(rated_right(20, seed), positive="yes") for seed in range(50)]
+    assert sum(res.status == "warn" for res in results) <= 2
+    few = next(res for res in results if res.status == "pass")
+    assert few.weak in few.summary and few.weak.startswith("With 20 rows, only a gap above ")
+    assert few.weak.endswith(" would stand out from chance. A smaller one can go unnoticed.")
+    many = vm.Calibration().run(rated_right(2000, 0))
+    assert many.status == "pass" and not many.weak
+    assert many.summary.startswith("The predicted probability of yes is off by ")
+
+
 @pytest.mark.parametrize("positive", ["a", "b"])
 def test_a_class_that_a_model_of_two_never_learned(positive):
     """The model is always sure of a. What it says about b is right, because there is none. But

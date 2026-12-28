@@ -13,7 +13,7 @@ from ...calc.scores import Chances, brier, others
 from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
-from ...wording import fmt_value, not_counted, small
+from ...wording import fmt_value, not_counted, plural, small, unnoticed
 from .base import ModelCheck
 from .scoring import if_there, never_learned, rows_rated
 
@@ -251,12 +251,13 @@ class _Gap(NamedTuple):
     of: Optional[str]  # the class, or None when they are of the one that is most likely
     size: float  # on average
     chance: float  # that of perfect probabilities, on average
+    most: float  # and at most
     points: list  # (predicted, observed), for the chart
 
     @property
     def beyond(self) -> float:
         """How much of it chance does not explain."""
-        return max(0.0, self.size - self.chance)
+        return self.size - self.chance if self.size > self.most else 0.0
 
 
 class Calibration(ModelCheck):
@@ -275,9 +276,10 @@ class Calibration(ModelCheck):
         "excess_gap": ("Gap beyond chance", "pct"),
         "brier": ("Brier score", "num"),
     }
+    MUCH = 0.05  # from here on a gap beyond chance counts
 
     def default_conditions(self, found):
-        limits = [Condition("excess_gap", lt(0.05), WARN)]
+        limits = [Condition("excess_gap", lt(self.MUCH), WARN)]
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
@@ -302,6 +304,7 @@ class Calibration(ModelCheck):
                 "brier": score,
                 **rows_rated(ctx),
             },
+            weak=self._weak(gap, len(y)),
             gap=gap,
             new=new,
         )
@@ -323,9 +326,18 @@ class Calibration(ModelCheck):
 
         rng, seen = np.random.default_rng(seed), observed(right)
         perfect = [distance(observed(rng.random(len(said)) < said)) for _ in range(rounds)]
+        chance = float(np.mean(perfect))
+        most = chance + 2.33 * float(np.std(perfect))
         # Fewer rows only add noise to the picture.
         points = [[float(mean[k]), float(seen[k])] for k in np.flatnonzero(rows >= 10)]
-        return _Gap(of, distance(seen), float(np.mean(perfect)), points)
+        return _Gap(of, distance(seen), chance, most, points)
+
+    def _weak(self, gap: _Gap, rows: int) -> str:
+        """Why a pass says little: when chance alone gives a gap as large as the limit."""
+        if gap.chance < self.MUCH:
+            return ""
+        seen = fmt_value(max(gap.most, gap.chance + self.MUCH), "pct")
+        return unnoticed(plural(rows, "row"), f"a gap above {seen}", "A smaller one")
 
     def show(self, found):
         gap, blocks, what = found.gap, [], "Confidence in the top class"

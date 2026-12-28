@@ -112,10 +112,10 @@ def rows_of(counts: dict) -> str:
     return f"{plural(counts[name], 'row') if counts[name] else 'no row'} of {name}"
 
 
-def unnoticed(basis: str, what: str) -> str:
+def unnoticed(basis: str, what: str, less: str = "A smaller change") -> str:
     """Why a pass says little. ``basis`` is what it rests on, such as '25 rows of churn'."""
     start = f"With {basis or 'so few rows'}, only {what} would stand out from chance."
-    return f"{start} A smaller change can go unnoticed."
+    return f"{start} {less} can go unnoticed."
 
 
 def not_counted(n: int, lacks: str, of: str = "", where: str = "") -> str:
