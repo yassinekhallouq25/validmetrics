@@ -13,7 +13,7 @@ from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, 
 from ..display import blocks as B
 from ..display.examples import Rows, marked, row_names
 from ..errors import Unavailable
-from ..wording import BY_CHANCE, fmt_value, not_counted, says
+from ..wording import BY_CHANCE, fmt_value, in_points, not_counted, plural, says
 
 
 class SplitCheck(Check):
@@ -52,12 +52,14 @@ class SampleSize(SplitCheck):
         return Measured(metrics, no_value={"size_ratio": "there is no reference"})
 
     def show(self, found):
-        margin = fmt_value(found.metrics["error_margin"], "pct")
-        ref = found.metrics.get("reference_size")
-        extra = "" if ref is None else f" The reference has {ref:,} rows."
+        rows, before = found.metrics["rows"], found.metrics.get("reference_size")
         return Shown(
-            f"With {found.metrics['rows']:,} independent current rows, the approximate "
-            f"95% margin of error for a proportion is at most {margin}.{extra}"
+            [
+                f"With {plural(rows, 'independent row')}, a share such as accuracy is known to "
+                f"within about {in_points(found.metrics['error_margin'])} either way (95% "
+                "certain).",
+                "" if before is None else f"The reference has {plural(before, 'row')}.",
+            ]
         )
 
 

@@ -35,7 +35,7 @@ class QualityOverTime(ModelCheck):
         "first_period": ("First period", "num"),
         "last_period": ("Last period", "num"),
         "change": ("Last period minus the first", "num"),
-        "relative_change": ("The same, relative to the first period", "pct"),
+        "relative_change": ("Last period minus the first, relative to it", "pct"),
         "trend": ("Fitted change from start to end", "num"),
     }
 

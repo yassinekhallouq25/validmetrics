@@ -282,7 +282,7 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
             raise Unavailable("Needs a column of numbers")
         averages.sort(key=lambda a: -math.inf if a.moved is None else -abs(a.moved))
         was_constant = (f"mean_shift.{a.column}" for a in averages if a.moved is None)
-        no_value = dict.fromkeys(was_constant, "the reference spread is zero")
+        no_value = dict.fromkeys(was_constant, "its spread is zero in the reference")
         return Measured(metrics, averages=averages, no_value=no_value)
 
     def show(self, found):
@@ -299,8 +299,8 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
         if top.moved == 0:
             summary = "No average moved."
         elif top.moved is None:
-            summary = f"The average of {top.column} moved, {went}. "
-            summary += "Standardized change is unavailable where the reference spread is zero."
+            summary = f"The average of {top.column} moved, {went}. Its spread was zero before, so "
+            summary += "that can't be counted in spreads."
         else:
             summary = f"The average of {top.column} moved most, {went}."
         return Shown(summary, [B.table("Averages before and now", cols, rows, limit=100)])

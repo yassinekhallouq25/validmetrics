@@ -129,8 +129,8 @@ def _drift_story(quality: list) -> list:
         return ["The data drifted and quality dropped, but it still keeps to your limit."]
     if passed and any(r.metrics.get(f"reference_{QUALITY[r.id].metric}") is None for r in passed):
         return [
-            "The data drifted. Quality met the configured limits, but there is "
-            "no reference score to assess a change."
+            "The data drifted. Quality keeps to your limit, but there is no reference score to "
+            "tell whether it changed."
         ]
     if passed and not any(r.weak for r in passed):
         return ["The data drifted, but quality held up."]

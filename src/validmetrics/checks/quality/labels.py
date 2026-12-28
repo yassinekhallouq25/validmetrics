@@ -13,7 +13,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, eq, gte, lt, no_more
 from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
-from ...wording import BY_CHANCE, fmt_value, says
+from ...wording import BY_CHANCE, fmt_value, plural, says
 from .base import DataCheck
 
 
@@ -134,11 +134,9 @@ class ClassBalance(DataCheck):
 
     def show(self, found):
         share = found.share
-        rarest = fmt_value(float(share.min()), "pct")
-        summary = (
-            f"The rarest class, {share.idxmin()}, makes up {rarest} of labelled rows "
-            f"(count: {found.metrics['smallest_count']:,})."
-        )
+        rows, rarest = found.metrics["smallest_count"], fmt_value(float(share.min()), "pct")
+        summary = f"The rarest class, {share.idxmin()}, has {plural(rows, 'row')}, which is "
+        summary += f"{rarest} of those with a label."
         if len(share) == 1:
             summary = f"Every label is {share.index[0]}."
         items = [B.item(str(k), v) for k, v in share.tail(20).items()]
@@ -199,8 +197,8 @@ class UnlabelledSegments(DataCheck):
             return Shown("Every row has a label.")
         if not found.groups:
             return Shown(
-                f"{fmt_value(share, 'pct')} of rows have no label. "
-                "No concentration was confirmed. Small groups can be missed."
+                f"{fmt_value(share, 'pct')} of rows have no label, and no group stands out. "
+                "Small groups can go unnoticed."
             )
         top, overall = found.groups[0], found.overall
         worst, usual = fmt_value(top.value, "pct"), fmt_value(overall, "pct")

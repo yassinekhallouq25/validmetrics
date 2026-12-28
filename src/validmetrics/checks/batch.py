@@ -161,9 +161,9 @@ class BatchDates(BatchCheck):
 
     def show(self, found):
         future = found.metrics["future_rows"]
-        note = f"{plural(future, 'future-dated row')} excluded from freshness."
+        note = f"Left out: {plural(future, 'row')} with a date in the future."
         if found.newest is None:
-            return Shown(f"{note} No usable date remains.")
+            return Shown(f"{note} There is no other date.")
         since, newest = found.metrics["since_last"], day(found.newest)
         said = [f"The newest row is from {newest}."]
         if future:

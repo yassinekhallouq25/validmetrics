@@ -83,13 +83,10 @@ class RegressionQuality(QualityCheck):
         summary = f"RMSE is {fmt_value(found.metrics['rmse'])}"
         if found.compared:
             summary += f", against {fmt_value(found.metrics['reference_rmse'])} on the reference"
-        excluded = int(found.metrics["mape_excluded_rows"])
-        note = ""
-        if excluded:
-            note = (
-                f"MAPE uses {found.scored - excluded:,} of {found.scored:,} scored rows. "
-                f"Excluded {plural(excluded, 'zero target')}."
-            )
+        note, used = "", found.scored - int(found.metrics["mape_excluded_rows"])
+        if used < found.scored:
+            note = f"The MAPE rests on {used:,} of {plural(found.scored, 'row')}, because nothing "
+            note += "is a percentage of 0."
         return Shown(
             [
                 f"{summary}.",
@@ -125,7 +122,7 @@ class RegressionErrors(ModelCheck):
     )
     requires = _NEEDS
     labels = {
-        "confirmed_relative_bias": ("Statistically confirmed relative bias", "pct"),
+        "confirmed_relative_bias": ("Bias relative to typical error, beyond chance", "pct"),
         "bias_p_value": ("Bias p-value", "num"),
         "relative_bias": ("Bias relative to typical error", "pct"),
         "bias": ("Average bias", "num"),

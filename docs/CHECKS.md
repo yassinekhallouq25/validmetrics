@@ -104,7 +104,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
 | `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5% |
-| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Confirmed relative bias: warns at or above 50% |
+| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 50% |
 | `FeatureImportance` | Which features does the model actually rely on? | For information |
 | `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
 | `PredictionSpeed` | How long does the model take to answer? | For information |
