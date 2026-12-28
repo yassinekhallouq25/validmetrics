@@ -46,10 +46,12 @@ class RegressionQuality(QualityCheck):
         return limits + self._on_most_rows(found, limits)
 
     def _sides_of_mape(self, found) -> list:
-        """Where a limit of yours needs the MAPE: here, and on the reference if it compares."""
+        """Where a limit of yours needs the MAPE: here, on the reference, or on both to compare."""
         limits = [c.op for c in self._custom if c.metric == "mape"]
-        compared = any(op.needs_reference(found.metrics, "mape") for op in limits)
-        return [""] * bool(limits) + ["reference_"] * compared
+        there = any(c.metric == "reference_mape" for c in self._custom)
+        there |= any(op.needs_reference(found.metrics, "mape") for op in limits)
+        there &= "reference_mape" in found.metrics
+        return [""] * bool(limits) + ["reference_"] * there
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)

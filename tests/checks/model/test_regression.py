@@ -79,6 +79,20 @@ def test_mape_of_a_reference_with_zero_targets():
     assert "On the reference, the MAPE rests on 1 of 100 rows, because nothing is" in res.summary
 
 
+def test_a_limit_on_the_mape_of_the_reference():
+    """It rests on a single row there as well, whether the limit is on it or compares with it."""
+    now, few = amounts([10] * 100, [10] * 100), amounts([0] * 99 + [10], [10] * 100)
+    check = vm.RegressionQuality().expect("reference_mape", vm.lt(0.01))
+    res = check.run(now, few)
+    assert res.status == "warn" and "On the reference, the MAPE rests on 1 of 100" in res.summary
+    assert [c.metric for c in res.conditions if c.status == "warn"] == ["reference_mape_coverage"]
+    assert check.run(now, now).status == "pass"
+    alone = check.run(now)
+    assert alone.status == "warn" and "could not be tested" in alone.summary
+    allowed = check.expect("reference_mape_coverage", vm.gte(0.01))
+    assert allowed.run(now, few).status == "pass"
+
+
 def test_error_directions():
     y = np.arange(12)
     high = vm.RegressionErrors().run(amounts(y, y + 1))
