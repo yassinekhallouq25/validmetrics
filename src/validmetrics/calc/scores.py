@@ -7,7 +7,7 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 from sklearn import metrics as M
 
-from .values import in_order, number_or_none
+from .values import in_order, near_one, number_or_none
 
 
 class Scored(NamedTuple):
@@ -33,7 +33,8 @@ def f1(y, p) -> float:
 
 
 def rmse(y, p) -> float:
-    return float(np.sqrt(np.mean((y - p) ** 2)))
+    (err,), power = near_one(p - y)
+    return float(np.ldexp(np.sqrt(np.mean(err**2)), power))
 
 
 # ---- F1, quick enough to repeat hundreds of times ----
@@ -208,27 +209,31 @@ def _rates(yes: np.ndarray, said: np.ndarray) -> dict:
 
 def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
     """scorers: extra metrics by name, as functions of (true, predicted)."""
-    err = s.pred - s.y
-    size = np.abs(err)
-    some = s.y != 0
+    (y, pred), power = near_one(s.y, s.pred)  # so that no square leaves the range of a float
+    err = pred - y
+    size, some = np.abs(err), s.y != 0
+
+    def back(v):
+        return np.ldexp(v, power)
+
     out = {
-        "rmse": np.sqrt(np.mean(err**2)),
-        "mae": size.mean(),
-        "median_error": np.median(size),
-        "max_error": size.max(),
+        "rmse": back(rmse(y, pred)),
+        "mae": back(size.mean()),
+        "median_error": back(np.median(size)),
+        "max_error": back(size.max()),
         # Rows whose true value is zero have no percentage error. They are left out instead of
         # exploding.
         "mape_coverage": some.mean(),
         "mape_excluded_rows": (~some).sum(),
-        "mape": (size[some] / np.abs(s.y[some])).mean() if some.any() else None,
-        "r2": M.r2_score(s.y, s.pred) if len(s.y) > 1 else None,
-        "bias": err.mean(),
+        "mape": np.abs((s.pred - s.y)[some] / s.y[some]).mean() if some.any() else None,
+        "r2": M.r2_score(y, pred) if len(y) > 1 else None,
+        "bias": back(err.mean()),
     }
     if len(err) > 1:
         root = np.sqrt(len(err))
-        out["noise.mae"] = size.std(ddof=1) / root
+        out["noise.mae"] = back(size.std(ddof=1) / root)
         spread = (err**2).std(ddof=1) / root
-        out["noise.rmse"] = spread / (2 * out["rmse"]) if out["rmse"] else 0.0
+        out["noise.rmse"] = back(spread / (2 * rmse(y, pred))) if out["rmse"] else 0.0
     return {**_floats(out), **_yours(scorers, (s.y, s.pred))}
 
 

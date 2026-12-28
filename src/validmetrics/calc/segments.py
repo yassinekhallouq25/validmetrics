@@ -13,7 +13,7 @@ from sklearn.tree import DecisionTreeRegressor
 from ..wording import fmt_ends
 from .encode import Unit, for_trees
 from .kinds import NUM
-from .values import categories, shown
+from .values import categories, near_one, shown
 
 
 @dataclass
@@ -208,11 +208,11 @@ def _measure(chosen: list, value: np.ndarray, half: int) -> list:
         if len(inside) < 15 or len(outside) < 15:
             continue
         average = float(inside.mean())
-        error = float(inside.std(ddof=1) / np.sqrt(len(inside)))
-        gap = float(inside.mean() - outside.mean())
-        noise = np.sqrt(error**2 + outside.var(ddof=1) / len(outside))
+        (near, others), power = near_one(inside, outside)
+        gap, error = near.mean() - others.mean(), near.std(ddof=1) / np.sqrt(len(near))
+        noise = np.sqrt(error**2 + others.var(ddof=1) / len(others))
         sure = bool(gap > need * noise and gap > 0)
-        share = len(inside) / len(value)
+        error, share = float(np.ldexp(error, power)), len(inside) / len(value)
         out.append(
             Segment(average, error, c.rule, c.columns, len(inside), share, sure, c.inside, c.cuts)
         )

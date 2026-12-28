@@ -21,6 +21,7 @@ from ...calc.scores import (
     regression_scores,
     rmse,
 )
+from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_none, gte
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
@@ -116,7 +117,8 @@ class BaselineComparison(ModelCheck):
             def lost(answers, i):
                 return 1 - fast_f1(truth[i], answers[i], k)
         else:
-            a, b = (mine - y) ** 2, (rival - y) ** 2
+            (a, b), _ = near_one(mine - y, rival - y)
+            a, b = a**2, b**2
 
             def lost(errors, i):
                 return errors[i].mean()

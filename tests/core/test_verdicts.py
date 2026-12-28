@@ -200,3 +200,24 @@ def test_a_pipeline_can_stop_at_warnings():
     assert gaps.status == "warn" and not gaps.doubts and gaps.raise_if_failed() is gaps
     with pytest.raises(vm.ValidationFailed, match="^1 of 1 checks did not pass:\n  Missing val"):
         gaps.raise_if_failed(warnings=True)
+
+
+@pytest.mark.parametrize("power", [-900, -40, 0, 40, 900])
+def test_a_problem_is_one_in_any_unit(power):
+    """The label follows a feature that has moved, and the model misses its high values. All of it
+    can be in metres or in light years. To multiply by a power of 2 changes no digit."""
+    rng, sides = np.random.default_rng(0), []
+    for shift, off in ((1.5, 1), (0, 0.1)):
+        a = rng.normal(shift, 1, 500)
+        df = pd.DataFrame({"a": a, "b": rng.normal(size=500), "y": a + rng.normal(size=500) / 99})
+        df["p"] = df["y"].where(a < 1, 1) + rng.normal(size=500) * off
+        sides.append(ds(df * 2.0**power, prediction="p", task="regression"))
+    wrong = "LabelLeakage FeatureDrift LabelDrift PredictionDrift MultivariateDrift".split()
+    wrong += ["RegressionQuality", "BaselineComparison"]
+    checks = [getattr(vm, name)() for name in [*wrong, "WeakSegments", "DuplicateRows"]]
+    found = {r.id: r.status for r in vm.Suite("All", checks).run(*sides).results}
+    assert found == {
+        **dict.fromkeys(wrong, "fail"),
+        "WeakSegments": "warn",
+        "DuplicateRows": "pass",
+    }

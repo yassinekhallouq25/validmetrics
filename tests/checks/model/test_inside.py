@@ -110,7 +110,6 @@ class Rounds:
 
 @pytest.mark.parametrize("gone", [np.nan, np.inf, 1e200])
 def test_a_model_that_learns_until_its_numbers_explode(gone):
-    """1e200 is a number, but nobody can work out its square."""
     df = frame(300)
     sides = [ds(df.assign(y=df["a"]), task="regression")] * 2
 
@@ -122,6 +121,9 @@ def test_a_model_that_learns_until_its_numbers_explode(gone):
     assert learned(gone, better, good).status == "pass"
     res = learned(better, good, gone)
     assert res.status == "warn" and res.metrics["best_rounds"] == 2
+    if gone == 1e200:  # that is a number, although a float has no room for its square
+        assert res.summary.endswith("at an RMSE of 0.102. In the end, it is 1e+200.")
+        return
     assert res.metrics["decline"] is None
     assert (
         res.summary == "Quality peaks at 2 of 3 rounds. In the end, some rows have no prediction."

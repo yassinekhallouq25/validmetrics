@@ -71,7 +71,7 @@ def near_one(*samples: np.ndarray) -> tuple:
     A float has no room for the square of 1e200, and takes that of 1e-200 for 0. So whatever works
     with squares, such as a spread, needs this first. To divide by a power of 2 changes no digit.
     """
-    power = int(np.frexp(max(np.abs(v).max() for v in samples))[1])
+    power = int(np.frexp(max(np.abs(v).max(initial=0) for v in samples))[1])
     return [np.ldexp(v, -power) for v in samples], power
 
 
