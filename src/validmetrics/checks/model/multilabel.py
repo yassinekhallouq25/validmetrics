@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
+import pandas as pd
+from pandas.api.types import is_list_like
 
 from ...calc.values import name_of
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
+from ...data.mixups import about_one_class_twice
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value, not_counted, plural, small
+from ...wording import fmt_value, not_counted, plural, says, small
 from .base import ModelCheck
 from .scoring import with_reference
 
@@ -40,6 +43,36 @@ def _scores(right: Counter, said: Counter, true: Counter) -> tuple:
     each = {k: v if true[k] else (v[0], None, None) for k, v in each.items()}
     names = ("precision", "recall", "f1")
     return overall, {f"{n}.{k}": v[i] for i, n in enumerate(names) for k, v in each.items()}
+
+
+def _labels(v: Any, column, sep: Optional[str]) -> list:
+    """The labels of one row, as they are. A gap is still in there."""
+    if isinstance(v, str):
+        return [w.strip() for w in v.split(sep) if w.strip()]
+    if not is_list_like(v):
+        raise ValueError(f"{column!r} should hold lists, or texts that sep= splits, not {v!r}")
+    for w in v:
+        if isinstance(w, (list, dict, set, np.ndarray)):
+            raise ValueError(f"{column!r} has {w!r} inside a list, and a label is one value")
+    return list(v)
+
+
+def _is_gap(w: Any) -> bool:
+    """None, nan, or what is left of an empty text that was split."""
+    return not isinstance(w, tuple) and bool(pd.isna(w)) or isinstance(w, str) and not w.strip()
+
+
+def _named(s: pd.Series, sep: Optional[str]) -> tuple:
+    """(the names of the labels in each row, sentences about what is odd in them)."""
+    rows = [_labels(v, s.name, sep) for v in s]
+    odd, gaps = [], sum(any(map(_is_gap, row)) for row in rows)
+    if gaps:
+        lists = says(gaps, f"list of {s.name}", "hold", f"lists of {s.name}")
+        odd.append(f"{lists} a gap, which counts as no label.")
+        rows = [[w for w in row if not _is_gap(w)] for row in rows]
+    every = pd.Series([w for row in rows for w in row], dtype=object, name=s.name)
+    odd.append(about_one_class_twice(every))
+    return [[name_of(w) for w in row] for row in rows], odd
 
 
 class _Mistakes(NamedTuple):
@@ -84,11 +117,12 @@ class MultilabelQuality(ModelCheck):
         ]
 
     def measure(self, ctx):
-        now, mistakes, rows = self._one_side(ctx.current)
+        now, mistakes, rows, odd = self._one_side(ctx.current)
         old, why = {}, ""
         if ctx.reference is not None and not self._lost_columns(ctx.reference):
             try:
-                old, *_ = self._one_side(ctx.reference)
+                old, *_, more = self._one_side(ctx.reference)
+                odd += more
             except (Unavailable, ValueError) as e:  # which tells nothing about the current data
                 why = f"The reference has nothing to compare with: {small(str(e))}."
         known, said = (ctx.current.df[c].notna() for c in (self.label, self.prediction))
@@ -98,6 +132,7 @@ class MultilabelQuality(ModelCheck):
             basis=plural(int((known & said).sum()), "row"),
             compared=bool(old),
             not_compared=why,
+            odd=list(dict.fromkeys(odd)),
             unanswered=int((known & ~said).sum()),
             mistakes=mistakes,
         )
@@ -106,7 +141,7 @@ class MultilabelQuality(ModelCheck):
         return [c for c in (self.label, self.prediction) if c not in ds.df.columns]
 
     def _one_side(self, ds) -> tuple:
-        """(metrics, mistakes with each label, rows with a wrong one)."""
+        """(metrics, mistakes with each label, rows with a wrong one, what is odd in the labels)."""
         lost = self._lost_columns(ds)
         if lost:
             raise lacking("column", f"Columns not found: {lost}")
@@ -114,7 +149,7 @@ class MultilabelQuality(ModelCheck):
         df = both.dropna()
         if df.empty:
             raise Unavailable("No rows have both a label and a prediction")
-        truth, found = ([self._split(v) for v in df[c]] for c in (self.label, self.prediction))
+        (truth, odd), (found, more) = (_named(df[c], self.sep) for c in df)
         right, said, true, missed, added = (Counter() for _ in range(5))
         exact = np.array([set(t) == set(f) for t, f in zip(truth, found)])
         for t, f in zip(map(set, truth), map(set, found)):
@@ -135,7 +170,7 @@ class MultilabelQuality(ModelCheck):
         }
         mistakes = [_Mistakes(k, true[k], missed[k], added[k]) for k in names if wrong[k]]
         rows = self._wrong_rows(np.flatnonzero(both.notna().all(axis=1)), len(ds), truth, found)
-        return metrics, mistakes, rows
+        return metrics, mistakes, rows, [*odd, *more]
 
     def _wrong_rows(self, places, size: int, truth: list, found: list) -> Rows:
         """Rows that miss a label or have one too many, with those labels beside them."""
@@ -152,11 +187,6 @@ class MultilabelQuality(ModelCheck):
                 "Added by mistake": spread_out(added, places, size),
             },
         )
-
-    def _split(self, v) -> list:
-        if isinstance(v, str):
-            return [w.strip() for w in v.split(self.sep) if w.strip()]
-        return [name_of(w) for w in v]
 
     def show(self, found):
         metrics, tiles = found.metrics, []
@@ -184,7 +214,12 @@ class MultilabelQuality(ModelCheck):
             blocks.append(B.table("Labels with the most mistakes", cols, rows, limit=25))
         summary += f". {share} of rows get exactly the right labels."
         return Shown(
-            [summary, found.not_compared, not_counted(found.unanswered, "prediction")],
+            [
+                summary,
+                found.not_compared,
+                not_counted(found.unanswered, "prediction"),
+                *found.odd,
+            ],
             blocks,
             rows="Rows with a wrong label",
         )

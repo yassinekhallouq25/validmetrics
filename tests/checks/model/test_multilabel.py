@@ -1,5 +1,6 @@
 """Several labels per row."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -53,3 +54,39 @@ def test_a_reference_that_cannot_be_used_hides_nothing():
     relative = vm.MultilabelQuality("y", "p").expect("f1", vm.no_worse_than_reference(0.1))
     res = relative.run(now, now.assign(p=None))
     assert res.status == "warn" and "the reference has no value for it" in res.summary
+
+
+def test_a_gap_in_a_list_is_no_label():
+    """As groupby(...).agg(list) makes them of rows without a label."""
+    gaps = [["a", None], [np.nan], ["b", pd.NA], [""]] * 25
+    df = pd.DataFrame({"y": gaps, "p": [["a"], [], ["b"], []] * 25})
+    res = vm.MultilabelQuality("y", "p").run(df)
+    assert res.metrics["f1"] == res.metrics["exact_match"] == 1
+    assert {m for m in res.metrics if m.startswith("f1.")} == {"f1.a", "f1.b"}
+    assert res.summary.endswith("100 lists of y hold a gap, which counts as no label.")
+
+
+def test_the_same_label_as_a_number_and_as_a_text():
+    df = pd.DataFrame({"y": [[1], ["1"]] * 50, "p": [["1"], [1]] * 50})
+    res = vm.MultilabelQuality("y", "p").run(df)
+    assert res.metrics["f1"] == 1
+    assert "'y' holds both 1 and \"1\", which count as the same class" in res.summary
+    tidy = pd.DataFrame({"y": [[1], [2]] * 50, "p": [["1"], ["2"]] * 50})
+    assert "count as" not in vm.MultilabelQuality("y", "p").run(tidy).summary
+
+
+@pytest.mark.parametrize(
+    "value, said",
+    [
+        ([["a"], "b"], "has ['a'] inside a list"),
+        ([{"a": 1}], "has {'a': 1} inside a list"),
+        (3, "should hold lists, or texts that sep= splits, not 3"),
+    ],
+)
+def test_labels_that_cannot_be_read(value, said):
+    df = pd.DataFrame({"y": pd.Series([value] * 60, dtype=object), "p": [["a"]] * 60})
+    res = vm.MultilabelQuality("y", "p").run(df)
+    assert res.status == "error" and f"'y' {said}" in res.summary
+    fine = df.assign(y=[["a"]] * 60)
+    res = vm.MultilabelQuality("y", "p").expect("f1", vm.gte(1)).run(fine, df)
+    assert res.status == "pass" and f"nothing to compare with: 'y' {said}" in res.summary
