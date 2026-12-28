@@ -71,8 +71,23 @@ def test_the_same_label_as_a_number_and_as_a_text():
     res = vm.MultilabelQuality("y", "p").run(df)
     assert res.metrics["f1"] == 1
     assert "'y' holds both 1 and \"1\", which count as the same class" in res.summary
-    tidy = pd.DataFrame({"y": [[1], [2]] * 50, "p": [["1"], ["2"]] * 50})
-    assert "count as" not in vm.MultilabelQuality("y", "p").run(tidy).summary
+    assert "which count as the same class. If they are not," in res.summary
+
+
+@pytest.mark.parametrize("one, other", [(1, "1"), ("1", 1), (True, "True"), (np.int64(1), "1")])
+def test_a_label_that_is_written_in_another_way_in_the_predictions(one, other):
+    """It is the same one, however a column is stored, but nobody should have to guess that."""
+    df = pd.DataFrame({"y": [[one], ["b"]] * 50, "p": [[other], ["b"]] * 50})
+    res = vm.MultilabelQuality("y", "p").run(df, df)
+    assert res.metrics["f1"] == 1
+    a, b = ('"' + v + '"' if isinstance(v, str) else str(v) for v in (one, other))
+    assert res.summary.endswith(f"'y' holds {a} and 'p' {b}, which count as the same class.")
+
+
+def test_a_whole_number_with_decimals_is_no_other_way_to_write_it():
+    df = pd.DataFrame({"y": [[1], [2.0]] * 50, "p": [[1.0], [2]] * 50})
+    res = vm.MultilabelQuality("y", "p").run(df)
+    assert res.metrics["f1"] == 1 and "count as" not in res.summary
 
 
 @pytest.mark.parametrize(

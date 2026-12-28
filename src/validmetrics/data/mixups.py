@@ -11,7 +11,15 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.values import as_str, has_decimals, in_order, infinities, is_number, strings
+from ..calc.values import (
+    as_str,
+    has_decimals,
+    in_order,
+    infinities,
+    is_number,
+    name_of,
+    strings,
+)
 from ..snippets import source
 from ..wording import capital, clip, plural
 
@@ -156,6 +164,16 @@ def about_one_class_twice(values: pd.Series) -> str:
         f"{values.name!r} holds both {one} and {other}, which count as the same class. If they are "
         "not, give one of them another name."
     )
+
+
+def about_two_ways_to_write(one: pd.Series, other: pd.Series) -> str:
+    """What to say when one column has 1 where the other has '1'."""
+    ours, theirs = ({name_of(v): v for v in s.unique()} for s in (one, other))
+    for name in in_order(ours.keys() & theirs.keys()):
+        if isinstance(ours[name], str) != isinstance(theirs[name], str):
+            a, b = source(ours[name]), source(theirs[name])
+            return f"{one.name!r} holds {a} and {other.name!r} {b}, which count as the same class."
+    return ""
 
 
 def about_numbers_as_text(labels: pd.Series) -> str:

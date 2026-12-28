@@ -11,7 +11,7 @@ from pandas.api.types import is_list_like
 
 from ...calc.values import name_of
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
-from ...data.mixups import about_one_class_twice
+from ...data.mixups import about_one_class_twice, about_two_ways_to_write
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
@@ -63,16 +63,15 @@ def _is_gap(w: Any) -> bool:
 
 
 def _named(s: pd.Series, sep: Optional[str]) -> tuple:
-    """(the names of the labels in each row, sentences about what is odd in them)."""
-    rows = [_labels(v, s.name, sep) for v in s]
-    odd, gaps = [], sum(any(map(_is_gap, row)) for row in rows)
+    """(the names of the labels in each row, all labels as they are, a sentence about gaps)."""
+    rows, said = [_labels(v, s.name, sep) for v in s], ""
+    gaps = sum(any(map(_is_gap, row)) for row in rows)
     if gaps:
         lists = says(gaps, f"list of {s.name}", "hold", f"lists of {s.name}")
-        odd.append(f"{lists} a gap, which counts as no label.")
+        said = f"{lists} a gap, which counts as no label."
         rows = [[w for w in row if not _is_gap(w)] for row in rows]
     every = pd.Series([w for row in rows for w in row], dtype=object, name=s.name)
-    odd.append(about_one_class_twice(every))
-    return [[name_of(w) for w in row] for row in rows], odd
+    return [[name_of(w) for w in row] for row in rows], every, said
 
 
 class _Mistakes(NamedTuple):
@@ -155,7 +154,10 @@ class MultilabelQuality(ModelCheck):
         df = both.dropna()
         if df.empty:
             raise Unavailable("No rows have both a label and a prediction")
-        (truth, odd), (found, more) = (_named(df[c], self.sep) for c in df)
+        truth, labels, gaps = _named(df[self.label], self.sep)
+        found, answers, more_gaps = _named(df[self.prediction], self.sep)
+        twice = [*filter(None, map(about_one_class_twice, (labels, answers)))]
+        odd = [gaps, more_gaps, *(twice or [about_two_ways_to_write(labels, answers)])]
         right, said, true, missed, added = (Counter() for _ in range(5))
         exact = np.array([set(t) == set(f) for t, f in zip(truth, found)])
         for t, f in zip(map(set, truth), map(set, found)):
@@ -176,7 +178,7 @@ class MultilabelQuality(ModelCheck):
         }
         mistakes = [_Mistakes(k, true[k], missed[k], added[k]) for k in names if wrong[k]]
         rows = self._wrong_rows(np.flatnonzero(both.notna().all(axis=1)), len(ds), truth, found)
-        return metrics, mistakes, rows, [*odd, *more]
+        return metrics, mistakes, rows, odd
 
     def _wrong_rows(self, places, size: int, truth: list, found: list) -> Rows:
         """Rows that miss a label or have one too many, with those labels beside them."""
