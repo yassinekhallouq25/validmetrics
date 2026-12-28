@@ -65,6 +65,8 @@ class Dataset:
         )
 
         self.df, self.given = with_columns(df, {c: plain(df[c]) for c in df.columns}), df
+        if df.columns.nlevels > 1:  # such as after a pivot. Then a pair of names is one name
+            self.df = self.df.set_axis(df.columns.to_flat_index(), axis=1)
         self.label = label
         self.cat_features = as_names(cat_features)
         self.text_features = as_names(text_features)

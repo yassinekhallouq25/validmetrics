@@ -123,6 +123,50 @@ def test_a_model_gets_the_table_as_you_gave_it():
     assert vm.GroupFairness("c", cost=cost).run(ds(df), model=Asks()).status != "error"
 
 
+def rare_types(n=300, seed=0):
+    """What pandas can hold beside numbers, texts and dates."""
+    rng = np.random.default_rng(seed)
+    number, few, k = rng.normal(size=n), rng.integers(0, 3, n), np.arange(n)
+    df = frame(n, seed).assign(note=[" ".join(["a longer text"] * 5) + f" {i}" for i in k])
+    columns = {
+        "sparse": pd.arrays.SparseArray(np.where(few > 0, 0.0, 1.5)),
+        "complex": number + 1j,
+        "half": number.astype("float16"),
+        "byte": rng.integers(-128, 127, n).astype("int8"),
+        "bytes": np.array([b"ab", b"\xff", b""], dtype=object)[few],
+        "span": pd.to_timedelta(rng.integers(0, 9999, n), unit="s"),
+        "period": pd.period_range("2026-01-01", periods=n),
+        "interval": pd.arrays.IntervalArray.from_breaks(np.arange(n + 1)),
+        "level": pd.Categorical.from_codes(few, ["low", "mid", "high"], ordered=True),
+        "clock": [pd.Timestamp(2026, 1, 1, h).time() for h in rng.integers(0, 23, n)],
+        "set": [{int(i)} for i in few],
+        "array": [np.array([i, 1]) for i in few],
+        "object": [object() for _ in k],
+    }
+    return df.assign(p=df["y"], **columns)
+
+
+@pytest.mark.filterwarnings("ignore:Casting complex")
+@pytest.mark.parametrize("levels", [1, 2])
+def test_columns_of_a_rare_type_stop_nothing(levels):
+    """levels: of the names of the columns, which are two after a pivot"""
+    sides, name = [rare_types(seed=seed) for seed in (1, 2)], str
+    if levels == 2:
+
+        def name(c):
+            return ("all", c)
+
+        for df in sides:
+            df.columns = pd.MultiIndex.from_tuples(map(name, df))
+    roles = dict(prediction=name("p"), cat_features=[name("byte")])
+    data = [vm.Dataset(df, name("y"), **roles) for df in sides]
+    suite = vm.full_suite() + vm.GroupFairness(name("level")) + vm.CorrelationChange()
+    rep = suite.run(*data)
+    assert rep.counts["error"] == 0, rep
+    assert rep["CorrelationChange"].status != "skip" and name("level") in data[0].features
+    assert rep.to_html() and rep.to_json()
+
+
 @pytest.mark.parametrize("side", ["current", "reference"])
 def test_one_gap_in_a_column_of_zeros_and_ones_changes_nothing(side):
     sides = {

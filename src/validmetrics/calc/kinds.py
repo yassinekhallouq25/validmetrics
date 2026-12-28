@@ -6,6 +6,7 @@ import pandas as pd
 from pandas.api import types as pt
 
 from .dates import holds_dates
+from .values import strings
 
 NUM, CAT, TEXT, DATE = "num", "cat", "text", "date"
 KIND_WORDS = {NUM: "number", CAT: "category", TEXT: "text", DATE: "date"}
@@ -21,7 +22,7 @@ def infer_kind(s: pd.Series) -> str:
         return CAT if s.nunique(dropna=True) <= 2 else NUM
     if holds_dates(s):  # a CSV file leaves them as strings
         return DATE
-    sample = s.dropna().astype(str).head(2000)
+    sample = strings(s.dropna().head(2000))
     if len(sample) and sample.str.len().mean() > 40 and sample.nunique() > 0.5 * len(sample):
         return TEXT
     return CAT
