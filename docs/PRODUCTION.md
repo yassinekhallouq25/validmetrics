@@ -124,7 +124,7 @@ A batch that never arrives can't report itself. Ask on a schedule of its own, su
 monitor.overdue()     # "The last batch is for 11 Jan 2026. The next one was due on 18 Jan 2026."
 ```
 
-It returns an empty text when all is well.
+It returns an empty text when all is well. A batch counts for its date. When that date can't be yet, because somebody made a slip or because the batch predicts a time to come, it counts for the day it was checked.
 
 ## Send alerts to people
 

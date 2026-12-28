@@ -230,17 +230,27 @@ class AlertRaised(AssertionError):
 
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    runs, every = history.latest(name, strict=True), length_of_time(every)
-    if not runs:
+    every, now = length_of_time(every), utc(now or datetime.now(timezone.utc))
+    came = [_came(run, every) for run in history.latest(name, strict=True)]
+    came = [(when, how) for when, how in came if when <= _last_possible(every, now)]
+    if not came:
         return "No batch has come yet."
-    now = utc(now or datetime.now(timezone.utc))
-    runs = [r for r in runs if utc(r["at"]) <= _last_possible(every, now)] or runs
-    last = utc(runs[-1]["local"])
+    last, how = max(came)
     if (now - last) <= LATE * every:
         return ""
     form = "%d %b %Y" if every >= pd.Timedelta("1D") else "%d %b %Y %H:%M"
     due = (last + every).strftime(form)
-    return f"The last batch is for {last.strftime(form)}. The next one was due on {due}."
+    return f"The last batch {how} {last.strftime(form)}. The next one was due on {due}."
+
+
+def _came(run: dict, every) -> tuple:
+    """(when a batch came, how to say it): the date it is for, or the time it was checked when that
+    date could not be yet. It was a slip then, or the batch predicts a time to come."""
+    date = utc(run["local"])
+    checked = datetime.fromisoformat(run["created"]) if run.get("created") else date
+    if date <= _last_possible(every, checked):
+        return date, "is for"
+    return utc(checked.astimezone()), "came on"
 
 
 def _last_possible(every, now=None) -> pd.Timestamp:

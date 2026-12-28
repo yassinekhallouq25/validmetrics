@@ -1,5 +1,7 @@
 """Batch after batch."""
 
+from datetime import datetime, timedelta, timezone
+
 import pandas as pd
 import pytest
 
@@ -116,6 +118,21 @@ def test_overdue(monitor):
     monitor.every = None
     with pytest.raises(ValueError, match="how often"):
         monitor.overdue()
+
+
+@pytest.mark.parametrize("ahead", [timedelta(days=14), timedelta(days=73 * 365)])
+def test_a_batch_with_a_date_that_can_not_be_yet_did_come(tmp_path, ahead):
+    """It predicts a time to come, or somebody made a slip."""
+    suite = vm.Suite("Daily", [vm.BatchSize()])
+    monitor = vm.Monitor(frame01(200), history=tmp_path, suite=suite, every="1D")
+    report = suite.run(frame01(200))
+    for day in (1, 2, 3):
+        report.created = datetime(2026, 1, day, 10, tzinfo=timezone.utc)
+        monitor.history.add(report, at=report.created + ahead)
+    assert monitor.overdue("2025-12-30") == "No batch has come yet."
+    assert monitor.overdue("2026-01-04") == ""
+    late = "The last batch came on 03 Jan 2026. The next one was due on 04 Jan 2026."
+    assert monitor.overdue("2026-01-06") == monitor.overdue("2026-01-19") == late
 
 
 @pytest.mark.parametrize("zone", ["Europe/Paris", "America/New_York", None])
