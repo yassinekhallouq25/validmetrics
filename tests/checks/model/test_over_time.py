@@ -22,12 +22,26 @@ def test_quality_over_time():
 
 def test_periods_and_rows_that_do_not_count():
     df = frame(1000).assign(p=lambda d: d["y"], when=pd.date_range("2026-01-01", periods=1000))
-    df = df.drop(index=range(500, 580))  # a period with only four rows
+    df = df.drop(index=range(500, 580))  # a period with only seven rows
     df.loc[:9, "when"] = pd.NaT
     res = vm.QualityOverTime().run(ds(df, datetime="when", prediction="p"))
     assert res.status == "pass" and "10 rows have no date and don't count." in res.summary
-    assert list(res.left_out.values()) == ["fewer than 20 rows"]
+    assert list(res.left_out.values()) == ["fewer than 20 rows, which only count for the trend"]
     assert len(res.blocks[0]["x_labels"]) == 11
+    assert res.metrics["evaluated_rows"] == 910 and res.metrics["excluded_rows"] == 10
+    assert res.metrics["charted_rows"] == 903
+
+
+def test_rows_of_a_short_period_count_for_the_trend():
+    """All mistakes are in a last period with too few rows for a point in the chart."""
+    days = pd.to_datetime(["2026-01-01"] * 40 + ["2026-02-01"] * 40 + ["2026-03-01"] * 19)
+    df = pd.DataFrame({"a": range(99), "y": 1, "p": [1] * 80 + [0] * 19, "when": days})
+    data = ds(df, datetime="when", prediction="p", task="classification")
+    res = vm.QualityOverTime(periods=3).run(data)
+    assert res.status == "fail" and res.metrics["lowest_period"] == 1
+    assert (res.metrics["evaluated_rows"], res.metrics["excluded_rows"]) == (99, 0)
+    assert res.metrics["charted_rows"] == 80 and res.metrics["coverage"] == 2 / 3
+    assert "(fewer than 20 rows, which only count for the trend)." in res.summary
 
 
 def in_order(n=1200, **columns):

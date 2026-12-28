@@ -19,6 +19,8 @@ ROWS = {
     "missing_predictions": ("Labelled rows without a prediction", "int"),
     "proba_coverage": ("Share of labelled rows with a probability", "pct"),
     "missing_probas": ("Labelled rows without a probability", "int"),
+    "charted_rows": ("Rows in the periods of the chart", "int"),
+    "compared_rows": ("Rows in the groups that were compared", "int"),
 }
 PREDICTION = ("prediction_coverage", "missing_predictions")
 PROBA = ("proba_coverage", "missing_probas")

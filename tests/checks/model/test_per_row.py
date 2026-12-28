@@ -84,7 +84,7 @@ def test_one_infinity_does_not_stop_a_comparison_of_groups():
     data = ds(df, prediction="p")
     res = vm.GroupFairness("x", max_groups=5).run(data)
     assert res.status == "pass" and res.left_out == {"infinity": "fewer than 30 rows"}
-    assert res.metrics["evaluated_rows"] == 399
+    assert res.metrics["compared_rows"] == 399
     grid = vm.SegmentHeatmap("x", "z", bins=3).run(data)
     assert grid.status == "info" and grid.metrics["lowest_cell"] == 1
 

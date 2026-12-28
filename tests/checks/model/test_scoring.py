@@ -97,7 +97,7 @@ def test_every_score_tells_how_many_rows_stand_behind_it():
         assert vm.Suite("One", [check]).run(given).to_html()
     sizes = pd.DataFrame({"g": ["x"] * 400 + ["y"] * 400 + ["z"] * 20, "y": ["a", "b"] * 410})
     found = vm.GroupFairness("g").run(ds(sizes.assign(p=sizes["y"]), prediction="p")).metrics
-    assert (found["evaluated_rows"], found["excluded_rows"]) == (800, 20)  # z is too small
+    assert (found["evaluated_rows"], found["compared_rows"]) == (820, 800)  # z is too small
     with pytest.raises(ValueError, match="Reserved"):
         vm.ClassificationQuality({"evaluated_rows": lambda *_: 1})
 

@@ -31,6 +31,25 @@ def test_groups_are_only_compared_at_the_same_level():
     assert res.left_out == dict.fromkeys(("A, a", "B, b"), "no other group to compare it with")
 
 
+def test_a_small_group_counts_for_the_average():
+    """It has too few rows to be judged by itself, and they still move what the others are
+    compared with."""
+
+    def run(small, **kw):
+        right = np.arange(800 + small) >= 88  # 22% of the first group are wrong
+        right[800:] = False
+        df = pd.DataFrame({"a": range(len(right)), "y": np.resize([0, 1], len(right))})
+        df["g"], df["p"] = ["A"] * 400 + ["B"] * 400 + ["C"] * small, np.where(right, df["y"], 2)
+        return vm.GroupFairness("g", **kw).run(ds(df.assign(s=df["g"] == "C"), prediction="p"))
+
+    alone, three = run(0), run(29)
+    assert (alone.status, three.status) == ("warn", "pass")
+    rows = [three.metrics[k] for k in ("evaluated_rows", "excluded_rows", "compared_rows")]
+    assert rows == [829, 0, 800] and three.left_out == {"C": "fewer than 30 rows"}
+    apart = run(29, control="s")  # at a level of its own, it counts for nothing
+    assert apart.status == "warn" and apart.metrics["evaluated_rows"] == 800
+
+
 def test_a_gap_in_selection_is_told_and_not_judged():
     """Each group can be predicted equally well, and still get very different answers."""
     df = pd.DataFrame({"a": range(400), "g": ["A"] * 200 + ["B"] * 200, "y": [0] * 200 + [1] * 200})

@@ -83,7 +83,7 @@ class GroupFairness(ModelCheck):
         if self.control is not None:
             within = levels(*named_column(ctx, self.control), self.max_groups)
             within = within.astype(str).to_numpy()
-        groups, left_out = self._groups(values, names, within, stick.is_share)
+        groups, left_out, counted = self._groups(values, names, within, stick.is_share)
         if not groups:
             where = "" if self.control is None else f" at the same level of {self.control}"
             raise Unavailable(f"Needs two groups{where} with at least {self.min_rows} rows each")
@@ -94,7 +94,7 @@ class GroupFairness(ModelCheck):
             s, positive = ctx.predictions.scored(), ctx.classes[1]
             rates = {g.name: self._rates(s, names == g.name, positive) for g in groups}
             metrics.update(self._spread(rates))
-        metrics.update(rows_used(ctx, sum(g.rows for g in groups)))
+        metrics.update(rows_used(ctx, counted), compared_rows=sum(g.rows for g in groups))
         return Measured(
             metrics,
             coverage=Coverage("group", len(groups), left_out),
@@ -107,12 +107,14 @@ class GroupFairness(ModelCheck):
         )
 
     def _groups(self, values, names: pd.Series, within: np.ndarray, as_share: bool) -> tuple:
-        """(every group next to the others at its level, {one that can't be compared: why})."""
-        groups, left_out = [], {}
+        """(every group next to the others at its level, {one that can't be compared: why}, how many
+        rows count for an average: those of a small group do as well)."""
+        groups, left_out, counted = [], {}, 0
         for level in pd.unique(within):
             here = within == level
             masks = {str(name): here & (names == name).to_numpy() for name in names.cat.categories}
             large = [name for name, mask in masks.items() if mask.sum() >= self.min_rows]
+            counted += here.sum() if len(large) > 1 else 0
             for name, mask in masks.items():
                 if name in large and len(large) > 1:
                     groups.append(_Group(level, name, *self._compare(values, mask, here, as_share)))
@@ -120,7 +122,7 @@ class GroupFairness(ModelCheck):
                     few = f"fewer than {self.min_rows} rows"
                     why = "no other group to compare it with" if name in large else few
                     left_out[_called(name, level)] = why
-        return groups, left_out
+        return groups, left_out, counted
 
     @staticmethod
     def _compare(values, mask, here, as_share: bool) -> tuple:

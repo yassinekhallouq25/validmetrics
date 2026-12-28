@@ -160,8 +160,8 @@ These checks go through several things, and can't always check all of them. The 
 | `HiddenMissing` | columns | those where 'none', 'missing' or -1 is so common that it can be a category |
 | `SpellingVariants` | category columns | columns with more than 5,000 different values |
 | `Outliers` | columns of numbers or dates | columns with fewer than 20 values |
-| `QualityOverTime` | periods | periods with fewer than 20 rows (`min_rows`) |
-| `GroupFairness` | groups | groups with fewer than 30 rows (`min_rows`), or without another one to compare with |
+| `QualityOverTime` | periods | periods with fewer than 20 rows (`min_rows`). They have no point in the chart, and their rows still count for the trend |
+| `GroupFairness` | groups | groups with fewer than 30 rows (`min_rows`), or without another one to compare with. The rows of a small group still count for the average |
 | `ModelComparison` | models | models without a prediction for some of the rows, or whose score is no finite number |
 | `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
 | `RowRules` | rules | rules for a column without any value |
@@ -172,6 +172,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 - `label_coverage`: the share of all rows that have a label.
 - `prediction_coverage` and `missing_predictions`: of the rows with a label, the share that has a prediction, and how many have none.
 - `proba_coverage` and `missing_probas`: the same for probabilities, in `ClassificationQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve`. The last three only score rows with a probability, so these are their `evaluated_rows`.
+- `charted_rows` in `QualityOverTime` and `compared_rows` in `GroupFairness`: the rows in the periods and groups that were not left out.
 
 `MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `Calibration`, `ThresholdExplorer` and `GainsCurve` also warn when fewer than 95% of the labelled rows are behind a score that they judge, by your limit or against the reference. You can move that limit like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 

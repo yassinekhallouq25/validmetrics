@@ -61,11 +61,8 @@ class QualityOverTime(ModelCheck):
         if len(used) < 2:
             raise Unavailable("Too few rows per period")
         starts = names_of_periods(first, last, self.periods)
-        left_out = {
-            start: f"fewer than {self.min_rows} rows"
-            for start, n in zip(starts, rows)
-            if 0 < n < self.min_rows
-        }
+        few = f"fewer than {self.min_rows} rows, which only count for the trend"
+        left_out = {start: few for start, n in zip(starts, rows) if 0 < n < self.min_rows}
 
         def average(v: np.ndarray) -> list:
             return [[i, float(v[code == k].mean())] for i, k in enumerate(used)]
@@ -86,7 +83,8 @@ class QualityOverTime(ModelCheck):
                 "change": end - start,
                 "relative_change": (end - start) / start if start else None,
                 "trend": trend,
-                **rows_used(ctx, rows[used].sum()),
+                **rows_used(ctx, len(values)),
+                "charted_rows": int(rows[used].sum()),
             },
             coverage=Coverage("period", len(used), left_out),
             no_value={"relative_change": "the first period is at zero"},
