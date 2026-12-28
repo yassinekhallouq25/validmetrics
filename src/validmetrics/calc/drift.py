@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from numbers import Real
 from typing import Callable, NamedTuple, Optional, Union
 
 import pandas as pd
@@ -155,7 +156,7 @@ def measure_drift(
     limit = how.threshold if threshold is None else threshold
     if not how.is_test:
         return _by_size(how.measure(*_as_wanted(how, kind, a, b)), method, limit)
-    limit = limit / max(1, comparisons)
+    limit = _p_value(limit, how.title) / max(1, comparisons)
     if S.least_p(len(a), len(b)) >= limit:
         raise Unavailable("too few rows to tell")
     score, p = how.measure(*_as_wanted(how, kind, a, b), comparisons)
@@ -175,7 +176,21 @@ def _as_wanted(how: Method, kind: str, a, b) -> tuple:
     return found.before, found.now
 
 
+def _p_value(threshold, test: str) -> float:
+    if not (isinstance(threshold, Real) and 0 < threshold < 1):
+        raise ValueError(
+            f"The threshold of the {test} test is a p-value such as 0.05, between 0 and 1. "
+            f"{threshold!r} is none"
+        )
+    return threshold
+
+
 def _by_size(score: float, method: str, limit: float) -> Drift:
+    if not (isinstance(limit, Real) and 0 <= limit < math.inf):
+        raise ValueError(
+            "The threshold is the distance from which a column has drifted, such as 0.1. "
+            f"{limit!r} is none"
+        )
     strength = score / limit if limit else math.inf
     return Drift(score, score > limit, method, limit, None, strength)
 

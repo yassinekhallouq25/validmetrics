@@ -52,6 +52,8 @@ class FeatureDrift(DriftCheck):
         """method: 'auto', a name from ``calc.drift.METHODS``, a function of (reference, current),
         or a dict such as {'num': 'psi', 'cat': 'js'}.
 
+        threshold: from where on a column has drifted, a distance or the p-value of a test.
+
         columns: the features to look at, the same as ``.only(*columns)``.
 
         importance: {feature: how much the model relies on it}. Then the check fails when what

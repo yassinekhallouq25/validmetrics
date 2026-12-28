@@ -21,6 +21,10 @@ def test_unknown_method_is_reported_not_raised():
     cur, ref = pair01()
     res = vm.FeatureDrift(method="nope").run(cur, ref)
     assert res.status == "error" and "nope" in res.summary
+    for check in (vm.FeatureDrift, vm.LabelDrift):
+        for method, threshold in (("auto", np.nan), ({"num": "ks", "cat": "chi2"}, 5)):
+            res = check(method, threshold).run(cur, ref)
+            assert res.status == "error" and f"{threshold} is none" in res.summary
 
 
 def test_a_measure_without_a_number_checked_nothing():

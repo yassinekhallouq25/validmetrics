@@ -49,6 +49,16 @@ def test_no_number_is_no_answer(nothing):
         measure_drift(a, b, "num", lambda a, b: "far", threshold=0.5)
 
 
+@pytest.mark.parametrize("method", ["auto", "ks", "wasserstein", lambda a, b: 1.0])
+def test_a_threshold_that_can_not_be_one(method):
+    """With nan every column was fine, and with -1 every one had drifted."""
+    a, wrong = pd.Series(np.arange(300.0)), [np.nan, np.inf, -0.1, "0.1", pd.NA]
+    for threshold in [*wrong, 0, 1, 5] if method == "ks" else wrong:  # this one wants a p-value
+        with pytest.raises(ValueError, match="threshold .* is none"):
+            measure_drift(a, a, "num", method, threshold)
+    assert measure_drift(a, a, "num", method, np.float32(0.01))
+
+
 @pytest.mark.parametrize("n", [100, 400, 3000])
 def test_drift_false_alarms_are_rare(n):
     rng = np.random.default_rng(0)
