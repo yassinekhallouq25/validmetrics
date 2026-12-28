@@ -13,6 +13,8 @@ from ...errors import Unavailable
 from ...wording import says
 from .base import PROBA, ROWS, ModelCheck, rows_behind
 
+LIKE_NOW = 20  # rows (see ``of_few_rows``)
+
 
 def if_there(rows: Callable, which: str = "reference") -> Any:
     """What ``ctx.predictions.scored`` or ``.chances`` returns for one side, or None when it lacks a
@@ -60,6 +62,18 @@ def true_and_predicted(ctx) -> dict:
     s, size = ctx.predictions.scored(), len(ctx.current)
     places = np.flatnonzero(ctx.predictions.kept())
     return {"True": spread_out(s.y, places, size), "Predicted": spread_out(s.pred, places, size)}
+
+
+def of_few_rows(noise: float, rows: int, other: float) -> float:
+    """How much a score of so many rows of the reference varies.
+
+    A few of them can all be right by chance, as if there was no noise. Then any mistake now looks
+    like a drop. So the mistakes of the current data count too, like those of ``LIKE_NOW`` rows.
+
+    noise, other: how much it varies with the mistakes of the reference, and with those of now
+    """
+    share = LIKE_NOW / (rows + LIKE_NOW)
+    return float(np.hypot(np.sqrt(1 - share) * noise, np.sqrt(share) * other))
 
 
 def with_reference(now: dict, old: Optional[dict]) -> dict:

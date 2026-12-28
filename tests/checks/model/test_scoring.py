@@ -308,6 +308,38 @@ def test_a_few_rows_of_the_reference_can_not_judge(check, data, score, other, li
     assert f"The reference has nothing to compare with: {why}." in nothing.summary
 
 
+def some_right(n, right, rng, kind):
+    """Rows of a model that is right in this share of them, or for amounts, off by so much less."""
+    y = rng.choice(["a", "b", "c"], n)
+    said = np.where(rng.random(n) < right, y, rng.choice(["a", "b", "c"], n))
+    df = pd.DataFrame({"x": range(n), "y": y, "p": said})
+    if kind == "amounts":
+        df["y"], df["p"] = rng.normal(size=n), rng.normal(size=n) * 0.1 / right
+        return ds(df.assign(p=df["y"] + df["p"]), prediction="p", task="regression")
+    if kind == "several labels":
+        return vm.Dataset(df.assign(y=[[v] for v in df["y"]], p=[[v] for v in df["p"]]))
+    return ds(df, prediction="p")
+
+
+@pytest.mark.parametrize("kind", ["classes", "amounts", "several labels"])
+def test_a_reference_of_a_few_rows_can_not_blame_the_model(kind):
+    """All of them can be right by chance, and then any mistake now looks like a drop."""
+    check, rng = vm.ClassificationQuality(), np.random.default_rng(0)
+    if kind != "classes":
+        check = vm.RegressionQuality() if kind == "amounts" else vm.MultilabelQuality("y", "p")
+
+    def runs(rows, right):
+        for _ in range(25):
+            now, before = some_right(300, right, rng, kind), some_right(rows, 0.9, rng, kind)
+            yield check.run(now, before)
+
+    for rows in (3, 10):  # nothing changed
+        found = [*runs(rows, 0.9)]
+        assert sum(res.status != "pass" for res in found) <= 1
+        assert all(res.weak for res in found if res.status == "pass")
+    assert sum(res.status != "pass" for res in runs(60, 0.4)) >= 24  # and this is noticed
+
+
 def test_which_rows_of_the_reference_a_limit_needs():
     """Those with the same answers as here, and only when the limit compares with them."""
     drop, close = vm.no_worse_than_reference(0.1), vm.near_reference(0.1)

@@ -15,7 +15,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
-from .scoring import QualityCheck, if_there, true_and_predicted, unanswered
+from .scoring import QualityCheck, if_there, of_few_rows, true_and_predicted, unanswered
 
 _NEEDS = ("label", "predictions", "regression")
 DOTS = 400  # of each dataset, at most
@@ -57,6 +57,10 @@ class RegressionQuality(QualityCheck):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
         now = regression_scores(s, self.scorers)
         old = None if r is None else regression_scores(r, self.scorers)
+        if old:
+            for k in ("noise.rmse", "noise.mae"):
+                same = now.get(k, 0.0) * np.sqrt(len(s.y) / len(r.y))
+                old[k] = of_few_rows(old.get(k, 0.0), len(r.y), same)
         order = np.argsort(s.y, kind="stable")
         groups = [g for g in np.array_split(order, min(10, len(order))) if len(g)]
         dots = {}

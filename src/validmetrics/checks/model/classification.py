@@ -17,6 +17,7 @@ from .scoring import (
     QualityCheck,
     if_there,
     never_learned,
+    of_few_rows,
     rows_rated,
     true_and_predicted,
     unanswered,
@@ -87,9 +88,11 @@ class ClassificationQuality(QualityCheck):
         }
         s, old = both["current"], scores.get("reference")
         if old:  # in a small batch, a rare class that is never found hides how much F1 can vary
-            before = both["reference"]
-            noise = f1_noise(before.y, before.pred, ctx.seed, len(s.y))
+            now, before = both["current"], both["reference"]
+            noise = f1_noise(before.y, before.pred, ctx.seed, len(now.y))
+            same = f1_noise(now.y, now.pred, ctx.seed, len(before.y))
             scores["current"]["noise.f1"] = max(noise, scores["current"]["noise.f1"])
+            old["noise.f1"] = of_few_rows(old["noise.f1"], len(before.y), same)
         curves, separation = {}, {}
         if chances["current"] is not None:
             # Of two classes, the positive one tells all.

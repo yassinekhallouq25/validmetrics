@@ -17,7 +17,7 @@ from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
 from ...wording import fmt_value, plural, says, small
 from .base import ModelCheck, rows_behind
-from .scoring import with_reference
+from .scoring import of_few_rows, with_reference
 
 
 def _prf(right: float, said: float, true: float) -> tuple:
@@ -81,6 +81,22 @@ class _Mistakes(NamedTuple):
     added: int
 
 
+class _Side(NamedTuple):
+    """What the rows of one dataset say."""
+
+    metrics: dict
+    mistakes: list  # with each label
+    wrong: Rows  # that miss a label or have one too many
+    odd: list  # what is strange about the labels, in sentences
+    rows: int  # that were scored
+    wanted: int  # labels that these should have
+
+
+def _noise(f1: float, wanted: int) -> float:
+    """The standard error of an F1 over so many labels."""
+    return float(np.sqrt(f1 * (1 - f1) / max(1, wanted)))
+
+
 class MultilabelQuality(ModelCheck):
     """Several labels per row. Both columns hold lists, or strings that ``sep`` splits."""
 
@@ -118,24 +134,26 @@ class MultilabelQuality(ModelCheck):
         return limits + self._on_most_rows(found, limits, always=[self.rests_on])
 
     def measure(self, ctx):
-        now, mistakes, rows, odd = self._one_side(ctx.current)
-        old, why = {}, ""
+        now, old, odd, why = self._one_side(ctx.current), {}, [], ""
         if ctx.reference is not None and not self._lost_columns(ctx.reference):
             try:
-                old, *_, more = self._one_side(ctx.reference)
-                odd += more
+                before = self._one_side(ctx.reference)
+                same = _noise(now.metrics["f1"], before.wanted)
+                noise = of_few_rows(before.metrics["noise.f1"], before.rows, same)
+                old, odd = {**before.metrics, "noise.f1": noise}, before.odd
             except (Unavailable, ValueError) as e:  # which tells nothing about the current data
                 why = f"The reference has nothing to compare with: {small(str(e))}."
-        behind = self._rows(ctx.current)
-        before = {} if ctx.reference is None else self._rows(ctx.reference)
+        behind = {side: self._rows(ds) for side, ds in ctx.sides.items()}
         return Measured(
-            with_reference({**now, **behind}, {**old, **before}),
-            rows,
-            basis=plural(behind["evaluated_rows"], "row"),
+            with_reference(
+                {**now.metrics, **behind["current"]}, {**old, **behind.get("reference", {})}
+            ),
+            now.wrong,
+            basis=plural(now.rows, "row"),
             compared=bool(old),
             not_compared=why,
-            odd=list(dict.fromkeys(odd)),
-            mistakes=mistakes,
+            odd=list(dict.fromkeys([*now.odd, *odd])),
+            mistakes=now.mistakes,
         )
 
     def _rows(self, ds) -> dict:
@@ -147,8 +165,7 @@ class MultilabelQuality(ModelCheck):
     def _lost_columns(self, ds) -> list:
         return [c for c in (self.label, self.prediction) if c not in ds.df.columns]
 
-    def _one_side(self, ds) -> tuple:
-        """(metrics, mistakes with each label, rows with a wrong one, what is odd in the labels)."""
+    def _one_side(self, ds) -> _Side:
         lost = self._lost_columns(ds)
         if lost:
             raise lacking("column", f"Columns not found: {lost}")
@@ -170,17 +187,17 @@ class MultilabelQuality(ModelCheck):
         if not names:
             raise Unavailable("No row has a label")
         overall, each = _scores(right, said, true)
-        wrong, f1 = missed + added, overall["f1"]
+        wrong = missed + added
         metrics = {
             **overall,
             "exact_match": float(exact.mean()),
             "wrong_share": sum(wrong.values()) / (len(truth) * len(names)),
             **each,
-            "noise.f1": float(np.sqrt(f1 * (1 - f1) / max(1, sum(true.values())))),
+            "noise.f1": _noise(overall["f1"], sum(true.values())),
         }
         mistakes = [_Mistakes(k, true[k], missed[k], added[k]) for k in names if wrong[k]]
         rows = self._wrong_rows(np.flatnonzero(both.notna().all(axis=1)), len(ds), truth, found)
-        return metrics, mistakes, rows, odd
+        return _Side(metrics, mistakes, rows, odd, len(df), sum(true.values()))
 
     def _wrong_rows(self, places, size: int, truth: list, found: list) -> Rows:
         """Rows that miss a label or have one too many, with those labels beside them."""
