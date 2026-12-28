@@ -34,6 +34,21 @@ def test_your_own_measure():
     assert measure_drift(a, b, "num", mean_gap, threshold=0).drifted
 
 
+@pytest.mark.parametrize("nothing", [np.nan, None, pd.NA])
+def test_no_number_is_no_answer(nothing):
+    """Neither "no drift" nor drift. The column counts as not checked."""
+    a, b = pd.Series(np.arange(300.0)), pd.Series(np.arange(300.0) + 1000)
+
+    def broken(a, b):
+        return nothing
+
+    with pytest.raises(vm.Unavailable, match="broken gave no number"):
+        measure_drift(a, b, "num", broken, threshold=0.5)
+    assert measure_drift(a, b, "num", lambda a, b: np.inf, threshold=0.5).drifted
+    with pytest.raises(TypeError, match="returned a str, not a number"):
+        measure_drift(a, b, "num", lambda a, b: "far", threshold=0.5)
+
+
 @pytest.mark.parametrize("n", [100, 400, 3000])
 def test_drift_false_alarms_are_rare(n):
     rng = np.random.default_rng(0)
@@ -222,3 +237,12 @@ def test_a_few_rows_can_not_tell():
         with pytest.raises(vm.Unavailable, match="too few rows to tell"):
             measure_drift(few, many, "num", method)
     assert measure_drift(few, many, "num", "wasserstein").drifted  # a distance asks for no proof
+
+
+@pytest.mark.parametrize("method", ["t_test", "cramer_von_mises", "mmd"])
+def test_a_single_row_has_no_spread(method):
+    many, one = pd.Series(np.arange(300.0)), pd.Series([1000.0])
+    for sides in ((many, one), (one, many)):
+        with pytest.raises(vm.Unavailable, match="too few rows to tell"):
+            measure_drift(*sides, "num", method)
+    assert measure_drift(many, one, "num", "ks").drifted  # its place among the others does tell

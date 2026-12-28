@@ -72,6 +72,15 @@ def infinities(s: pd.Series) -> dict:
     return {name: n for name, n in counts.items() if n}
 
 
+def number_or_none(v: Any, what: str) -> Optional[float]:
+    """What a function of yours returned. It can also be none, or an infinite number, which is for
+    the caller to judge. ``what`` starts the message when it is something else."""
+    try:
+        return None if v is None or v is pd.NA else float(v)
+    except (TypeError, ValueError):
+        raise TypeError(f"{what} returned a {type(v).__name__}, not a number") from None
+
+
 def strings(s: pd.Series) -> pd.Series:
     """The values that are present, as strings."""
     return s.dropna().astype(object).map(str)

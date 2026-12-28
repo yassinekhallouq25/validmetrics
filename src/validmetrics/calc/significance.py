@@ -152,11 +152,22 @@ def _unless_constant(test: Callable) -> Callable:
     return measure
 
 
-def from_scipy(test: Callable, first: Optional[Callable] = None, **options) -> Callable:
-    """first: what to do with both samples before the test gets them"""
+def _need_rows(least: int, a, b):
+    """For a test that can't do with a single row, because it has no spread."""
+    if min(len(a), len(b)) < least:
+        raise Unavailable("too few rows to tell")
+
+
+def from_scipy(
+    test: Callable, first: Optional[Callable] = None, least: int = 1, **options
+) -> Callable:
+    """first: what to do with both samples before the test gets them
+    least: how many rows it needs on each side
+    """
 
     @_unless_constant
     def measure(a, b, comparisons):
+        _need_rows(least, a, b)
         res = test(*(first(a, b) if first else (a, b)), **options)
         return float(res.statistic), float(res.pvalue)
 
@@ -199,6 +210,7 @@ def _beyond_the_table(statistic: float, p: float) -> float:
 
 @_unless_constant
 def mmd_test(a, b, comparisons):
+    _need_rows(2, a, b)
     # Enough rounds for the p-value to be able to fall below the corrected limit.
     return mmd(a, b, rounds=max(200, 40 * comparisons))
 

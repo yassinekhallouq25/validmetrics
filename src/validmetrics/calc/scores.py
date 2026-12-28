@@ -5,10 +5,9 @@ from __future__ import annotations
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
-import pandas as pd
 from sklearn import metrics as M
 
-from .values import in_order
+from .values import in_order, number_or_none
 
 
 class Scored(NamedTuple):
@@ -241,16 +240,12 @@ def _yours(scorers: Optional[dict], rows: tuple) -> dict:
 
 
 def by_your_function(fn: Callable, rows: tuple, what: str) -> Optional[float]:
-    """The one number that a function of yours makes of these rows. It can also be none, or an
-    infinite one, which is for the caller to judge. ``what`` starts the message of an error."""
+    """The one number that a function of yours makes of these rows (see ``number_or_none``)."""
     try:
         v = fn(*rows)
     except Exception as e:
         raise ValueError(f"{what} failed: {type(e).__name__}: {e}") from e
-    try:
-        return None if v is None or v is pd.NA else float(v)
-    except (TypeError, ValueError):
-        raise TypeError(f"{what} returned a {type(v).__name__}, not a number") from None
+    return number_or_none(v, what)
 
 
 def _floats(scores: dict) -> dict:

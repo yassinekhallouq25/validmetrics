@@ -14,7 +14,7 @@ from . import distances as D
 from . import significance as S
 from .counts import binned, counts_of
 from .kinds import CAT, NUM
-from .values import categories, finite, shown
+from .values import categories, finite, number_or_none, shown
 
 # ---- the methods. To add one, write a distance or a test, and give it a line here ----
 
@@ -57,11 +57,11 @@ METHODS = {
         0.05,
         True,
         "Cramér-von Mises",
-        S.from_scipy(sps.cramervonmises_2samp, S.without_ties),
+        S.from_scipy(sps.cramervonmises_2samp, S.without_ties, least=2),
     ),
     "mann_whitney": Method(NUMBERS, 0.05, True, "Mann-Whitney", S.from_scipy(sps.mannwhitneyu)),
     "t_test": Method(
-        NUMBERS, 0.05, True, "Welch's t", S.from_scipy(sps.ttest_ind, equal_var=False)
+        NUMBERS, 0.05, True, "Welch's t", S.from_scipy(sps.ttest_ind, least=2, equal_var=False)
     ),
     "mmd": Method(NUMBERS, 0.05, True, "Maximum mean discrepancy", S.mmd_test),
     "chi2": Method(CATEGORIES, 0.05, True, "Chi-squared", S.on_counts(S.chi2), counts=True),
@@ -159,6 +159,8 @@ def measure_drift(
     if S.least_p(len(a), len(b)) >= limit:
         raise Unavailable("too few rows to tell")
     score, p = how.measure(*_as_wanted(how, kind, a, b), comparisons)
+    if math.isnan(p):  # such as from a test that wants the spread of a single row
+        raise Unavailable("too few rows to tell")
     return Drift(score, p < limit, method, limit, p, math.log(max(p, 1e-300)) / math.log(limit))
 
 
@@ -195,7 +197,11 @@ def _by_size_and_evidence(ref, cur, kind, threshold, comparisons) -> Drift:
 def _by_function(fn: Callable, a, b, threshold) -> Drift:
     if threshold is None:
         raise ValueError("A custom drift function needs a threshold")
-    return _by_size(float(fn(a, b)), getattr(fn, "__name__", "custom"), threshold)
+    name = getattr(fn, "__name__", "custom")
+    score = number_or_none(fn(a, b), f"The drift function {name!r}")
+    if score is None or math.isnan(score):
+        raise Unavailable(f"{name} gave no number")
+    return _by_size(score, name, threshold)
 
 
 class ClassChange(NamedTuple):

@@ -23,6 +23,23 @@ def test_unknown_method_is_reported_not_raised():
     assert res.status == "error" and "nope" in res.summary
 
 
+def test_a_measure_without_a_number_checked_nothing():
+    """It used to say "no drift", whatever the data."""
+
+    def only_for_a(ref, cur):
+        return abs(ref.mean() - cur.mean()) if ref.min() < 0 else np.nan
+
+    ref = pd.DataFrame({"a": np.arange(300.0) - 150, "b": np.arange(300.0)})
+    cur = ref + 1000
+    res = vm.FeatureDrift(only_for_a, threshold=1).run(vm.Dataset(cur), vm.Dataset(ref))
+    assert res.status == "fail" and res.metrics["tested_features"] == 1
+    assert res.left_out == {"b": "only_for_a gave no number"} and "strength.b" not in res.metrics
+    sides = [vm.Dataset(df, "b", prediction="b2") for df in (cur.assign(b2=9), ref.assign(b2=8))]
+    for check in (vm.FeatureDrift, vm.LabelDrift, vm.PredictionDrift):
+        res = check(lambda ref, cur: np.nan, threshold=1).run(*sides)
+        assert res.status == "skip" and "<lambda> gave no number" in res.summary, res
+
+
 def test_unique_names_are_no_drift():
     """The order of the rows must not leak into the codes of categories."""
     df = frame(1000).assign(name=[f"customer {i:04d}" for i in range(1000)])
