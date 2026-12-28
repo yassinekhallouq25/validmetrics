@@ -20,9 +20,9 @@ from pandas.api import types as pt
 from pandas.api.types import is_list_like
 
 from .calc.dates import date_of, timestamps
-from .calc.storage import with_columns
+from .calc.storage import plain, with_columns
 from .calc.text import LINK
-from .calc.values import EXACT, name_of
+from .calc.values import EXACT, categories, name_of
 from .errors import lacking
 from .wording import numbered
 
@@ -157,30 +157,62 @@ def _between_dates(low, high) -> Rule:
     for end, read in ((low, first), (high, last)):
         if end is not None and read is None:
             raise ValueError(f"in_range takes numbers or dates, not {end!r}")
-    if type(high) is date or isinstance(high, str) and len(high.strip()) <= 10:
+    if _is_day(high):
         last += pd.Timedelta(1, "D") - pd.Timedelta(1, "us")
 
     def fn(df, c):
         when = timestamps(df[c])
-        good, zone = when.notna(), when.dt.tz
-        # Without a time zone, an end is in that of the column.
+        good = when.notna()
         if first is not None:
-            good &= when >= (first if first.tzinfo else first.tz_localize(zone))
+            good &= when >= _on_clock_of(when, first)
         if last is not None:
-            good &= when <= (last if last.tzinfo else last.tz_localize(zone))
+            good &= when <= _on_clock_of(when, last)
         return good.to_numpy()
 
     return Rule(_range(low, high), fn)
 
 
+def _is_day(v) -> bool:
+    """Whether it is a date without a time."""
+    return type(v) is date or isinstance(v, str) and len(v.strip()) <= 10
+
+
+def _on_clock_of(when: pd.Series, moment: pd.Timestamp) -> pd.Timestamp:
+    """Without a time zone, a date is in that of the column. In a few places, the day on which the
+    summer time begins has no midnight, and starts an hour later."""
+    if moment.tzinfo:
+        return moment
+    return moment.tz_localize(when.dt.tz, ambiguous=True, nonexistent="shift_forward")
+
+
 def in_list(values: Iterable) -> Rule:
+    """One of these values, where 1 and "1" are the same. In a column of dates, they can be texts
+    such as "2026-01-31". Without a time, that is the whole day."""
     values = list(values)
-    return Rule(f"is one of {_show(values)}", lambda df, c: df[c].isin(values))
+    return Rule(f"is one of {_show(values)}", lambda df, c: _is_one_of(df[c], values))
 
 
 def not_in_list(values: Iterable) -> Rule:
     values = list(values)
-    return Rule(f"is none of {_show(values)}", lambda df, c: ~df[c].isin(values))
+    return Rule(f"is none of {_show(values)}", lambda df, c: ~_is_one_of(df[c], values))
+
+
+def _is_one_of(s: pd.Series, values: list) -> np.ndarray:
+    dates = plain(s) if s.dtype == object else s
+    if pt.is_datetime64_any_dtype(dates) or any(isinstance(v, date) for v in values):
+        return _is_one_of_dates(timestamps(s if dates is None else dates), values)
+    # As objects, because in a list with a decimal, pandas makes 2**53 of 2**53 + 1.
+    exact = s.isin(pd.Series(values, dtype=object).to_numpy())
+    names = [name_of(v) for v in values if not _is_gap(v)]
+    return (exact | categories(s).isin(names)).to_numpy(dtype=bool)
+
+
+def _is_one_of_dates(when: pd.Series, values: list) -> np.ndarray:
+    read = [(v, date_of(v)) for v in values if not isinstance(v, Number)]
+    days = [d for v, d in read if d is not None and _is_day(v)]
+    moments = [_on_clock_of(when, d) for v, d in read if d is not None and not _is_day(v)]
+    day = when.dt.tz_localize(None).dt.normalize()  # as the clock on the wall said
+    return (when.isin(moments) | day.isin(days)).to_numpy()
 
 
 def custom(name: str, fn: Callable) -> Rule:

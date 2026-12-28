@@ -115,6 +115,55 @@ def test_a_text_is_no_answer(rule):
     assert vm.RowRules({"x": rule}).run(df).status == "error"
 
 
+@pytest.mark.parametrize("form", [None, "%Y-%m-%d %H:%M", "object", "Europe/Paris"])
+def test_a_list_of_dates(form):
+    """pandas 3 no longer finds a text in a column of dates, so nothing was ever on such a list."""
+    when = pd.Series([*map(pd.Timestamp, ("2026-01-31 00:00", "2026-01-31 15:00", "2026-02-01"))])
+    if form == "Europe/Paris":
+        when = when.dt.tz_localize(form)
+    elif form == "object":
+        when = pd.Series([*when.dt.date], dtype=object)
+    elif form:
+        when = when.dt.strftime(form)
+    df = pd.DataFrame({"day": when})
+    days = ["2026-01-31", "31/01/2026", date(2026, 1, 31)]
+    for day in days[-1:] if form and "%" in form else days:  # a column of texts can hold anything
+        assert r.in_list([day])(df, "day").tolist() == [True, True, False], day
+        assert r.not_in_list(["2020-01-01", day])(df, "day").tolist() == [False, False, True]
+    if form in (None, "Europe/Paris"):  # with a time, it is this moment and not the day
+        for moment in (pd.Timestamp("2026-01-31 15:00"), "2026-01-31 15:00"):
+            assert r.in_list([moment])(df, "day").tolist() == [False, True, False]
+
+
+def test_a_day_without_a_midnight():
+    """In Havana, the summer time begins at 0 o'clock."""
+    day = pd.DataFrame({"day": pd.to_datetime(["2026-03-08 05:00", "2026-03-07 12:00"])})
+    day["day"] = day["day"].dt.tz_localize("America/Havana")
+    assert r.in_range("2026-03-08", "2026-03-08")(day, "day").tolist() == [True, False]
+    assert r.in_list(["2026-03-08"])(day, "day").tolist() == [True, False]
+
+
+@pytest.mark.parametrize(
+    "column,listed,want",
+    [
+        ([2**53, 2**53 + 1, 1], [2**53 + 1, 0.5], [False, True, False]),
+        ([1, 2, 3], ["1", 2.0, "03"], [True, True, False]),
+        (["1", "2.5", "x"], [1, 2.5], [True, True, False]),
+        (pd.Series([0.1, 0.5, 2], dtype="float32"), [0.1, 2], [True, False, True]),
+        ([True, False], [True], [True, False]),
+        (pd.Series(["x", "y"], dtype="category"), ["x", 5], [True, False]),
+        ([Decimal("1.50"), Decimal("2")], [1.5], [True, False]),
+        ([(1, 2), (3,)], [(1, 2)], [True, False]),
+        (["007", "7"], [7], [False, True]),
+        (["None", "nan", "x"], [None, np.nan, "x"], [False, False, True]),
+    ],
+)
+def test_a_list_and_a_column_can_store_the_same_in_two_ways(column, listed, want):
+    df = pd.DataFrame({"x": pd.Series(column)})
+    assert r.in_list(listed)(df, "x").tolist() == want
+    assert r.not_in_list(listed)(df, "x").tolist() == [not v for v in want]
+
+
 def test_a_range_needs_two_ends_of_one_kind():
     for low, high in ((0, "2026-01-31"), ("a", None), ("0", "10"), ("2026-01-01", 5)):
         with pytest.raises(ValueError, match="in_range"):
