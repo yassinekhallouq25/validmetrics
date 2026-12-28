@@ -15,7 +15,14 @@ from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
-from .scoring import QualityCheck, if_there, true_and_predicted, unanswered, with_reference
+from .scoring import (
+    QualityCheck,
+    if_there,
+    rows_used,
+    true_and_predicted,
+    unanswered,
+    with_reference,
+)
 
 _NEEDS = ("label", "predictions", "regression")
 DOTS = 400  # of each dataset, at most
@@ -60,7 +67,7 @@ class RegressionQuality(QualityCheck):
                     some = np.random.default_rng(ctx.seed).permutation(len(one.y))[:DOTS]
                     dots[side] = np.column_stack([one.y[some], one.pred[some]])
         return Measured(
-            with_reference(now, old),
+            {**with_reference(now, old), **rows_used(ctx)},
             basis=plural(len(s.y), "row"),
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             scored=len(s.y),

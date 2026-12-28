@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import List, Optional
 
+from ..checks.model.base import ROWS
 from ..core import ERROR, FAIL, INFO, PASS, SKIP, WARN, CheckResult
 from ..display import blocks as B
 from ..wording import Names, fmt_value, listed
@@ -160,6 +161,8 @@ def _chart(metric: str, seen: dict, label, conditions, ticks: list, called) -> O
         return None
     if metric == "coverage" and not conditions and all(share == 1 for _, share in now):
         return None  # nothing was ever left out
+    if metric in ROWS and not conditions:
+        return None  # ``MissingPredictions`` has these charts
     series = [{"name": called.of("current"), "role": "current", "points": now}]
     if ref:
         series.append({"name": called.of("reference"), "role": "reference", "points": ref})

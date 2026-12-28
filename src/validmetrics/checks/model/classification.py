@@ -13,7 +13,14 @@ from ...display.examples import Rows, marked, spread_out
 from ...wording import fmt_value, not_counted, plural, rows_of, says
 from .base import ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
-from .scoring import QualityCheck, if_there, true_and_predicted, unanswered, with_reference
+from .scoring import (
+    QualityCheck,
+    if_there,
+    rows_used,
+    true_and_predicted,
+    unanswered,
+    with_reference,
+)
 
 
 def _both(ctx) -> dict:
@@ -91,7 +98,7 @@ class ClassificationQuality(QualityCheck):
         for c in (c for c, n in rows.items() if not n):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
         return Measured(
-            with_reference(scores["current"], old),
+            {**with_reference(scores["current"], old), **rows_used(ctx)},
             self._mistakes(ctx, s),
             no_value=no_value,
             basis=rows_of(rows),

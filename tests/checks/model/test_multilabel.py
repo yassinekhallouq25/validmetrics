@@ -90,3 +90,24 @@ def test_labels_that_cannot_be_read(value, said):
     fine = df.assign(y=[["a"]] * 60)
     res = vm.MultilabelQuality("y", "p").expect("f1", vm.gte(1)).run(fine, df)
     assert res.status == "pass" and f"nothing to compare with: 'y' {said}" in res.summary
+
+
+def test_missing_predictions_are_counted_and_judged():
+    """No other check looks at these columns, and one right answer of a hundred is no pass."""
+    df = pd.DataFrame({"y": [["a"]] * 100, "p": [["a"]] + [None] * 99})
+    check = vm.MultilabelQuality("y", "p").expect("f1", vm.gte(0.9))
+    res = check.run(df)
+    assert res.status == "warn" and "99 rows have no prediction" in res.summary
+    metrics = res.metrics
+    assert (metrics["prediction_coverage"], metrics["label_coverage"]) == (0.01, 1.0)
+    assert (metrics["evaluated_rows"], metrics["excluded_rows"]) == (1, 99)
+    assert (metrics["total_rows"], metrics["missing_predictions"]) == (100, 99)
+    # Yours comes in place of the default, as always.
+    assert check.expect("prediction_coverage", vm.gte(0.5)).run(df).status == "fail"
+    assert vm.MultilabelQuality("y", "p").without_defaults().run(df).status == "info"
+    few = df.assign(p=[["a"]] * 97 + [None] * 3, y=[["a"]] * 90 + [None] * 10)
+    res = vm.MultilabelQuality("y", "p").expect("f1", vm.gte(0.9)).run(few)
+    assert res.status == "pass" and res.metrics["label_coverage"] == 0.9
+    assert vm.MultilabelQuality("y", "p").run(few).status == "info"  # nobody said what is good
+    story = vm.Suite("Tags", [vm.MultilabelQuality("y", "p")]).run(df)._payload()["story"]
+    assert "Quality" not in "".join(story)

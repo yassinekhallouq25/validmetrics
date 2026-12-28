@@ -10,7 +10,7 @@ from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
-from .base import ModelCheck
+from .base import ROWS, ModelCheck, rows_behind
 
 
 def if_there(rows: Callable, which: str = "reference") -> Any:
@@ -25,6 +25,11 @@ def if_there(rows: Callable, which: str = "reference") -> Any:
 def unanswered(ctx) -> int:
     """How many rows have a label but no prediction."""
     return int((ctx.has_label() & ~ctx.predictions.there()).sum())
+
+
+def rows_used(ctx, scored: Optional[int] = None) -> dict:
+    """How many rows stand behind a score, as metrics (see ``rows_behind``)."""
+    return rows_behind(ctx.has_label(), ctx.predictions.there(), scored)
 
 
 def true_and_predicted(ctx) -> dict:
@@ -59,8 +64,12 @@ class QualityCheck(ModelCheck):
         super().__init__()
         self.scorers = dict(scorers or {})
         for name in self.scorers:
-            if name in self.labels or name.startswith(
-                ("reference_", "noise.", "f1.", "precision.", "recall.", "roc_auc.")
+            if (
+                name in self.labels
+                or name in ROWS
+                or name.startswith(
+                    ("reference_", "noise.", "f1.", "precision.", "recall.", "roc_auc.")
+                )
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 

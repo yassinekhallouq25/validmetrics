@@ -146,10 +146,10 @@ def test_a_reference_that_cannot_be_used_hides_no_failure(gone):
         if "reference" in check.requires:
             continue
         found = check.run(now).metrics
-        own = {m: v for m, v in found.items() if isinstance(v, (int, float)) and "." not in m}
+        own = [m for m, v in found.items() if isinstance(v, (int, float)) and "." not in m]
         strict = copy.copy(check).without_defaults()
-        for metric, value in own.items():
-            strict.expect(metric, vm.gt(abs(value) + 1))
+        for metric in own:
+            strict.expect(metric, vm.gt(1e12))
         judged = [c.status for c in strict.run(now, old).conditions]
         assert judged == ["fail"] * len(own), check.id
 

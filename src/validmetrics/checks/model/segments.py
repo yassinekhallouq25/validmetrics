@@ -18,7 +18,7 @@ from ...errors import Unavailable
 from ...wording import fmt_value
 from .base import ModelCheck
 from .per_row import Yardstick, each_row, levels, yardstick
-from .scoring import true_and_predicted
+from .scoring import rows_used, true_and_predicted
 
 # ---- quality across two features ----
 
@@ -139,6 +139,7 @@ class WeakSegments(ModelCheck):
             "worst_ratio": segments[0].ratio if segments else 1.0,
             "weak_segments": len(weak),
             "overall": 1 - overall if stick.is_share else overall,
+            **rows_used(ctx, len(order)),
         }
         searched = self.max_features if len(cols) > self.max_features else None
         if not segments:
@@ -301,7 +302,9 @@ class SegmentHeatmap(ModelCheck):
         v = cells.mean.to_numpy(dtype=float)
         weakest = np.nanmin(v) if stick.is_share else np.nanmax(v)
         place = np.argwhere(v == weakest)[0]
-        return Measured({"lowest_cell": float(weakest)}, cells=cells, weakest=place, stick=stick)
+        shown = int(cells.rows.to_numpy()[np.isfinite(v)].sum())
+        metrics = {"lowest_cell": float(weakest), **rows_used(ctx, shown)}
+        return Measured(metrics, cells=cells, weakest=place, stick=stick)
 
     def _features(self, ctx, frame: pd.DataFrame, good: np.ndarray) -> list:
         """The features you named, completed with those that matter most for errors."""

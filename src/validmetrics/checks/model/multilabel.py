@@ -16,7 +16,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...errors import Unavailable, lacking
 from ...wording import fmt_value, not_counted, plural, says, small
-from .base import ModelCheck
+from .base import ModelCheck, rows_behind
 from .scoring import with_reference
 
 
@@ -103,6 +103,7 @@ class MultilabelQuality(ModelCheck):
     }
     headline = ("f1", "precision", "recall", "macro_f1", "exact_match")  # the metrics shown first
     goal = ("f1", gte)
+    ENOUGH = 0.95  # of the labelled rows have a prediction, as in ``MissingPredictions``
 
     def __init__(self, label: str, prediction: str, sep: Optional[str] = None):
         super().__init__()
@@ -111,10 +112,15 @@ class MultilabelQuality(ModelCheck):
         self.label, self.prediction, self.sep = label, prediction, sep
 
     def default_conditions(self, found):
-        return [
+        limits = [
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
         ]
+        # No other check looks at these two columns. This limit only holds when it is broken,
+        # because to have predictions says nothing about how good they are.
+        if found.metrics["prediction_coverage"] < self.ENOUGH:
+            limits.append(Condition("prediction_coverage", gte(self.ENOUGH), WARN))
+        return limits
 
     def measure(self, ctx):
         now, mistakes, rows, odd = self._one_side(ctx.current)
@@ -127,7 +133,7 @@ class MultilabelQuality(ModelCheck):
                 why = f"The reference has nothing to compare with: {small(str(e))}."
         known, said = (ctx.current.df[c].notna() for c in (self.label, self.prediction))
         return Measured(
-            with_reference(now, old),
+            {**with_reference(now, old), **rows_behind(known.to_numpy(), said.to_numpy())},
             rows,
             basis=plural(int((known & said).sum()), "row"),
             compared=bool(old),

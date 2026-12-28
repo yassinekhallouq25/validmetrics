@@ -131,7 +131,7 @@ No suite includes these, because they need something from you.
 | `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. It also measures how often each group gets the positive class, and the recall of that class. Those two have no limit until you set one on `selection_gap` or `recall_gap` |
 | `ModelComparison({"old": a, "new": b})` | Ranks models and says how sure the lead is |
 | `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
-| `MultilabelQuality("labels", "predicted_labels")` | Several labels per row |
+| `MultilabelQuality("labels", "predicted_labels")` | Several labels per row. Warns when fewer than 95% of the labelled rows have a prediction |
 
 The threshold explorer evaluates all distinct probabilities for positive-class F1. The slider includes the optimum and your cutoff alongside hundredth steps. When there are more than 15 classes the confusion matrix shows the 15 most frequent current classes and groups remaining predictions in the last column.
 
@@ -163,6 +163,14 @@ These checks go through several things, and can't always check all of them. The 
 | `ModelComparison` | models | models whose score is no finite number |
 | `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
 | `RowRules` | rules | rules for a column without any value |
+
+Rows without a label or a prediction don't count for a score. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `GroupFairness`, `WeakSegments`, `SegmentHeatmap` and `QualityOverTime` tell how many rows stand behind theirs, under the same names:
+
+- `total_rows`, `evaluated_rows` and `excluded_rows`: all rows, those that were scored, and those that were left out.
+- `label_coverage`: the share of all rows that have a label.
+- `prediction_coverage` and `missing_predictions`: of the rows with a label, the share that has a prediction, and how many have none.
+
+`MissingPredictions` is the check that judges them. It can't see the two columns of `MultilabelQuality`, so that one has a limit of its own. Be as strict as you like: `.expect("prediction_coverage", vm.gte(0.99))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

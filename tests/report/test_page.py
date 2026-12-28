@@ -237,8 +237,9 @@ def test_every_suite_gives_strict_json():
 def test_the_story_and_the_checks_agree_on_a_drop():
     checks = [vm.ClassificationQuality(), vm.RegressionQuality(), vm.MultilabelQuality("y", "p")]
     assert {c.id for c in checks} == set(QUALITY)
+    every_row = vm.Measured({"prediction_coverage": 1.0})
     for check in checks:
-        score, warn = QUALITY[check.id], check.default_conditions(None)[0]
+        score, warn = QUALITY[check.id], check.default_conditions(every_row)[0]
         assert (warn.metric, warn.severity) == (score.metric, "warn")
         same = vm.no_worse_than_reference(score.tolerance, score.more_is_better)
         assert warn.op.code == same.code

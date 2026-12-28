@@ -70,3 +70,33 @@ def test_a_metric_that_goes_wrong_is_named(check):
     assert res.status == "error" and "'extra' failed: ZeroDivisionError" in res.summary
     res = check({"extra": lambda *_: [1, 2]}).run(data)
     assert res.status == "error" and "'extra' returned a list, not a number" in res.summary
+
+
+def test_every_score_tells_how_many_rows_stand_behind_it():
+    n = 1000
+    df = frame(n).assign(p=lambda d: d["y"], when=pd.date_range("2026-01-01", periods=n))
+    df.loc[:99, "y"] = None  # no label yet
+    df.loc[90:139, "p"] = None  # no prediction, for forty of those with a label
+    data = ds(df, prediction="p", datetime="when", features=["a", "b", "g"])
+    amounts = df.assign(y=df["a"].where(df["y"].notna()), p=df["a"].where(df["p"].notna()))
+    amounts = ds(amounts, prediction="p", task="regression", features=["a", "b", "g"])
+    checks = {
+        vm.ClassificationQuality(): data,
+        vm.RegressionQuality(): amounts,
+        vm.GroupFairness("g"): data,
+        vm.WeakSegments(): data,
+        vm.QualityOverTime(): data,
+        vm.SegmentHeatmap("a", "g", bins=3): data,
+    }
+    for check, given in checks.items():
+        found = check.run(given).metrics
+        rows = found["total_rows"], found["missing_predictions"], found["evaluated_rows"]
+        assert rows == (1000, 40, 860) and found["excluded_rows"] == 140, check.id
+        assert found["label_coverage"] == 0.9, check.id
+        assert found["prediction_coverage"] == pytest.approx(860 / 900), check.id
+        assert vm.Suite("One", [check]).run(given).to_html()
+    sizes = pd.DataFrame({"g": ["x"] * 400 + ["y"] * 400 + ["z"] * 20, "y": ["a", "b"] * 410})
+    found = vm.GroupFairness("g").run(ds(sizes.assign(p=sizes["y"]), prediction="p")).metrics
+    assert (found["evaluated_rows"], found["excluded_rows"]) == (800, 20)  # z is too small
+    with pytest.raises(ValueError, match="Reserved"):
+        vm.ClassificationQuality({"evaluated_rows": lambda *_: 1})

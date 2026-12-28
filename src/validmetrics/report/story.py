@@ -6,6 +6,7 @@ from collections import Counter
 from itertools import permutations
 from typing import NamedTuple, Optional
 
+from ..checks.model.base import ROWS
 from ..core import FAIL, INFO, PASS, SKIP, WARN, CheckResult, no_worse_than_reference
 from ..wording import listed, says, small
 
@@ -59,7 +60,7 @@ def _main_point(results: list, pages: dict) -> list:
             "Something gives the label away. Fix that first: until then, good scores mean little."
         ]
     quality = [r for r in results if r.id in QUALITY]
-    poor = [r for r in quality if any(c.status in (FAIL, WARN) for c in r.conditions)]
+    poor = [r for r in quality if _broken_limits(r)]
     dropped = any(map(_dropped, poor))
     drifted = [
         name
@@ -83,6 +84,12 @@ def _main_point(results: list, pages: dict) -> list:
         name = [free.name, free.id]
         return ["The scores of the model were not judged, because ", name, " has no limit yet."]
     return []
+
+
+def _broken_limits(result: CheckResult) -> list:
+    """Those that are about how good the model is, and not about how many rows tell it."""
+    others = {*ROWS, "coverage", "mape_coverage", "mape_excluded_rows"}
+    return [c for c in result.conditions if c.status in (FAIL, WARN) and c.metric not in others]
 
 
 def _drift_story(quality: list) -> list:

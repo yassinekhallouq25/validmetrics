@@ -172,3 +172,15 @@ def test_monitor_cache_refreshes_replaced_and_removed_files(tmp_path, monkeypatc
         hist.monitoring_runs("Daily")
     path.unlink()
     assert not hist.monitoring_runs("Daily")
+
+
+def test_trends_have_no_chart_of_rows_that_nobody_judges(tmp_path):
+    check = vm.ClassificationQuality().expect("prediction_coverage", vm.gte(0.9))
+    suite = vm.Suite("Daily", [check, vm.GroupFairness("c")])
+    data, hist = frame01().assign(p=lambda d: d["y"]), vm.History(tmp_path)
+    for day in (1, 2):
+        hist.add(suite.run(ds(data, prediction="p")), at=datetime(2026, 1, day))
+    quality, fair = hist._payload("Daily")["checks"]
+    titles = [[b["title"] for b in c["blocks"]] for c in (quality, fair)]
+    assert "Share of labelled rows with a prediction" in titles[0]
+    assert not [t for t in titles[1] if "ows" in t]

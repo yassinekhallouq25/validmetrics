@@ -14,7 +14,7 @@ from ...errors import Unavailable
 from ...wording import fmt_value, not_counted
 from .base import ModelCheck
 from .per_row import each_row, yardstick
-from .scoring import if_there
+from .scoring import if_there, rows_used
 
 
 class QualityOverTime(ModelCheck):
@@ -71,8 +71,9 @@ class QualityOverTime(ModelCheck):
         if if_there(ctx.predictions.scored) is not None:
             before = float(each_row(ctx, self.cost, "reference").mean())
         both = {"Predicted": s.pred, "Actual": s.y} if ctx.task == "regression" else {}
+        decline = self._decline(t, values, stick.is_share)
         return Measured(
-            {"decline": self._decline(t, values, stick.is_share), "lowest_period": weakest},
+            {"decline": decline, "lowest_period": weakest, **rows_used(ctx, rows[used].sum())},
             coverage=Coverage("period", len(used), left_out),
             stick=stick,
             points=points,

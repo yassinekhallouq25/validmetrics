@@ -13,6 +13,7 @@ from ...errors import Unavailable, lacking
 from ...wording import fmt_value
 from .base import ModelCheck
 from .per_row import each_row, levels, yardstick
+from .scoring import rows_used
 
 
 class _Group(NamedTuple):
@@ -91,6 +92,7 @@ class GroupFairness(ModelCheck):
             s, positive = ctx.predictions.scored(), ctx.classes[1]
             rates = {g.name: self._rates(s, names == g.name, positive) for g in groups}
             metrics.update(self._spread(rates))
+        metrics.update(rows_used(ctx, sum(g.rows for g in groups)))
         return Measured(
             metrics,
             coverage=Coverage("group", len(groups), left_out),
