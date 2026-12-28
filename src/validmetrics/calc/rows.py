@@ -7,7 +7,7 @@ from typing import Sequence
 import numpy as np
 import pandas as pd
 
-from .dates import seconds
+from .dates import seconds, timestamps
 from .values import EXACT, categories, is_number, names_of_numbers
 
 
@@ -15,13 +15,14 @@ def row_keys(df: pd.DataFrame, dates: Sequence = (), numbers: Sequence = ()) -> 
     """One hash per row, the same for int and float versions of a column.
 
     dates, numbers: the columns to read as such, also where they are texts or categories. A table
-    to compare with needs the same ones
+    to compare with needs the same ones. Dates go by the microsecond, because many files keep no
+    more than that
     """
     plain, rest = {}, {}
     for i, c in enumerate(df.columns):
         s = df[c]
         if c in dates:
-            when = seconds(s)
+            when = seconds(timestamps(s).dt.tz_convert("UTC").dt.floor("us"))
             plain[i], plain[f"{i} unread"] = (
                 when,
                 categories(s).where(when.isna(), ""),

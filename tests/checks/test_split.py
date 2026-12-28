@@ -65,6 +65,18 @@ def test_overlap_reads_dates_that_are_text_on_one_side(form):
     assert back.metrics["overlap_rows"] == 49
 
 
+def test_overlap_goes_by_the_microsecond():
+    """Many files keep no nanoseconds, so one side can have lost them."""
+    start = pd.Timestamp("2026-10-25 00:00:00.123456", tz="Europe/Paris")  # with 02:00 twice
+    when = pd.Series([start + pd.Timedelta(minutes=2 * k) for k in range(100)])
+    old = pd.DataFrame({"when": when + pd.Timedelta(789, "ns"), "x": 1.0})
+    settings = dict(datetime="when", features=["when", "x"])
+    for later, shared in ((pd.Timedelta(0), 100), (pd.Timedelta(1, "us"), 0)):
+        new = vm.Dataset(pd.DataFrame({"when": when + later, "x": 1.0}), **settings)
+        res = vm.RowOverlap().run(new, vm.Dataset(old, **settings))
+        assert res.metrics["overlap_rows"] == shared
+
+
 def test_time_order_across_time_zones():
     """Ten o'clock in New York is later than two o'clock in London."""
     df = pd.DataFrame({"x": range(3)})
