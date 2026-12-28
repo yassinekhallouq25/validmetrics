@@ -183,7 +183,10 @@ class UnlabelledSegments(DataCheck):
         if share == 0:
             return Shown("Every row has a label.")
         if not found.groups:
-            return Shown(f"{fmt_value(share, 'pct')} of rows have no label, spread evenly.")
+            return Shown(
+                f"{fmt_value(share, 'pct')} of rows have no label. "
+                "No concentration was confirmed. Small groups can be missed."
+            )
         top, overall = found.groups[0], found.overall
         worst, usual = fmt_value(top.value, "pct"), fmt_value(overall, "pct")
         items = [

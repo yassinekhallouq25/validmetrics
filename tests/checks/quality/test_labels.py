@@ -50,3 +50,9 @@ def test_only_present_predictions_can_conflict():
     assert check().metrics["prediction_conflict_share"] == 0
     df.loc[0, "p"] = "no"
     assert "different predictions" in check().summary
+
+
+def test_unlabelled_rows_are_not_said_to_be_spread_evenly():
+    df = pd.DataFrame({"x": ["rare"] * 10 + ["common"] * 990, "y": [None] * 10 + ["a"] * 990})
+    r = vm.UnlabelledSegments().run(vm.Dataset(df, label="y"))
+    assert "Small groups" in r.summary
