@@ -65,6 +65,15 @@ def test_ids_where_a_float_starts_to_skip_numbers(dtype):
     assert np.flatnonzero(res.rows).tolist() == [*range(200, 400)]
 
 
+def test_a_zero_with_a_sign_is_the_same_zero():
+    rest = pd.DataFrame({"x": np.arange(200), "y": ["yes", "no"] * 100})
+    plus, minus = rest.assign(b=0.0), rest.assign(b=-0.0, y=["no", "yes"] * 100)
+    both = pd.concat([plus, minus], ignore_index=True)
+    assert vm.DuplicateRows().run(both[["x", "b"]]).metrics["duplicate_rows"] == 200
+    assert vm.ConflictingLabels().run(ds(both)).metrics["conflict_groups"] == 200
+    assert vm.RowOverlap().run(ds(plus), ds(minus)).metrics["overlap_rows"] == 200
+
+
 def test_a_gap_is_no_empty_text():
     df = pd.DataFrame({"a": np.arange(200) // 2, "b": ["", None] * 100})
     assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0

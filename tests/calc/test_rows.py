@@ -31,3 +31,7 @@ def test_the_ends_of_every_type():
     for dtype, values in ends.items():
         assert not any(repeats(values, dtype))
         assert all(repeats([*values, *values], dtype)[len(values) :])
+
+
+def test_a_zero_has_no_sign():
+    assert repeats([0.0, -0.0, 1.0]) == [False, True, False]
