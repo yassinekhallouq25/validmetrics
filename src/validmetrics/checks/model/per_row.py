@@ -10,7 +10,7 @@ import pandas as pd
 from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
 from ...calc.values import GAP, as_str, categories, distinct, shown
-from ...errors import Unavailable
+from ...errors import Unavailable, lacking
 from ...wording import fmt_ends
 
 # What stands in a column of numbers instead of a finite one.
@@ -63,6 +63,17 @@ def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:
             known = ds.df[ds.label].dropna().unique()
             names.update(zip(as_str(known), known))
     return np.array([names.get(v, v) for v in values], dtype=object)
+
+
+def named_column(ctx, column) -> tuple:
+    """(the values of a column for each row that ``each_row`` has, its kind). It need not be a
+    feature."""
+    ds = ctx.current
+    if column not in ds.df.columns:
+        raise lacking("column", f"Column not found: {column!r}")
+    # By position, so that repeated index values are safe.
+    values = ds.df[column][ctx.predictions.kept()].reset_index(drop=True)
+    return values, ctx.kinds.get(column) or ds.kind(column)
 
 
 def levels(s: pd.Series, kind: str, limit: int, cuts=()) -> pd.Series:

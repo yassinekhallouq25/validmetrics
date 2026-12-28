@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.tree import DecisionTreeRegressor
 
 from ...calc.encode import encode
-from ...calc.kinds import CAT
+from ...calc.kinds import CAT, KIND_WORDS, NUM
 from ...calc.segments import find_segments
 from ...core import WARN, Condition, Measured, Shown, gte
 from ...display import blocks as B
@@ -17,7 +17,7 @@ from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...wording import fmt_value
 from .base import ModelCheck
-from .per_row import Yardstick, each_row, levels, yardstick
+from .per_row import Yardstick, each_row, levels, named_column, yardstick
 from .scoring import rows_used, true_and_predicted
 
 # ---- quality across two features ----
@@ -297,7 +297,13 @@ class SegmentHeatmap(ModelCheck):
             raise Unavailable("Needs two features and at least 200 labelled rows")
         good = values if stick.is_share else -values  # higher is better, for errors too
         x, y = self._features(ctx, frame[cols], good)
-        how = dict(kinds=ctx.frames.kinds, bins=self.bins, min_rows=self.min_rows)
+        kinds = dict(ctx.frames.kinds)
+        for c in (c for c in (x, y) if c not in frame):  # you named one that is no such feature
+            frame[c], kinds[c] = named_column(ctx, c)
+            if kinds[c] not in (NUM, CAT):
+                what = KIND_WORDS[kinds[c]]
+                raise Unavailable(f"Needs numbers or categories, and {c} is a {what}")
+        how = dict(kinds=kinds, bins=self.bins, min_rows=self.min_rows)
         cells = _Cells.of(values, frame, (y, x), **how)
         v = cells.mean.to_numpy(dtype=float)
         weakest = np.nanmin(v) if stick.is_share else np.nanmax(v)

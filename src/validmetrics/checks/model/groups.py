@@ -9,10 +9,10 @@ import pandas as pd
 
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
-from ...errors import Unavailable, lacking
+from ...errors import Unavailable
 from ...wording import fmt_value
 from .base import ModelCheck
-from .per_row import each_row, levels, yardstick
+from .per_row import each_row, levels, named_column, yardstick
 from .scoring import rows_used
 
 
@@ -78,9 +78,11 @@ class GroupFairness(ModelCheck):
 
     def measure(self, ctx):
         stick, values = yardstick(ctx, self.cost), each_row(ctx, self.cost)
-        names, within = self._levels_of(ctx, self.column), np.full(len(values), "")
+        names = levels(*named_column(ctx, self.column), self.max_groups)
+        within = np.full(len(values), "")
         if self.control is not None:
-            within = self._levels_of(ctx, self.control).astype(str).to_numpy()
+            within = levels(*named_column(ctx, self.control), self.max_groups)
+            within = within.astype(str).to_numpy()
         groups, left_out = self._groups(values, names, within, stick.is_share)
         if not groups:
             where = "" if self.control is None else f" at the same level of {self.control}"
@@ -119,15 +121,6 @@ class GroupFairness(ModelCheck):
                     why = "no other group to compare it with" if name in large else few
                     left_out[_called(name, level)] = why
         return groups, left_out
-
-    def _levels_of(self, ctx, column) -> pd.Series:
-        ds = ctx.current
-        if column not in ds.df.columns:
-            raise lacking("column", f"Column not found: {column!r}")
-        # The rows with a prediction, by position, so that repeated index values are safe.
-        s = ds.df[column][ctx.predictions.kept()]
-        kind = ctx.kinds.get(column) or ds.kind(column)
-        return levels(s, kind, self.max_groups).reset_index(drop=True)
 
     @staticmethod
     def _compare(values, mask, here, as_share: bool) -> tuple:

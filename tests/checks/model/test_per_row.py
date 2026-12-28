@@ -100,3 +100,18 @@ def test_lists_where_the_reference_has_numbers():
         assert res.status in ("pass", "info"), res
         res = check.run(ds(many, prediction="p"), ds(ref, prediction="p"))
         assert res.status == "skip" and "There is no number in x" in res.summary
+
+
+def test_a_map_of_columns_that_are_no_features():
+    n = 400
+    df = pd.DataFrame({"x": range(n), "z": range(n), "plan": ["a", "b"] * (n // 2)})
+    df["note"] = [f"a text of its own for each and every row {i}" for i in range(n)]
+    df["when"] = pd.date_range("2026-01-01", periods=n)
+    df = df.assign(y=df["plan"], p=df["plan"])
+    data = ds(df, prediction="p", features=["x", "z", "note", "when"])
+    assert vm.SegmentHeatmap("plan", "x", bins=3).run(data).status == "info"
+    for column, what in (("note", "text"), ("when", "date")):
+        res = vm.SegmentHeatmap(column, "x").run(data)
+        assert res.status == "skip" and res.summary.endswith(f"and {column} is a {what}")
+    lost = vm.SegmentHeatmap("plam", "x").run(data)
+    assert lost.status == "error" and lost.lacks == "column" and "'plam'" in lost.summary
