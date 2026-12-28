@@ -49,3 +49,19 @@ def test_regression_groups_that_lean():
     assert "g is q" in views["Too high"] and "g is p" in views["Too low"]
     always_high = df.assign(pred=df["y"] + 1)
     assert vm.RegressionErrors().run(ds(always_high, prediction="pred")).status == "warn"
+
+
+def amounts(y, p):
+    df = pd.DataFrame({"x": range(len(y)), "y": y, "p": p})
+    return ds(df, prediction="p", task="regression")
+
+
+def test_mape_discloses_zero_targets():
+    ds = amounts([0] * 99 + [10], [100] * 99 + [10])
+    check = vm.RegressionQuality().expect("mape", vm.lt(0.01))
+    r = check.run(ds)
+    assert r.status == "warn" and r.metrics["mape"] == 0
+    assert r.metrics["mape_coverage"] == 0.01 and "1 of 100" in r.summary
+    assert check.expect("mape_coverage", vm.gte(0.9)).run(ds).status == "fail"
+    empty = check.run(amounts([0] * 100, [2] * 100))
+    assert empty.metrics["mape"] is None and empty.status != "pass"

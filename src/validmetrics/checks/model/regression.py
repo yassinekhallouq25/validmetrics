@@ -10,7 +10,7 @@ from ...calc.counts import histogram
 from ...calc.kinds import NUM
 from ...calc.scores import regression_scores
 from ...calc.segments import find_segments
-from ...core import FAIL, WARN, Condition, Measured, Shown, lt, lte, no_worse_than_reference
+from ...core import FAIL, WARN, Condition, Measured, Shown, gte, lt, lte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
@@ -32,7 +32,9 @@ class RegressionQuality(QualityCheck):
         "mae": ("Mean absolute error", "num"),
         "r2": ("R²", "num"),
         "bias": ("Average bias", "num"),
-        "mape": ("Mean percentage error", "pct"),
+        "mape": ("Mean absolute percentage error", "pct"),
+        "mape_coverage": ("Scored rows used for MAPE", "pct"),
+        "mape_excluded_rows": ("Zero targets excluded from MAPE", "int"),
         "max_error": ("Largest error", "num"),
         "median_error": ("Median error", "num"),
     }
@@ -40,7 +42,10 @@ class RegressionQuality(QualityCheck):
     def default_conditions(self, found):
         warn = no_worse_than_reference(0.1, higher_is_better=False)
         fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
-        return [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
+        limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
+        if any(c.metric == "mape" for c in self._custom):
+            limits.append(Condition("mape_coverage", gte(1), WARN))
+        return limits
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
@@ -57,6 +62,8 @@ class RegressionQuality(QualityCheck):
         return Measured(
             with_reference(now, old),
             basis=plural(len(s.y), "row"),
+            no_value={"mape": "all scored targets are zero"},
+            scored=len(s.y),
             compared=old is not None,
             unanswered=unanswered(ctx),
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
@@ -69,9 +76,17 @@ class RegressionQuality(QualityCheck):
         summary = f"RMSE is {fmt_value(found.metrics['rmse'])}"
         if found.compared:
             summary += f", against {fmt_value(found.metrics['reference_rmse'])} on the reference"
+        excluded = int(found.metrics["mape_excluded_rows"])
+        note = ""
+        if excluded:
+            note = (
+                f"MAPE uses {found.scored - excluded:,} of {found.scored:,} scored rows. "
+                f"Excluded {plural(excluded, 'zero target')}."
+            )
         return Shown(
             [
                 f"{summary}.",
+                note,
                 not_counted(found.unanswered, "prediction"),
                 not_counted(found.no_amount, "finite number as a label"),
             ],

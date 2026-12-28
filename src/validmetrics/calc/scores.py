@@ -207,6 +207,8 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         "max_error": size.max(),
         # Rows whose true value is zero have no percentage error. They are left out instead of
         # exploding.
+        "mape_coverage": some.mean(),
+        "mape_excluded_rows": (~some).sum(),
         "mape": (size[some] / np.abs(s.y[some])).mean() if some.any() else None,
         "r2": M.r2_score(s.y, s.pred) if len(s.y) > 1 else None,
         "bias": err.mean(),
