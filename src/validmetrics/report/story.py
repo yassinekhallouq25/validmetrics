@@ -8,7 +8,7 @@ from typing import NamedTuple, Optional
 
 from ..checks.model.base import ROWS
 from ..core import FAIL, INFO, PASS, SKIP, WARN, CheckResult, no_worse_than_reference
-from ..wording import listed, says, small
+from ..wording import listed, plural, says, small
 
 
 class _Score(NamedTuple):
@@ -51,10 +51,10 @@ def _main_point(results: list, pages: dict) -> list:
     if all(r.status in (INFO, SKIP) for r in results):
         return [why_not_judged(results)]
     status = {r.id: r.status for r in results}
-    if status.get("SchemaMatch") == FAIL:
-        return [
-            "Columns are missing. Fix that first, because every comparison below depends on it."
-        ]
+    schema = next((r for r in results if r.id == "SchemaMatch" and r.status == FAIL), None)
+    lost = _said_of_columns(schema, ("missing_columns", "changed_types")) if schema else ""
+    if lost:
+        return [f"{lost}. Fix that first, because every comparison below depends on it."]
     if FAIL in (status.get("LabelLeakage"), status.get("IdentifierLeakage")):
         return [
             "Something gives the label away. Fix that first: until then, good scores mean little."
@@ -79,11 +79,30 @@ def _main_point(results: list, pages: dict) -> list:
         return [_below_the_limit(poor, bool(moved))]
     if moved:
         return _drift_story(quality)
+    fresh = _said_of_columns(schema, ("new_columns",)) if schema else ""
+    if fresh:
+        return [f"{fresh}, which breaks your limit."]
     free = next((r for r in quality if r.status == INFO), None)
     if free:
         name = [free.name, free.id]
         return ["The scores of the model were not judged, because ", name, " has no limit yet."]
     return []
+
+
+def _said_of_columns(schema: CheckResult, metrics: tuple) -> str:
+    """What is wrong with the columns, by the limits that were broken: '1 column is missing'."""
+    broken = {c.metric for c in schema.conditions if c.status in (FAIL, WARN)}
+    words = {
+        "missing_columns": ("is missing", "are missing"),
+        "changed_types": ("has another type", "have another type"),
+        "new_columns": ("is new", "are new"),
+    }
+    said = []
+    for metric in metrics:
+        n = schema.metrics.get(metric)
+        if metric in broken and n:
+            said.append(f"{plural(n, 'column')} {words[metric][n > 1]}")
+    return "".join(listed(said))
 
 
 def _broken_limits(result: CheckResult) -> list:

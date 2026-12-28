@@ -234,6 +234,28 @@ def test_every_suite_gives_strict_json():
         rep.to_html(), rep.to_html(compact=True)
 
 
+@pytest.mark.parametrize(
+    "now, limits, first",
+    [
+        ({"new": 1}, {"new_columns": 0}, "1 column is new, which breaks your limit."),
+        ({"a": None}, {}, "1 column is missing. Fix that first"),
+        ({"a": None, "b": None}, {}, "2 columns are missing. Fix that first"),
+        ({"a": "x"}, {"changed_types": 0}, "1 column has another type. Fix that first"),
+        ({"a": None, "b": "x", "new": 1}, {}, "1 column is missing and 1 column has another type."),
+        ({"new": 1}, {"new_columns": 1}, "The scores of the model were not judged"),
+    ],
+)
+def test_the_story_tells_what_is_wrong_with_the_columns(now, limits, first):
+    schema, before = vm.SchemaMatch(), frame(300).assign(p=lambda d: d["y"])
+    for metric, most in limits.items():
+        schema.expect(metric, vm.lte(most))
+    current = before.assign(**{c: v for c, v in now.items() if v is not None})
+    current = current.drop(columns=[c for c, v in now.items() if v is None])
+    suite = vm.Suite("Mine", [schema, vm.ClassificationQuality().without_defaults()])
+    rep = suite.run(ds(current, prediction="p"), ds(before, prediction="p"))
+    assert told(rep._payload()["story"]).startswith(first)
+
+
 def test_the_story_and_the_checks_agree_on_a_drop():
     checks = [vm.ClassificationQuality(), vm.RegressionQuality(), vm.MultilabelQuality("y", "p")]
     assert {c.id for c in checks} == set(QUALITY)
