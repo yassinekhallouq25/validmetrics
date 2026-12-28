@@ -140,6 +140,13 @@ def test_a_few_probabilities_do_not_speak_for_all_rows(check):
     assert about_rows.status == ("warn" if check is vm.Calibration else "pass")
 
 
+def test_what_to_do_when_the_score_is_fine_and_answers_are_missing():
+    check = vm.ClassificationQuality().expect("roc_auc", vm.gte(0.9))
+    assert "why these rows got no answer" in check.run(rated(400, 10)).advice
+    poor = check.expect("f1", vm.gt(1)).run(rated(400, 10))
+    assert poor.status == "fail" and poor.advice == check.advice  # which is about the model
+
+
 def test_which_rows_a_limit_needs():
     """One on a score of classes needs predictions, and one on ROC AUC needs probabilities too."""
     few = rated(400, 10)

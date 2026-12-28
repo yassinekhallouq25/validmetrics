@@ -6,7 +6,7 @@ from typing import Optional
 
 import numpy as np
 
-from ...core import WARN, Check, Condition, Measured, gte
+from ...core import FAIL, WARN, Check, Condition, Measured, gte
 from ...data.predictions import NEARLY_ALL
 
 # How many rows stand behind a score, under the same names in every check that has one.
@@ -24,6 +24,10 @@ ROWS = {
 }
 PREDICTION = ("prediction_coverage", "missing_predictions")
 PROBA = ("proba_coverage", "missing_probas")
+NO_ANSWER = (
+    "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "
+    "Until then, the scores say nothing about them, and they are often the hard ones."
+)
 
 
 def rows_behind(
@@ -58,6 +62,14 @@ class ModelCheck(Check):
     """About the answers of a model, or about the model itself."""
 
     group = "Model"
+
+    def evaluate(self, ctx):
+        res = super().evaluate(ctx)
+        broken = {c.metric for c in res.conditions if c.status in (FAIL, WARN)}
+        # What a check advises about a bad score is no help when only the answers are missing.
+        if broken and broken <= {*PREDICTION, *PROBA} and res.advice == self.advice:
+            res.advice = NO_ANSWER
+        return res
 
     def _limited(self) -> set:
         """The scores that have a limit of yours. The number of rows behind them is no score."""

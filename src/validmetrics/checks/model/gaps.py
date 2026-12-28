@@ -9,7 +9,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, eq, lte
 from ...display import blocks as B
 from ...display.examples import Rows
 from ...wording import fmt_value, says
-from .base import ModelCheck
+from .base import NO_ANSWER, ModelCheck
 
 
 class MissingPredictions(ModelCheck):
@@ -18,11 +18,7 @@ class MissingPredictions(ModelCheck):
     weight = 8
     certain = True
     question = "Does every row have a prediction?"
-    advice = (
-        "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "
-        "Until then, the scores say nothing about them, and they are often the hard ones. Correct "
-        "labels that can't be used at their source."
-    )
+    advice = f"{NO_ANSWER} Correct labels that can't be used at their source."
     requires = ("predictions",)
     finds_rows = True
     labels = {
