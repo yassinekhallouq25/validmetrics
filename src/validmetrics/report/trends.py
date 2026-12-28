@@ -111,8 +111,8 @@ def _shorter(names: list, most: int = 4) -> list:
 
 def _trend_page(seen: dict, ticks: list, called: Names) -> dict:
     """The page of one check. ``seen`` maps the number of a run to the check's result in it."""
-    last = seen[max(seen)]
-    is_news = _step(seen, len(ticks) - 1) > 0
+    when = max(seen)
+    last, is_news = seen[when], _step(seen, len(ticks) - 1) > 0
     judged: dict = {}
     for c in last["conditions"]:
         judged.setdefault(c["metric"], []).append(as_condition(c))
@@ -121,13 +121,16 @@ def _trend_page(seen: dict, ticks: list, called: Names) -> dict:
         k: _chart(k, seen, last["labels"].get(k), judged.get(k), ticks, called) for k in names
     }
     ordered = sorted(charts, key=lambda k: k not in judged)  # judged metrics first
+    if when < len(ticks) - 1:  # its charts stay, and what it said then is no result of today
+        said = f"Not in the latest run. On {ticks[when]}: {last['summary']}"
+        last = {**last, "status": SKIP, "summary": said, "metrics": {}, "conditions": []}
     latest = CheckResult(
         last["id"],
         last["name"],
         last["group"],
         last["status"],
         metrics=last["metrics"],
-        conditions=[c for group in judged.values() for c in group],
+        conditions=[as_condition(c) for c in last["conditions"]],
     )
     limits = gauges(latest)
     runs = {

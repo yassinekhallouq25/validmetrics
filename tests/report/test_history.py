@@ -62,6 +62,23 @@ def test_trends_say_what_changed(tmp_path):
     assert said[2] == ["Nothing changed since 02 Jan.", set()]
 
 
+def test_a_check_that_was_not_in_the_latest_run_has_no_result(tmp_path):
+    """It was taken out of the suite, or the last batch was empty. What it said before is old."""
+    hist = vm.History(tmp_path)
+    for day, values in ((1, dict(size=0, gaps=2)), (2, dict(size=0, gaps=2)), (3, dict(size=1))):
+        report = vm.Suite("Daily", [gate(k, v) for k, v in values.items()]).run(frame01(50))
+        hist.add(report, at=datetime(2026, 1, day, tzinfo=timezone.utc))
+        size, gaps = hist._payload("Daily")["checks"]
+        assert size["status"] == report["size"].status and size["gauges"]
+        assert (gaps["status"] == "fail") == (day < 3)
+    assert gaps["status"] == "skip" and not (gaps["gauges"] or gaps["metrics"] or gaps["tag"])
+    assert gaps["summary"].startswith("Not in the latest run. On 02 Jan: ")
+    runs, chart = gaps["blocks"]
+    assert runs["statuses"] == ["fail", "fail", None]
+    assert chart["series"][0]["points"] == [[0, 2], [1, 2]] and len(chart["x_labels"]) == 3
+    assert chart["bands"]  # what it was judged by then
+
+
 def test_a_second_run_for_a_date_takes_the_place_of_the_first(tmp_path):
     hist, day = vm.History(tmp_path), pd.Timestamp("2026-06-01", tz="UTC")
     gaps = frame01().assign(a=None)
