@@ -8,6 +8,7 @@ import json
 import math
 import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -195,3 +196,31 @@ def test_messages_tell_what_is_open_whatever_comes_late_or_gets_lost(events):
         for day in sorted(last):
             in_order = monitor.check(batches[last[day]], at=f"2026-01-0{day}")
         assert in_order.unresolved == results[-1].unresolved and not in_order.late
+
+
+TEXTS = st.text(max_size=5) | st.sampled_from(["checked", "open", "BatchSize"])
+JSON = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats() | TEXTS,
+    lambda inside: st.lists(inside, max_size=3) | st.dictionaries(TEXTS, inside, max_size=3),
+    max_leaves=5,
+)
+ZONES = st.none() | st.timedeltas(timedelta(hours=-23), timedelta(hours=23)).map(timezone)
+TIMES = st.builds(lambda when, zone: when.replace(tzinfo=zone).isoformat(), st.datetimes(), ZONES)
+KNOWN = st.dictionaries(TEXTS, JSON | st.lists(TEXTS, min_size=2, max_size=2), max_size=3)
+RECEIPTS = JSON | st.fixed_dictionaries({}, optional=dict(checked=JSON | TIMES, open=JSON | KNOWN))
+
+
+@given(RECEIPTS)
+def test_no_receipt_silences_an_alert(receipt):
+    """Whatever the file about a destination holds, a new alert gets there, and only once."""
+    fine, sent = pd.DataFrame({"x": np.zeros(120)}), []
+    with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(messages, "_post", lambda result, webhook, link: sent.append(result) or True)
+        monitor = vm.Monitor(fine, history=folder, suite=vm.Suite("Daily", [vm.BatchSize()]))
+        assert not messages.to_slack(monitor.check(fine, at="2026-01-01"), "https://example.com/h")
+        (path,) = (p for p in Path(folder).glob(".delivery-*") if not p.suffix)
+        path.write_text(json.dumps(receipt), encoding="utf8")
+        broken = monitor.check(fine.iloc[:0], at="2026-01-02")
+        for is_new in (True, False):
+            assert messages.to_slack(broken, "https://example.com/h") == is_new
+    assert [a.name for a in sent[0].alerts] == ["Batch size"]
