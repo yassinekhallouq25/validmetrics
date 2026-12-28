@@ -73,6 +73,8 @@ class MultilabelQuality(ModelCheck):
 
     def __init__(self, label: str, prediction: str, sep: Optional[str] = None):
         super().__init__()
+        if label == prediction:
+            raise ValueError("Use different columns for the label and prediction")
         self.label, self.prediction, self.sep = label, prediction, sep
 
     def default_conditions(self, found):

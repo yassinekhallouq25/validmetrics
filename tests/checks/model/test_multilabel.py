@@ -35,3 +35,8 @@ def test_a_label_without_a_row_has_no_recall():
 def test_numbers_as_labels():
     df = pd.DataFrame({"y": [[1, 2], [3]] * 50, "p": [[1.0, 2.0], [3.0]] * 50})
     assert vm.MultilabelQuality("y", "p").run(df).metrics["f1"] == 1
+
+
+def test_the_same_column_twice():
+    with pytest.raises(ValueError, match="different columns"):
+        vm.MultilabelQuality("y", "y")
