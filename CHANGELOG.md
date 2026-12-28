@@ -1,5 +1,67 @@
 # Changes
 
+## 0.14.3
+
+Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite or missing, a reference with nothing to compare with, batches that come late, messages that get lost. There are no new checks. On ordinary data, all verdicts are the same as before.
+
+**If your model leaves out some rows, make your `Reference` again.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass.
+
+**No answer is not a good answer**
+
+- `ModelComparison` could put a model first that had no answer at all: with a threshold, a missing probability counted as the negative class. The same happened to a model whose score was no number. Both are left out now, with the reason.
+- `MissingPredictions` said that every row has a prediction when a model returned a list with `nan` between its texts. It also warns now when a prediction is the text "nan", which `astype(str)` makes of a gap.
+- `FeatureImportance` named the most important feature of a model that never answered. Now it only looks at rows with an answer.
+- `TrainingCurve` passed a boosted model that has no number for some rows after its last rounds.
+- When the reference had no predictions, `MultilabelQuality` was skipped, even with every label of the batch wrong. Now only the comparison is missing.
+
+**A few rows don't speak for all**
+
+- With 200 predictions and two probabilities, a limit on ROC AUC held and `Calibration` passed. `MultilabelQuality` passed on one right answer when the other 99 rows had no prediction.
+- Where a score is judged, by your limit or against the reference, 95% of the rows with a label have to be behind it now, or the check warns. To allow more: `.expect("prediction_coverage", vm.gte(0.8))`.
+- All checks that score rows say how many have no prediction, and tell how many are behind their score, under the same names: `evaluated_rows`, `prediction_coverage`, `proba_coverage` and others. [What a pass covers](docs/CHECKS.md#what-a-pass-covers) has the list.
+- `PredictionDrift` was skipped when a batch came without probabilities, although it had predictions. It compares the predicted classes then.
+- Rows whose true value is 0 have no percentage error, so a limit on `mape` could rest on a single row. It warns about them now.
+- `SampleSize` looks at the size of the reference too.
+
+**No pass without a number**
+
+- A score of your own that came out infinite, such as after a division by zero, kept to a limit like `gte(0.99)`. That limit counts as not tested now, and the check warns. The result, the export and the page all say that there is no value.
+- An infinite cost hid the gap between two groups, so `GroupFairness` and `QualityOverTime` passed. Now it is an error that says what your function returned.
+- A limit on `relative_bias` goes by what was measured, also when chance could explain it.
+- A score of your own can't be called `f1`, or like any other number of its check. It took the place of the real one.
+
+**Alerts**
+
+- A message that didn't get through was lost. Now the next call sends it, each channel and address hears everything once, and "fine again" only goes to those who heard of the alert. The history has to be a folder for that.
+- A batch that came late sent old news, and the next one said that it was fine again. Now people hear of what is open after the latest batch. `result.late` says when one was late.
+- One new category hid every check that stopped with an error, also when the reason was a mistake in your own function. A broken batch only explains errors that are about the same thing now.
+- An alert stays open while its check is skipped, or was fine only once. `result.pending` names those, and `raise_if_alert(include_pending=True)` stops for them too.
+- After one batch dated 2099, `overdue()` would have said nothing until then. A batch whose date can't be yet counts for the day it was checked. In `BatchDates`, one row from 2099 no longer makes an old batch look new.
+- Two jobs can use the same folder: the second one waits. A file in there that can't be read stops the monitor, because an open alert could be in it.
+
+[Send alerts to people](docs/PRODUCTION.md#send-alerts-to-people) explains the rest.
+
+**What stopped a check, or counted wrongly**
+
+- A report stopped when a model of amounts only returned `nan`, or had `None` among its amounts. A `pd.NA` among probabilities stopped every check on predictions.
+- A missing value and the text "(missing)" were one category. `GroupFairness` took them for the same group, and a change from one to the other was no drift.
+- An infinite number or a list in a feature stopped `GroupFairness` and `SegmentHeatmap`. Such rows are a group of their own now. `SegmentHeatmap` also takes a column that is no feature.
+- With older versions of pandas, `QualityOverTime` stopped at thirty years of data. And it gave periods of less than a minute the same name.
+- In `MultilabelQuality`, a gap inside a list was a label called "None". And the result says so when 1 and "1" are both there: they count as the same label, [as in all checks](docs/GUIDE.md#good-to-know).
+- `ThresholdExplorer` only tried 0, 0.01, 0.02 and so on. Now it finds the best threshold among all probabilities.
+- `ConflictingLabels` took a missing prediction for another class.
+- A batch with a single class has a log loss now, and `StatisticsChange` shows the averages of a column that was constant before.
+
+**The report says what is**
+
+- Accuracy that fell from 100% to 0% "got worse by 298.5%". `QualityOverTime` now gives the first and the last period, and how many percentage points are between them. Its limits judge what they did before.
+- The overview no longer says that columns are missing when there is a new one, or that a score was about the same on the reference when it went from 0.00 to 0.95.
+- With `control`, `GroupFairness` said that accuracy is 100% for every group when it was 0% for all of them at another level.
+- With more than 15 classes, the confusion matrix has a column for all other predictions, so that each row adds up.
+- `RegressionErrors` could list an error under the wrong direction when there were few.
+
+**If you change the package:** `tests/test_any_data.py` and `tests/test_any_model.py` say what has to hold for any data and any model, and look for something that breaks it. They need Hypothesis, which `pip install -e ".[dev]"` brings.
+
 ## 0.14.2
 
 This version has no new checks. It is the result of a search for mistakes in the whole package.
