@@ -84,6 +84,10 @@ class Monitor:
                the same date again takes the place of the first time
         about: what to remember about this run, such as the version of the model
         """
+        with self.history.exclusive():
+            return self._check(batch, at, about)
+
+    def _check(self, batch, at, about):
         if isinstance(batch, pd.DataFrame) and batch.empty:
             now = self.reference.dataset.with_df(self.reference.dataset.df.iloc[:0])
         else:

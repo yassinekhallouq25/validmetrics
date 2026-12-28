@@ -182,3 +182,10 @@ def test_a_history_that_cannot_be_read(tmp_path):
     (tmp_path / "bad.json").write_text("{")
     with pytest.raises(ValueError, match="bad.json"):
         monitor.check(data)
+
+
+def test_two_runs_at_once(tmp_path):
+    data = frame01(200)
+    monitor = vm.Monitor(data, suite=vm.Suite("Gaps", [vm.MissingValues()]), history=tmp_path)
+    with monitor.history.exclusive(), pytest.raises(RuntimeError, match="busy"):
+        monitor.check(data)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import warnings
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
@@ -27,6 +29,25 @@ class Folder:
 
     def __str__(self) -> str:
         return str(self.path)
+
+    @contextmanager
+    def exclusive(self, name):
+        """Reject overlapping writers. The OS releases the lock even after a crash."""
+        self.path.mkdir(parents=True, exist_ok=True)
+        with (self.path / name).open("a+b") as handle:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise RuntimeError(f"History busy: {self.path}. Retry.") from exc
+            yield
 
     def write(self, name: str, text: str) -> Path:
         """One new file, also when two runs share a name."""
@@ -80,6 +101,11 @@ class History:
     def __init__(self, store):
         """store: a folder, or something else that keeps texts (see ``Folder``)"""
         self.store = store if hasattr(store, "write") and hasattr(store, "read") else Folder(store)
+
+    def exclusive(self):
+        if isinstance(self.store, Folder):
+            return self.store.exclusive(".monitor.lock")
+        return nullcontext()
 
     # ---- storing ----
 
