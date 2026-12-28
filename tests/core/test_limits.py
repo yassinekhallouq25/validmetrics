@@ -68,6 +68,16 @@ def test_a_limit_gives_way_to_what_is_usual(op, usual, fine, bad, text):
     assert judge(limit, {"v": bad[0]}, "V", "pct").text.startswith(text)
 
 
+def test_a_limit_on_a_number_of_the_reference():
+    good = ds(frame(200).assign(p=lambda d: d["y"]), prediction="p")
+    check = vm.ClassificationQuality().expect("reference_f1", vm.gte(0.9))
+    assert check.run(good, good).status == "pass"
+    alone = check.run(good)
+    assert alone.status == "warn" and "reference could not be tested, because" in alone.summary
+    typo = vm.ClassificationQuality().expect("reference_f2", vm.gte(0.9)).run(good, good)
+    assert typo.status == "error" and "No metric named 'reference_f2'" in typo.summary
+
+
 def test_noise_that_is_not_finite_makes_no_room():
     """Otherwise any score would be within it."""
     for noise in (np.inf, np.nan):

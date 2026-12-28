@@ -307,8 +307,8 @@ class Check:
         """(condition, its result) for every limit that can be tested. One of yours that can't be
         is there too, and says why."""
         custom, metrics = {c.metric for c in self._custom}, found.metrics
-        # Such as the F1 of a class that only the reference has.
-        gone = {c for c in custom if c not in metrics and f"reference_{c}" in metrics}
+        # Such as the F1 of a class that only the reference has, or one of the reference without it.
+        gone = {c for c in custom if c not in metrics and _of_the_other_side(c) in metrics}
         metrics = {**metrics, **dict.fromkeys(gone)}
         base = self.default_conditions(found) if self._use_defaults else []
         out = []
@@ -340,6 +340,12 @@ class Check:
                 start = "" if self._is_yours(c) else "{check}"
                 lines.append(f"{start}.expect({source(metric)}, vm.{op}{severity})")
         return "\n".join(lines)
+
+
+def _of_the_other_side(metric: str) -> str:
+    """The name of the same number on the other dataset."""
+    name = metric.removeprefix("reference_")
+    return f"reference_{metric}" if name == metric else name
 
 
 def _untested(conditions: Sequence[ConditionResult]) -> list:
