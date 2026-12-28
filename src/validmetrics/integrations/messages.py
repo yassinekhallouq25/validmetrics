@@ -13,11 +13,12 @@ import ssl
 from contextlib import contextmanager
 from dataclasses import replace
 from email.message import EmailMessage
-from typing import Optional, Sequence, Union
+from typing import Iterator, Optional, Sequence, Union
 from urllib import request
 from urllib.error import URLError
 
 from ..monitoring import Watched
+from ..monitoring.alerts import is_watched
 from ..report.history import Folder
 from ..report.locks import alone
 
@@ -25,41 +26,38 @@ WAIT = 15  # seconds
 
 
 @contextmanager
-def _delivery(result, destination, always):
-    """Keep the last successfully sent incident state per suite and destination."""
+def _delivery(result: Watched, destination: list, always: bool) -> Iterator[Optional[Watched]]:
+    """What to tell a destination, or None when there is nothing new for it.
+
+    A folder keeps a receipt for each one: the alerts that were open when a message last got there.
+    So a message that fails is sent again, nobody hears the same twice, and an alert is only said
+    to be over where it was told.
+    """
     store = result._store
     if not isinstance(store, Folder):
         yield result if always or result.is_news else None
         return
     token = json.dumps([result.report.name, destination]).encode()
-    name = ".delivery-" + hashlib.sha256(token).hexdigest()
+    name = ".delivery-" + hashlib.sha256(token).hexdigest()  # a webhook is a secret
     receipt = store.path / name
     with alone(store.path / (name + ".lock")):
-        previous = json.loads(receipt.read_text(encoding="utf8")) if receipt.exists() else None
-        current = {key: list(value) for key, value in result.unresolved.items()}
-        if (
-            not always
-            and previous is not None
-            and (result._at < previous["at"] or current == previous["open"])
-        ):
+        told = {"at": "", "open": {}}
+        if receipt.exists():
+            told = json.loads(receipt.read_text(encoding="utf8"))
+        before, now = told["open"], {key: list(since) for key, since in result.unresolved.items()}
+        is_old = result._at < told["at"]
+        # Of a check that was taken out of the suite, nobody can say that it is fine again.
+        over = [k for k in before if k not in now and is_watched(k, result._watched)]
+        news = over or any(before.get(k) != since for k, since in now.items())
+        if always or news and not is_old:
+            alerts = [replace(a, is_new=before.get(a.key) != now.get(a.key)) for a in result.alerts]
+            yield replace(result, cleared=[before[k][0] for k in over], alerts=alerts)
+        else:
             yield None
-            return
-        if not always and previous is None and not current:
-            yield None
-            return
-        # A destination can miss an opening or a recovery. Report only changes
-        # relative to the incidents that this destination actually received.
-        delivered = previous["open"] if previous else {}
-        closed = [v[0] for k, v in delivered.items() if k not in current]
-        alerts = [
-            replace(a, is_new=delivered.get(a.key) != current.get(a.key)) for a in result.alerts
-        ]
-        yield replace(result, cleared=closed, alerts=alerts)
-        # A failed send raises at yield and leaves the previous receipt untouched.
-        if previous is None or result._at >= previous["at"]:
-            pending = store.path / (name + ".tmp")
-            pending.write_text(json.dumps({"at": result._at, "open": current}), encoding="utf8")
-            pending.replace(receipt)
+        if not is_old and now != before:  # not when sending failed, because that stops at yield
+            part = store.path / (name + ".tmp")
+            part.write_text(json.dumps({"at": result._at, "open": now}), encoding="utf8")
+            part.replace(receipt)
 
 
 def to_slack(result: Watched, webhook: str, link: str = "", always: bool = False) -> bool:

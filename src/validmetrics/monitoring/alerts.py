@@ -8,9 +8,10 @@ fine several times in a row. Otherwise a value close to its limit would make new
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from ..core import ERROR, FAIL, INFO, SKIP
 
@@ -50,10 +51,16 @@ def active(runs: List[dict], after: int = 2) -> List[Alert]:
     return alert_state(runs, after)[0]
 
 
-def alert_state(runs, after):
-    """Derive active, cleared and unresolved incidents in one history traversal."""
+def alert_state(runs: List[dict], after: int, watched: Optional[set] = None) -> tuple:
+    """(the alerts, the names of those that are over, {check: (name, since when)} of all that are
+    open), at the latest of these runs.
+
+    watched: the checks that are still in the suite. Nobody can tell about any other
+    """
     found, closed, opened = [], [], {}
     for c, story in _stories(runs, after):
+        if watched is not None and not is_watched(c["key"], watched):
+            continue
         if story.is_open:
             opened[c["key"]] = (c["name"], story.since)
         elif story.changed:
@@ -63,11 +70,6 @@ def alert_state(runs, after):
             told = c["key"], c["name"], c["summary"], weight, story.failed, since
             found.append(Alert(*told, is_new=story.changed))
     return sorted(found, key=lambda a: (-a.weight, -a.runs, a.name)), closed, opened
-
-
-def unresolved(runs: List[dict], after: int = 2) -> dict:
-    """Open incidents, including those recovering or absent from the latest batch."""
-    return alert_state(runs, after)[2]
 
 
 def cleared(runs: List[dict], after: int = 2) -> List[str]:
@@ -121,6 +123,12 @@ def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
         for key in stories.keys() - {c["key"] for c in run["checks"]}:
             stories[key].changed = False
     return [(c, stories[c["key"]]) for c in latest.values()]
+
+
+def is_watched(key: str, watched: set) -> bool:
+    """Whether this check of a report is one of these. When a suite has two with the same name, the
+    report calls the second one 'Outliers (2)'. That can also be a name of yours."""
+    return key in watched or re.sub(r" \(\d+\)$", "", key) in watched
 
 
 def _day(when: datetime) -> str:

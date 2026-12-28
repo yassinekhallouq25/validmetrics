@@ -177,6 +177,16 @@ def test_an_alert_waits_for_its_recovery(tmp_path):
     assert monitor.check(data, at="2025-01-04").cleared
 
 
+@pytest.mark.parametrize("names", [["Gaps (2)"], ["Gaps", "Gaps"]])
+def test_a_check_with_a_number_behind_its_name(tmp_path, names):
+    """The report calls the second of two "Gaps (2)". One check alone can have that name as well."""
+    data = frame01(200)
+    suite = vm.Suite("Mine", [vm.MissingValues().named(name) for name in names])
+    monitor = vm.Monitor(data, suite=suite, history=tmp_path, after=1)
+    found = monitor.check(data.assign(a=float("nan")))
+    assert len(found.alerts) == len(names) and "Gaps (2)" in found.unresolved
+
+
 def test_a_history_that_cannot_be_read(tmp_path):
     data = frame01(200)
     monitor = vm.Monitor(data, suite=vm.Suite("Gaps", [vm.MissingValues()]), history=tmp_path)

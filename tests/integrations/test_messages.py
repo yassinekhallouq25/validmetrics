@@ -129,3 +129,29 @@ def test_recovery_only_reaches_destinations_that_received_opening(tmp_path, monk
     assert messages.to_slack(recovered, HOOK + "2")
     assert "Fine again" in json.loads(post.call_args.args[0].data)["text"]
     assert post.call_count == 3
+
+
+def test_a_check_that_left_the_suite_is_not_said_to_be_fine(tmp_path, monkeypatch):
+    data, sent = frame01(200), []
+
+    def post(call, timeout):
+        sent.append(json.loads(call.data)["text"])
+        return MagicMock()
+
+    monkeypatch.setattr(messages.request, "urlopen", post)
+
+    def check(day, batch, *checks):
+        suite = vm.Suite("Mine", [vm.BatchSize(), *checks])
+        result = vm.Monitor(data, history=tmp_path, suite=suite).check(batch, at=day)
+        messages.to_slack(result, HOOK)
+        return result
+
+    gaps = data.assign(a=float("nan"))
+    for day in ("2026-01-01", "2026-01-02"):
+        check(day, gaps, vm.MissingValues())
+    assert len(sent) == 1 and "Missing values (2 failures" in sent[0]
+    skipped = check("2026-01-03", data.iloc[:0], vm.MissingValues())  # an empty batch
+    assert skipped.pending == ["Missing values"] and "Still unresolved: Missing values" in sent[1]
+    later = [check(f"2026-01-0{n}", data) for n in (4, 5)]
+    assert [r.pending for r in later] == [[], []]
+    assert len(sent) == 3 and "Fine again: Batch size" in sent[2] and "Missing" not in sent[2]

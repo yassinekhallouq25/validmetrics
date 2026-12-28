@@ -113,12 +113,9 @@ class Monitor:
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
-        return Watched(
-            report,
-            *alert_state(runs, self.after),
-            self.history.store,
-            runs[-1]["at"],
-        )
+        watched = {c.key for c in self.suite.checks}
+        state = alert_state(runs, self.after, watched)
+        return Watched(report, *state, self.history.store, runs[-1]["at"], watched)
 
     def overdue(self, now=None) -> str:
         """A sentence when the next batch should be here by now, and empty when all is well. Run
@@ -175,6 +172,8 @@ class Watched:
     report:  every check, as from ``Suite.run``
     alerts:  what needs someone now, the most serious first
     cleared: the names of checks that had an alert in the batch before, and are fine again
+    unresolved: {check: (its name, since when)} for all alerts that are open, also when the check
+             was skipped this time or was fine only once
     """
 
     report: Report
@@ -183,6 +182,7 @@ class Watched:
     unresolved: dict = field(default_factory=dict)
     _store: Any = field(default=None, repr=False)
     _at: str = ""
+    _watched: set = field(default_factory=set, repr=False)  # the checks of the suite
 
     @property
     def pending(self) -> List[str]:
