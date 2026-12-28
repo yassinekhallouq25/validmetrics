@@ -288,7 +288,8 @@ def has_link() -> Rule:
 
 
 def equals(other: str) -> Rule:
-    """The value equals another column. A missing value there counts as different."""
+    """The value is exactly that of another column. A missing value there counts as different, and
+    so does 0.1 when one of them is stored with 32 bits."""
     return _pairs(f"equals {other}", other, _is_same)
 
 

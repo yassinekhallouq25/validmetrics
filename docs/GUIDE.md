@@ -425,7 +425,8 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 - What only looks like a mix-up gives a warning, and the report repeats it on top: probabilities that seem to belong to another class, a label that holds both 1 and "1", and amounts that are stored as text. `report.doubts` has them too.
 - A class goes by its name, however it is stored: 1, 1.0 and "1" are the same one, also when the label has one of them and the prediction another. In a label of two classes, so are True and 1. A file or a database often changes the type of a column on the way.
 - When you predict an amount, no score counts a label such as "unknown" or infinity. You get a warning that says how many there are, and `MissingPredictions` keeps them apart from rows whose label has not arrived yet.
-- Dates without a time zone count as UTC, so dates from different time zones compare as they should.
+- Dates without a time zone count as UTC, so dates from different time zones compare as they should. `RowOverlap` compares times to the microsecond, because many files keep no more than that.
+- Two numbers that only differ in the last digit, such as 0.1 + 0.2 and 0.3, count as the same one when a column is compared with the reference. Whole numbers and `rules.equals` are exact.
 - Reports contain column names, category values, distributions, some example rows, and up to 400 random rows of each dataset as dots in plots. Treat them like the data they describe. `examples=False` leaves out the rows and the dots, not the rest.
 - 300,000 rows with 39 features take under a minute for the full suite on two CPU cores.
 - It is for tables only. There are no checks for whole texts, images or rankings.
