@@ -55,7 +55,8 @@ class Predictions:
         return self._model is not None or ds.prediction is not None or ds.proba is not None
 
     def raw(self, which: str = "current") -> tuple:
-        """(predictions, probabilities or None) for every row, labelled or not."""
+        """(predictions, probabilities or None) for every row, labelled or not. Where there is no
+        prediction, that is None for classes and nan for amounts."""
         return self._every_row(which)[:2]
 
     def there(self, which: str = "current") -> np.ndarray:
@@ -109,13 +110,13 @@ class Predictions:
 
         made_from: the probabilities that decided. A row without them has no prediction either
         """
-        said = np.ravel(said)
+        classify, said = self._target.task == "classification", np.ravel(said)
         there, pred = ~np.asarray(pd.isna(said), dtype=bool), self._target.comparable(said)
-        if self._target.task != "classification":
+        if not classify:
             there &= np.isfinite(pred)
         if made_from is not None:
             there &= np.isfinite(made_from).all(axis=1)
-        return pred, there
+        return np.where(there, pred, None if classify else np.nan), there
 
     # ---- one dataset ----
 

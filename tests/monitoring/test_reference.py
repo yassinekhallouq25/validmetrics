@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import frame01
+from samples import ds, frame, frame01
 
 
 def test_reference_keeps_what_a_batch_needs(tmp_path, model):
@@ -27,6 +27,32 @@ def test_reference_keeps_what_a_batch_needs(tmp_path, model):
         {k: v for k, v in vars(r.dataset).items() if k not in ("df", "given")} for r in (ref, back)
     )
     assert ours == theirs
+
+
+class Partly:
+    """A model that has no answer for the group x."""
+
+    classes_ = ["no", "yes"]
+
+    def predict_proba(self, X):
+        p = np.where(X["g"] == "x", np.nan, 1 / (1 + np.exp(-X["a"] - X["b"])))
+        return np.column_stack([1 - p, p])
+
+    def predict(self, X):
+        said = np.where(X["a"] + X["b"] > 0, "yes", "no").astype(object)
+        return np.where(X["g"] == "x", None, said)
+
+
+@pytest.mark.parametrize("threshold", [None, 0.5])
+def test_a_row_without_an_answer_stays_one(threshold):
+    """As a class of its own, it makes the scores before look so bad that a drop goes unnoticed."""
+    old, new = ds(frame(1000, seed=1)), ds(frame(400, seed=2))
+    kept = vm.Reference(old, Partly(), threshold=threshold).dataset
+    said = kept.df[kept.prediction]
+    assert {*said.dropna()} == {"no", "yes"} and said.isna().equals(old.df["g"] == "x")
+    suite = vm.Suite("Now and then", [vm.ClassificationQuality(), vm.PredictionDrift()])
+    direct, saved = (suite.run(new, r, Partly(), threshold=threshold) for r in (old, kept))
+    assert [r.metrics for r in direct.results] == [r.metrics for r in saved.results]
 
 
 def test_any_kind_of_column_survives(tmp_path):
