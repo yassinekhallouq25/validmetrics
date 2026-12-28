@@ -102,16 +102,19 @@ class GroupBy(Check):
 
     def _choose(self, group_of: dict) -> tuple:
         """(the groups to check, {any other: why not})."""
-        sizes, new = group_of["current"].value_counts(), []
+        sizes, new, gone = group_of["current"].value_counts(), [], []
         names, few = list(sizes.index[sizes >= self.min_rows]), sizes.index[sizes < self.min_rows]
-        if "reference" in group_of and {"reference", "reference_label"} & {*self.check.requires}:
-            known = {*group_of["reference"]}
-            new = [name for name in names if name not in known]
-            names = [name for name in names if name in known]
+        if "reference" in group_of:
+            known = group_of["reference"].value_counts()
+            gone = [name for name in known.index[known >= self.min_rows] if name not in sizes]
+            if {"reference", "reference_label"} & {*self.check.requires}:
+                new = [name for name in names if name not in known]
+                names = [name for name in names if name in known]
         most = "largest is" if self.max_groups == 1 else f"{self.max_groups} largest are"
         return names[: self.max_groups], {
             **dict.fromkeys(names[self.max_groups :], f"only the {most}"),
             **dict.fromkeys(new, "no rows in the reference"),
+            **dict.fromkeys(gone, "no rows in the current data"),
             **dict.fromkeys(few, f"fewer than {self.min_rows} rows"),
         }
 

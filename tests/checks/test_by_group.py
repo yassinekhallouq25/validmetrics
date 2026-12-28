@@ -70,6 +70,24 @@ def test_a_group_that_the_reference_never_had():
     assert res.status == "pass" and res.left_out == {"z": "no rows in the reference"}
 
 
+def test_a_group_that_is_no_longer_there():
+    """The others are fine, and that says nothing about a shop that sends no data any more."""
+    cur, ref = (frame(900, seed=s).drop(columns="y") for s in (1, 2))
+    ref.loc[:9, "g"], now = "rare", vm.Dataset(cur[cur["g"] != "z"], name="April")
+    by_group = vm.GroupBy(vm.FeatureDrift().only("a"), "g")
+    res = by_group.run(now, vm.Dataset(ref))
+    assert res.left_out == {"z": "no rows in April"}  # the rare one had only ten
+    assert "Not checked: z (no rows in April)." in res.summary
+    assert res.status == "pass" and res.metrics["coverage"] == 2 / 3
+    assert by_group.expect("coverage", vm.eq(1)).run(now, vm.Dataset(ref)).status == "fail"
+    alone = vm.GroupBy(vm.MissingValues(), "g").run(now, vm.Dataset(ref))
+    assert alone.metrics["coverage"] == 1  # a check that never looks at the reference
+    scored = [frame(900, seed=s).assign(p=lambda d: d["y"]) for s in (1, 2)]
+    sides = ds(scored[0].query("g != 'z'"), prediction="p"), ds(scored[1], prediction="p")
+    quality = vm.GroupBy(vm.ClassificationQuality(), "g").run(*sides)  # which needs none
+    assert quality.left_out == {"z": "no rows in the current data"}
+
+
 def test_groups_go_by_the_same_name_on_both_sides():
     """A gap turns whole numbers into 1.0 and 2.0."""
     cur, ref = (frame(900, seed=s).assign(g=np.arange(900) % 3) for s in (1, 2))

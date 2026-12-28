@@ -163,7 +163,7 @@ These checks go through several things, and can't always check all of them. The 
 | `QualityOverTime` | periods from the first label to the last | periods where fewer than 20 rows (`min_rows`) have a label and a prediction. They have no point in the chart, and their rows still count for the trend. Also the time before the first label and after the last one, when enough rows are from then |
 | `GroupFairness` | groups | groups where fewer than 30 rows (`min_rows`) have a label and a prediction, and those without another one to compare with. The rows of a small group still count for the average |
 | `ModelComparison` | models | models without a prediction for some of the rows, or whose score is no finite number |
-| `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
+| `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), those that only one side has, and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
 | `RowRules` | rules | rules for a column without any value |
 
 Rows without a label or a prediction don't count for a score. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `GroupFairness`, `WeakSegments`, `SegmentHeatmap` and `QualityOverTime` tell how many rows stand behind theirs, under the same names:
