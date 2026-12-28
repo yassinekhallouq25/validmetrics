@@ -27,9 +27,8 @@ def clean(obj: Any) -> Any:
     if isinstance(obj, (int, np.integer)):
         return int(obj)
     if isinstance(obj, (float, np.floating)):
-        short = float(f"{float(obj):.10g}")  # 1767225600.5 is a time
-        # Rounded, the largest number that there is would be infinite.
-        return next(filter(math.isfinite, (short, float(obj))), None)
+        value = float(obj)
+        return value if math.isfinite(value) else None
     return None if obj is None else mended(str(obj))
 
 
