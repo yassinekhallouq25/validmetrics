@@ -56,7 +56,7 @@ class Folder:
                 run = as_run(json.loads(path.read_text(encoding="utf-8")))
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ValueError(f"Unreadable history: {path} ({exc})") from exc
-            fields = ("key", "id", "status", "name", "certain")
+            fields = ("key", "id", "status", "name", "certain", "lacks")
             summary = {k: run[k] for k in ("at", "local", "name", "created", "tags") if k in run}
             summary["checks"] = [{k: c.get(k) for k in fields} for c in run["checks"]]
             meta = run.get("meta") or {}

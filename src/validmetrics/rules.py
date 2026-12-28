@@ -21,6 +21,7 @@ from .calc.dates import date_of, timestamps
 from .calc.storage import with_columns
 from .calc.text import LINK
 from .calc.values import EXACT, name_of
+from .errors import lacking
 from .wording import numbered
 
 
@@ -407,7 +408,7 @@ def judge(df: pd.DataFrame, rules: List[Listed]) -> pd.DataFrame:
     """One True/False/NA column per rule."""
     lost = [r.column for r in rules if r.column not in df.columns]
     if lost:
-        raise ValueError(f"Columns not found: {list(dict.fromkeys(lost))}")
+        raise lacking("column", f"Columns not found: {list(dict.fromkeys(lost))}")
     return pd.DataFrame({r.name: _judged(df, r) for r in rules}, index=df.index)
 
 

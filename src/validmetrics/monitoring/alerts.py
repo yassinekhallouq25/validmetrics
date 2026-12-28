@@ -16,6 +16,12 @@ from typing import List, Optional, Tuple
 from ..core import ERROR, FAIL, INFO, SKIP
 
 BAD = (FAIL, ERROR)
+# What a broken batch keeps other checks from: {what they lack: the checks that explain it}. Any
+# other error has a cause of its own.
+EXPLAINED = {
+    "column": ("SchemaMatch",),
+    "answers": ("SchemaMatch", "NewCategories", "NewMissingValues", "OutOfRange"),
+}
 
 
 @dataclass(frozen=True)
@@ -110,12 +116,13 @@ def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
     stories: dict = {}
     latest = {}
     for run in runs:
-        # Without a column, or without rows, other checks can't run. That is no news of its own.
-        explained = any(c["status"] == FAIL and c.get("certain") for c in run["checks"])
+        broken = {
+            c.get("id", "") for c in run["checks"] if c["status"] == FAIL and c.get("certain")
+        }
         for key in latest:
             latest[key] = {**latest[key], "status": SKIP}
         for c in run["checks"]:
-            status = SKIP if c["status"] == ERROR and explained else c["status"]
+            status = SKIP if c["status"] == ERROR and _explained(c, broken) else c["status"]
             latest[c["key"]] = {**c, "status": status}
             certain = bool(c.get("certain")) or status == ERROR
             at = run.get("local", run["at"])
@@ -123,6 +130,18 @@ def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
         for key in stories.keys() - {c["key"] for c in run["checks"]}:
             stories[key].changed = False
     return [(c, stories[c["key"]]) for c in latest.values()]
+
+
+def _explained(check: dict, broken: set) -> bool:
+    """Whether an error is no news of its own, because of what is broken in the same batch.
+
+    broken: the ids of the checks that failed, and not by chance
+    """
+    lacks = check.get("lacks")
+    if lacks is None:  # stored before 0.14.3, which did not say
+        return bool(broken)
+    kinds = {name.partition(".")[0] for name in broken}  # NewCategories.by.region is one as well
+    return not kinds.isdisjoint(EXPLAINED.get(lacks, ()))
 
 
 def is_watched(key: str, watched: set) -> bool:

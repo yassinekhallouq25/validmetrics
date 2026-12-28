@@ -126,7 +126,9 @@ class CheckResult:
     were broken, or sets a first one where a check has none. ``left_out`` has what could not be
     checked, and why. ``weak`` tells why a pass says little, such as too few rows of a class, and is
     empty otherwise. ``key`` is the name you gave the check, or else its id. In a report, no two
-    results have the same. ``certain`` says that a failure is never chance.
+    results have the same. ``certain`` says that a failure is never chance. ``lacks`` tells what an
+    error was about: a "column" that isn't there, or the "answers" of the model. It is empty when
+    the check itself went wrong.
     """
 
     id: str
@@ -153,6 +155,7 @@ class CheckResult:
     weak: str = ""
     key: str = ""
     certain: bool = False
+    lacks: str = ""
     names: Names = field(default_factory=Names, repr=False)  # what the texts call the datasets
 
     def __post_init__(self):

@@ -9,7 +9,7 @@ import pandas as pd
 
 from ..calc.scores import Chances, Scored
 from ..calc.values import in_order
-from ..errors import Unavailable
+from ..errors import Unavailable, lacking
 from ..wording import some
 from . import mixups
 from .dataset import Dataset
@@ -165,7 +165,9 @@ class Predictions:
             return getattr(self._model, method)(table)
         except Exception as e:
             given = f"a DataFrame with {some(table.columns)}"
-            raise ValueError(f"{method} failed on {given}: {type(e).__name__}: {e}") from e
+            # Such as a server that can't be reached, which has nothing to do with the data.
+            what = "" if isinstance(e, (OSError, MemoryError)) else "answers"
+            raise lacking(what, f"{method} failed on {given}: {type(e).__name__}: {e}") from e
 
     def _said_by_model(self, table: pd.DataFrame) -> np.ndarray:
         said = np.asarray(self._ask("predict", table)).ravel()

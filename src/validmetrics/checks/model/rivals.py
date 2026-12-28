@@ -22,7 +22,7 @@ from ...calc.scores import (
 )
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte
 from ...display import blocks as B
-from ...errors import Unavailable
+from ...errors import Unavailable, lacking
 from ...wording import fmt_value
 from .base import ModelCheck
 
@@ -194,7 +194,8 @@ class ModelComparison(ModelCheck):
             try:
                 answers[name] = ctx.with_model(m).predictions.answers(X)
             except Exception as e:
-                raise ValueError(f"The model {name!r} can't be compared. {e}") from e
+                why = f"The model {name!r} can't be compared. {e}"
+                raise lacking(getattr(e, "lacks", ""), why) from e
             speed[name] = (time.perf_counter() - start) / len(X) * 1e6
 
         score, score_rows = self._scorers(y, answers, classify)

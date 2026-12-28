@@ -202,3 +202,41 @@ def test_two_runs_at_once(tmp_path, monkeypatch):
     with monitor.history.exclusive(), pytest.raises(RuntimeError, match="busy"):
         monitor.check(data)
     assert len(monitor.history) == 0 and monitor.check(data).report.passed
+
+
+def test_an_error_of_its_own_is_not_hidden_by_a_broken_batch(tmp_path):
+    """A model can fail because of a new category. A bug in your cost function has another cause."""
+    data = frame01(600).assign(said=1)
+    new = data.assign(c=data["c"].where(data.index % 9 > 0, "unseen"))
+
+    def check(model=None, **settings):
+        role = {"prediction": "said"} if model is None else {}
+        train = vm.Dataset(data, "y", features=["a", "b", "c"], **role)
+        fair = vm.GroupFairness("c", **settings)
+        suite = vm.Suite("Mine", [vm.NewCategories(), vm.ClassificationQuality(), fair])
+        where = tmp_path / str(len(list(tmp_path.glob("*"))))
+        monitor = vm.Monitor(train, model=model, history=where, suite=suite)
+        Encoder.is_up = model is not offline
+        return monitor.check(new)
+
+    class Encoder:
+        is_up = True
+
+        def predict(self, X):
+            if not self.is_up:
+                raise ConnectionError("the server is down")
+            return X["c"].map({"x": 0, "y": 1, "z": 1}).astype(int)  # no whole number for a gap
+
+    offline = Encoder()
+    result = check(Encoder())
+    assert result.report["GroupFairness.c"].lacks == "answers" and names(result) == [
+        "NewCategories"
+    ]
+
+    def buggy(true, predicted, rows):
+        raise RuntimeError("no price today")
+
+    result = check(cost=buggy)
+    assert names(result) == ["GroupFairness.c", "NewCategories"]
+    assert "no price today" in result.message()
+    assert "ClassificationQuality" in names(check(offline))

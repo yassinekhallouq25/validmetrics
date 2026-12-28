@@ -11,7 +11,7 @@ from ...calc.values import name_of
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
-from ...errors import Unavailable
+from ...errors import Unavailable, lacking
 from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
 from .scoring import with_reference
@@ -105,7 +105,7 @@ class MultilabelQuality(ModelCheck):
         """(metrics, mistakes with each label, rows with a wrong one)."""
         lost = self._lost_columns(ds)
         if lost:
-            raise ValueError(f"Columns not found: {lost}")
+            raise lacking("column", f"Columns not found: {lost}")
         both = ds.df[[self.label, self.prediction]]
         df = both.dropna()
         if df.empty:

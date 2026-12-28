@@ -224,7 +224,7 @@ class Check:
         except Exception as e:  # one broken check must not lose the rest of the report
             message = str(e.args[0] if isinstance(e, KeyError) and e.args else e)
             res.status, res.summary = ERROR, f"{type(e).__name__}: {' '.join(message.split())}"
-            res.detail = traceback.format_exc()
+            res.detail, res.lacks = traceback.format_exc(), getattr(e, "lacks", "")
         if self._required:
             self._insist(res)
         res._use_names(ctx.names)

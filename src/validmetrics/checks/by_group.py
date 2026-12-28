@@ -26,7 +26,7 @@ from ..core.status import ONE
 from ..data import Context, Dataset
 from ..display import blocks as B
 from ..display.examples import Rows
-from ..errors import NotApplicable
+from ..errors import NotApplicable, lacking
 from ..wording import not_counted, plural, small
 
 
@@ -58,7 +58,7 @@ class GroupBy(Check):
         for side, ds in ctx.sides.items():
             if self.column not in ds.df.columns:
                 where = "the reference" if side == "reference" else "the current data"
-                raise ValueError(f"{where} has no column {self.column!r}")
+                raise lacking("column", f"{where} has no column {self.column!r}")
         group_of = {side: self._groups(ds) for side, ds in ctx.sides.items()}
         names, left_out = self._choose(group_of)
         results, behind = {}, np.zeros(len(ctx.current), dtype=bool)

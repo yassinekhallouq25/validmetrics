@@ -9,7 +9,7 @@ import pandas as pd
 
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
-from ...errors import Unavailable
+from ...errors import Unavailable, lacking
 from ...wording import fmt_value
 from .base import ModelCheck
 from .per_row import each_row, levels, yardstick
@@ -121,7 +121,7 @@ class GroupFairness(ModelCheck):
     def _levels_of(self, ctx, column) -> pd.Series:
         ds = ctx.current
         if column not in ds.df.columns:
-            raise ValueError(f"Column not found: {column!r}")
+            raise lacking("column", f"Column not found: {column!r}")
         # The rows with a prediction, by position, so that repeated index values are safe.
         s = ds.df[column][ctx.predictions.kept()]
         kind = ctx.kinds.get(column) or ds.kind(column)
