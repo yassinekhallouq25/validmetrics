@@ -104,10 +104,10 @@ GitHub runs the same on every push, on Linux and Windows, with the oldest and th
 
 The folders in `tests/` are those of the package, and each file of checks has its own file there. `samples.py` has the made-up data that several tests use, and `runs/` one real export of each version that stored something else than this one.
 
-`test_any_data.py` is of another kind. It says what has to hold for any data, such as "no pass without a number", and [Hypothesis](https://hypothesis.readthedocs.io) looks for data that breaks it: infinite numbers, lists in a column, a category called "(missing)", batches that come late. It tries the same few cases every time, so it never fails by chance. After a change to how data is read or judged, let it search for longer:
+`test_any_data.py` and `test_any_model.py` are of another kind. They say what has to hold for any data and any model, such as "no pass without a number", and [Hypothesis](https://hypothesis.readthedocs.io) looks for something that breaks it: infinite numbers, lists in a column, a category called "(missing)", batches that come late, a model with an answer for only some of the rows. They try the same few cases every time, so they never fail by chance. After a change to how data or answers are read or judged, let them search for longer:
 
 ```bash
-pytest tests/test_any_data.py --hypothesis-profile=thorough     # about ten minutes
+pytest tests/test_any_data.py tests/test_any_model.py --hypothesis-profile=thorough     # about 15 minutes
 ```
 
 ## Examples and pictures
