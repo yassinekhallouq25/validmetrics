@@ -90,3 +90,9 @@ def test_rows_without_an_id_or_a_date():
         for now, old, where in ((empty, ref, ""), (cur, empty, " of the reference")):
             res = check.run(ds(now, **roles), ds(old, **roles))
             assert res.status == "skip" and res.summary == f"No row{where} has {one}"
+
+
+def test_small_reference():
+    frame = pd.DataFrame({"x": range(1000)})
+    assert vm.SampleSize().run(frame, frame.head(1)).status == "warn"
+    assert vm.SampleSize().run(frame, frame).status == "pass"

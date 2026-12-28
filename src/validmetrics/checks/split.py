@@ -29,12 +29,16 @@ class SampleSize(SplitCheck):
     advice = "Collect more rows, or read every score here as a rough estimate."
     labels = {
         "rows": ("Rows", "int"),
+        "reference_size": ("Rows in the reference", "int"),
         "size_ratio": ("Size relative to the reference", "pct"),
         "error_margin": ("Uncertainty of a share measured on this data", "pct"),
     }
 
     def default_conditions(self, found):
-        return [Condition("rows", gte(100), WARN), Condition("size_ratio", gte(0.01), WARN)]
+        limits = [Condition("rows", gte(100), WARN), Condition("size_ratio", gte(0.01), WARN)]
+        if "reference_size" in found.metrics:
+            limits.append(Condition("reference_size", gte(100), WARN))
+        return limits
 
     def measure(self, ctx):
         n = len(ctx.current)
@@ -43,13 +47,17 @@ class SampleSize(SplitCheck):
             "size_ratio": n / len(ctx.reference) if ctx.reference else None,
             "error_margin": float(1.96 * 0.5 / np.sqrt(n)),
         }
+        if ctx.reference is not None:
+            metrics["reference_size"] = len(ctx.reference)
         return Measured(metrics, no_value={"size_ratio": "there is no reference"})
 
     def show(self, found):
         margin = fmt_value(found.metrics["error_margin"], "pct")
+        ref = found.metrics.get("reference_size")
+        extra = "" if ref is None else f" The reference has {ref:,} rows."
         return Shown(
-            f"With {found.metrics['rows']:,} rows, a share such as accuracy is known to within "
-            f"{margin} either way."
+            f"With {found.metrics['rows']:,} independent current rows, the approximate "
+            f"95% margin of error for a proportion is at most {margin}.{extra}"
         )
 
 

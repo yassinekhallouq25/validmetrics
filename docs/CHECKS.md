@@ -63,7 +63,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 | Check | Question | Default limits |
 |---|---|---|
-| `SampleSize` | Is there enough data on both sides to trust the results? | Rows: warns below 100; Size relative to the reference: warns below 1% |
+| `SampleSize` | Is there enough data on both sides to trust the results? | Current and reference sizes each warn below 100 rows when present; Size relative to the reference: warns below 1% |
 | `RowOverlap` | Do rows from the current data also appear in the reference? | Share of current rows also in the reference: warns if it is not 0%, fails above 5% |
 | `IndexOverlap` | Do the same IDs appear on both sides? | Share of current IDs also in the reference: warns if it is not 0%, fails above 1% |
 | `DateOverlap` | Does the current data start after the reference ends? | Share of current rows from before the reference ends: warns if it is not 0% |
