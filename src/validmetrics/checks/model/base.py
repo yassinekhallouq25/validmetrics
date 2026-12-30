@@ -85,6 +85,10 @@ class ModelCheck(Check):
         """The share of rows that counts for this score, such as 'roc_auc' or 'recall.yes'."""
         return self.rests_on
 
+    def _has_limit_on(self, metric: str) -> bool:
+        """Whether you set a limit on it yourself."""
+        return any(c.metric == metric for c in self._custom)
+
     def _on_most_rows(self, found: Measured, limits: Sequence = (), always: Sequence = ()) -> list:
         """What comes with a limit on a score: nearly all rows with a label have to count for it,
         because a few say nothing about the others. That goes for the reference too, when the limit

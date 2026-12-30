@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
+from scipy import stats as sps
 from sklearn import metrics as M
 
 from .values import counted_back, in_order, near_one, number_or_none
@@ -187,19 +188,45 @@ def _probability_scores(y: np.ndarray, proba: np.ndarray, classes: list) -> dict
     mixed = [k for k in range(len(classes)) if 0 < hits[:, k].sum() < len(y)]
     auc = {classes[k]: M.roc_auc_score(hits[:, k], proba[:, k]) for k in mixed}
     ap = {classes[k]: M.average_precision_score(hits[:, k], proba[:, k]) for k in mixed}
+    noise = {classes[k]: auc_noise(hits[:, k], proba[:, k]) for k in mixed}
     share = proba / np.clip(proba.sum(axis=1, keepdims=True), 1e-12, None)
     log_loss = -np.log(np.clip((share * hits).sum(axis=1), 1e-15, 1)).mean()
     if not mixed:
         return {"log_loss": log_loss}
     if len(classes) == 2:  # the positive one may not occur
         pos = classes[1]
-        return {"roc_auc": auc.get(pos), "average_precision": ap.get(pos), "log_loss": log_loss}
+        return {
+            "roc_auc": auc.get(pos),
+            "average_precision": ap.get(pos),
+            "log_loss": log_loss,
+            "noise.roc_auc": noise.get(pos),
+        }
     return {
         "roc_auc": np.mean(list(auc.values())),
         "average_precision": np.mean(list(ap.values())),
         "log_loss": log_loss,
+        # The same rows are behind all of them, so their luck does not cancel out.
+        "noise.roc_auc": np.mean(list(noise.values())),
         **{f"roc_auc.{c}": v for c, v in auc.items()},
     }
+
+
+def ranking(y: np.ndarray, proba: np.ndarray, classes: list) -> tuple:
+    """(ROC AUC, how much it varies by chance). It is None when there is nothing to rank."""
+    found = _probability_scores(y.astype(str), proba, classes)
+    return found.get("roc_auc"), found.get("noise.roc_auc")
+
+
+def auc_noise(yes: np.ndarray, p: np.ndarray) -> float:
+    """Standard error of the ROC AUC (DeLong): how much it would vary between such samples."""
+    a, b = p[yes], p[~yes]
+    if min(len(a), len(b)) < 2:
+        return 0.5  # one row of a class can be anywhere
+    ranks = sps.rankdata(np.concatenate([a, b]))
+    # For each row, the share of the other side that it is on the right side of.
+    of_yes = (ranks[: len(a)] - sps.rankdata(a)) / len(b)
+    of_no = 1 - (ranks[len(a) :] - sps.rankdata(b)) / len(a)
+    return float(np.sqrt(of_yes.var(ddof=1) / len(a) + of_no.var(ddof=1) / len(b)))
 
 
 def _rates(yes: np.ndarray, said: np.ndarray) -> dict:

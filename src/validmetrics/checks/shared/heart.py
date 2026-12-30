@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -11,7 +11,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from ...calc.drift import measure_drift
 from ...calc.encode import Unit, encode
 from ...calc.kinds import NUM
-from ...calc.scores import Scored, f1, f1_noise, regression_scores
+from ...calc.scores import Scored, f1, f1_noise, ranking, regression_scores
 from ...errors import Unavailable
 
 FEW = 100  # rows of the reference are too few to learn from one half and test on the other
@@ -36,7 +36,8 @@ def knows_by_heart(ctx, same_answers: bool = False) -> bool:
     except Unavailable:
         return False
     old, now = sides
-    if len(old.y) < FEW or not _dropped(old, now):
+    lost_order = _lost_order(old, now)
+    if len(old.y) < FEW or not (lost_order or _dropped(old, now)):
         return False
     X = encode(pd.concat([old.table, now.table], ignore_index=True), ctx.frames.kinds)
     half, end = len(old.y) // 2, len(old.y)
@@ -49,6 +50,8 @@ def knows_by_heart(ctx, same_answers: bool = False) -> bool:
     harder = after - before > max(least, 1.64 * np.hypot(some, more))
     if harder or now.loss(now.said)[0] >= now.loss(answers)[0]:
         return False
+    if lost_order and now.order()[0] <= now.order(_chances(tree, X.iloc[end:], now.classes))[0]:
+        return False
     return not (same_answers and _drifted(tree, X.iloc[half:end], X.iloc[end:]))
 
 
@@ -60,6 +63,8 @@ class _Side(NamedTuple):
     table: pd.DataFrame  # their features
     classify: bool
     seed: int
+    proba: Optional[np.ndarray] = None  # for all of these rows, or not at all
+    classes: tuple = ()
 
     @classmethod
     def of(cls, ctx, which: str) -> _Side:
@@ -72,7 +77,13 @@ class _Side(NamedTuple):
         y, said = s.y[some], s.pred[some]
         if classify:
             y, said = y.astype(str), said.astype(str)
+            if s.proba is not None and np.isfinite(s.proba).all():
+                return cls(y, said, table, classify, ctx.seed, s.proba[some], tuple(ctx.classes))
         return cls(y, said, table, classify, ctx.seed)
+
+    def order(self, proba: Optional[np.ndarray] = None) -> tuple:
+        """(ROC AUC of these probabilities, how much that varies), by default of the model's."""
+        return ranking(self.y, self.proba if proba is None else proba, list(self.classes))
 
     def loss(self, said: np.ndarray, rows: slice = slice(None)) -> tuple:
         """(how wrong these answers are, how much that varies by chance)"""
@@ -93,9 +104,29 @@ class _Side(NamedTuple):
 
 def _dropped(old: _Side, now: _Side) -> bool:
     """Whether the model does so much worse than before that a check of its quality could fail."""
-    (before, some), (after, more) = old.loss(old.said), now.loss(now.said)
-    least = 0.15 * (1 - before) if now.classify else 0.3 * before
-    return after - before > max(least, 2.33 * np.hypot(some, more))
+
+    def much_worse(measure) -> bool:
+        (before, some), (after, more) = measure(old, old.said), measure(now, now.said)
+        least = 0.15 * (1 - before) if now.classify else 0.3 * before
+        return after - before > max(least, 2.33 * np.hypot(some, more))
+
+    return much_worse(_Side.loss) or (not now.classify and much_worse(_Side.typical_loss))
+
+
+def _lost_order(old: _Side, now: _Side) -> bool:
+    """The same for the ROC AUC, which can drop while the classes stay as good as they were."""
+    if old.proba is None or now.proba is None:
+        return False
+    (before, some), (after, more) = old.order(), now.order()
+    if before is None or after is None:
+        return False
+    return before - after > max(0.15 * before, 2.33 * np.hypot(some, more))
+
+
+def _chances(tree, X: pd.DataFrame, classes: tuple) -> np.ndarray:
+    """The probabilities of a tree, with a column for each of these classes."""
+    found = pd.DataFrame(tree.predict_proba(X), columns=tree.classes_)
+    return found.reindex(columns=list(classes), fill_value=0.0).to_numpy()
 
 
 def _drifted(tree, before: pd.DataFrame, now: pd.DataFrame) -> bool:

@@ -34,7 +34,7 @@ def test_its_training_rows_only_make_it_warn(learned):
     amount, model, train = learned
     res = quality(amount).run(ds(table(1, amount)), ds(train), model=model)
     assert res.status == "warn" and SAID in res.summary
-    assert [c.severity for c in res.conditions] == ["warn"]
+    assert {c.severity for c in res.conditions} == {"warn"}
     fair = quality(amount).run(ds(table(1, amount)), ds(table(2, amount)), model=model)
     assert fair.status == "pass" and SAID not in fair.summary
     mine = "rmse" if amount else "f1"

@@ -2,12 +2,12 @@
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import (
-    RandomForestClassifier,
-)
+import pytest
+from sklearn.ensemble import RandomForestClassifier
 
 import validmetrics as vm
 from samples import ds, frame01, told
+from validmetrics.calc.scores import ranking
 
 
 def test_multiclass(model):
@@ -97,3 +97,39 @@ def test_rare_prediction_kept_in_matrix():
     matrix = r.blocks[0]["items"][0]
     assert matrix["labels"][matrix["rows"].index("0")][-1] == 20
     assert all(sum(row) == 1 for row in matrix["values"])
+
+
+def ranked(n=2000, seed=0, lost=False):
+    """Classes that are as good as ever, with probabilities that may have lost their order."""
+    rng = np.random.default_rng(seed)
+    p = rng.random(n)
+    y, said = np.where(rng.random(n) < p, "yes", "no"), p > 0.5
+    if lost:
+        p = np.where(said, rng.uniform(0.5, 1, n), rng.uniform(0, 0.5, n))
+    df = pd.DataFrame(
+        {"a": rng.normal(size=n), "y": y, "said": np.where(said, "yes", "no"), "p": p}
+    )
+    return vm.Dataset(df, "y", prediction="said", proba="p", features=["a"])
+
+
+def test_an_order_that_got_lost():
+    """The classes, and so F1, are the same."""
+    before = ranked(seed=1)
+    assert vm.ClassificationQuality().run(ranked(), before).status == "pass"
+    res = vm.ClassificationQuality().run(ranked(lost=True), before)
+    broken = {c.metric for c in res.conditions if c.status != "pass"}
+    assert res.status == "warn" and broken == {"roc_auc"}
+    mine = vm.ClassificationQuality().expect("f1", vm.gte(0.6))  # then only that one counts
+    assert mine.run(ranked(lost=True), before).status == "pass"
+
+
+@pytest.mark.parametrize("rare", [0.5, 0.05])
+def test_the_noise_of_the_roc_auc(rare):
+    """It is what the ROC AUC really varies by from sample to sample."""
+    rng, found = np.random.default_rng(0), []
+    for _ in range(400):
+        yes = rng.random(400) < rare
+        p = 1 / (1 + np.exp(-rng.normal(yes, 1)))
+        found.append(ranking(np.where(yes, "b", "a"), np.column_stack([1 - p, p]), ["a", "b"]))
+    auc, noise = np.array(found).T
+    assert np.mean(noise) == pytest.approx(auc.std(), rel=0.12)

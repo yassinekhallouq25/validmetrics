@@ -8,6 +8,7 @@ from sklearn import metrics as M
 
 from ...calc.scores import classification_scores, f1_noise, for_scorers, others
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_reference
+from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...wording import capital, fmt_value, not_counted, plural, rows_of
@@ -68,8 +69,20 @@ class ClassificationQuality(QualityCheck):
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
         ]
+        # Classes can stay the same while the order of the probabilities gets lost.
+        if self._compares_ranking(found.metrics):
+            limits += [
+                Condition("roc_auc", no_worse_than_reference(0.05), WARN),
+                Condition("roc_auc", no_worse_than_reference(0.15, errors=3.5), FAIL),
+            ]
         limits = self._no_fail_by_heart(found, limits)
         return limits + self._on_most_rows(found, limits)
+
+    def _compares_ranking(self, metrics) -> bool:
+        """Not when you said yourself what F1 has to be, or when the reference hardly has any."""
+        both = None not in (metrics.get(k) for k in ("roc_auc", "reference_roc_auc"))
+        usual = (metrics.get("reference_proba_coverage") or 0) >= NEARLY_ALL
+        return both and usual and not self._has_limit_on("f1")
 
     def _rows(self, ctx, which):
         out, proba = super()._rows(ctx, which), ctx.predictions.raw(which)[1]
@@ -95,6 +108,10 @@ class ClassificationQuality(QualityCheck):
             same = f1_noise(now.y, now.pred, ctx.seed, len(before.y))
             scores["current"]["noise.f1"] = max(noise, scores["current"]["noise.f1"])
             old["noise.f1"] = of_few_rows(old["noise.f1"], len(before.y), same)
+            if None not in (scores["current"].get("noise.roc_auc"), old.get("noise.roc_auc")):
+                now, before = chances["current"], chances["reference"]
+                same = scores["current"]["noise.roc_auc"] * (len(now.y) / len(before.y)) ** 0.5
+                old["noise.roc_auc"] = of_few_rows(old["noise.roc_auc"], len(before.y), same)
         curves, separation = {}, {}
         if chances["current"] is not None:
             # Of two classes, the positive one tells all.
