@@ -34,13 +34,15 @@ class _StringCheck(DataCheck):
 
     finds_rows = True
 
+    roles: tuple = ("label",)  # columns to look at besides the features
+
     def _columns(self, ctx, kinds: tuple = (CAT, TEXT), skip_categories: bool = False):
         """(column, its values as strings by position) for each of them.
 
         skip_categories: leave out those with the type category, where someone chose the values
         """
         ds, some = ctx.current, False
-        for c in [*ds.features, *with_role(self, ds, "label")]:
+        for c in [*ds.features, *with_role(self, ds, *self.roles)]:
             s = ds.df[c]
             if pt.is_numeric_dtype(s) or s.isna().all():
                 continue
@@ -457,6 +459,7 @@ class BrokenText(_StringCheck):
         "afterwards."
     )
     SAMPLE = 20000  # values to look at in each column
+    roles = ("label", "index")  # a spreadsheet damages long IDs
     labels = {
         "broken_share": ("Highest share of damaged values in a column", "pct"),
         "affected_columns": ("Columns affected", "int"),
@@ -507,8 +510,10 @@ class BrokenText(_StringCheck):
             blocks.append(B.table("Unusual symbols", [column, *cols], rows, limit=15))
         n = len(found.shares)
         misread = any(d.problem == "Wrong encoding" for d in found.damage)
+        worst = found.damage[0] if n else None
+        such = f"{worst.problem} in {worst.column}: {worst.examples[0]!r}." if n else ""
         return Shown(
-            f"{says(n, 'column', 'have')} damaged text." if n else "No damaged text.",
+            [f"{says(n, 'column', 'have')} damaged text." if n else "No damaged text.", such],
             blocks,
             {
                 str(c): [(f"{fmt_value(v, 'pct')} of values have damaged text", v > 0.002)]

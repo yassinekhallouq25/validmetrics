@@ -15,6 +15,11 @@ _HTML = re.compile(
     re.I,
 )
 _ESCAPE = re.compile(r"\\u[0-9a-f]{4}|\\x[0-9a-f]{2}|\\[nrt](?![a-z])", re.I)
+# What a spreadsheet makes of 123456789012, and of a formula that failed.
+_CUT_SHORT = re.compile(r"^\s*\d[.,]\d+E\+\d{2,3}\s*$")
+_FORMULA = re.compile(
+    r"^\s*#(?:REF!|NAME\?|VALUE!|DIV/0!|NUM!|NULL!|SPILL!|CALC!|ZAHL!|NOM\s?\?|VALEUR\s?!)"
+)
 _USUAL_SYMBOLS = {*".,;:!?'\"()-/%&+*=@#$_[]{}<>|~^`\\", *"’‘“”–—…«»€£°"}
 
 
@@ -64,6 +69,8 @@ _DAMAGE = {
     "Wrong encoding": _wrong_encoding,
     "Lost characters": _lost_character,
     "Control characters": _control_character,
+    "Long number cut short": _first(_CUT_SHORT),
+    "Formula error": _first(_FORMULA),
     "HTML left in": _first(_HTML),
     "Escape codes left in": _first(_ESCAPE),
 }

@@ -231,3 +231,14 @@ def test_the_names_of_the_columns_among_the_rows():
     assert vm.MixedTypes().run(scope["df"]).status == "pass"
 
 
+def test_what_a_spreadsheet_does_to_long_numbers_and_formulas():
+    df = pd.DataFrame({"id": [f"{i:012d}" for i in range(200)], "city": ["Rome", "Oslo"] * 100})
+    data = lambda: vm.Dataset(df.copy(), index="id")  # noqa: E731
+    assert vm.BrokenText().run(data()).status == "pass"
+    df.loc[:19, "id"] = "1.23457E+11"
+    df.loc[30:32, "city"] = "#REF!"
+    res = vm.BrokenText().run(data())
+    assert res.status == "fail" and np.asarray(res.rows).sum() == 23
+    assert "Long number cut short in id: '1.23457E+11'" in res.summary
+
+

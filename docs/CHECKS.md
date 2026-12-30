@@ -48,7 +48,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `LabelLeakage` | Can a single feature give the label away? | Strongest single-feature power: warns at or above 80%, fails at or above 95% |
 | `IdentifierLeakage` | Can the row's ID, date or position predict the label? | Strongest power of an ID, date or position: warns at or above 20%, fails at or above 80% |
 
-`HiddenMissing`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths` and `Outliers` look at the label too. To leave it out: `vm.Outliers().ignore("price")`.
+`HiddenMissing`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths` and `Outliers` look at the label too. To leave it out: `vm.Outliers().ignore("price")`. `BrokenText` also looks at the ID, because a spreadsheet cuts long ones short: 123456789012 becomes 1.23457E+11.
 
 `StringLengths` only judges columns with at least 20 different values. With fewer, a long name is just a long name. When there is no such column, the check is skipped.
 
