@@ -182,7 +182,11 @@ def from_scipy(
     @_unless_constant
     def measure(a, b, comparisons):
         _need_rows(least, a, b)
-        res = test(*(first(a, b) if first else (a, b)), **options)
+        with warnings.catch_warnings():
+            # scipy says so when it can't work out the exact p-value. It then takes one that is
+            # close enough, and nobody who reads a report has anything to do about it.
+            warnings.simplefilter("ignore", RuntimeWarning)
+            res = test(*(first(a, b) if first else (a, b)), **options)
         return float(res.statistic), float(res.pvalue)
 
     return measure

@@ -1,8 +1,11 @@
 """Whether chance explains a difference, for whatever two samples are compared by."""
 
-import numpy as np
+import warnings
 
-from validmetrics.calc.significance import beyond_chance, dealt_again
+import numpy as np
+from scipy import stats as sps
+
+from validmetrics.calc.significance import beyond_chance, dealt_again, from_scipy
 
 
 def test_the_rows_are_dealt_out_again():
@@ -27,3 +30,16 @@ def test_differences_that_chance_explains():
 
         found += beyond_chance(differ, 10, dealt_again(30, 300, seed=k), comparisons=10)
     assert found[:8].sum() <= 10 and found[8:].min() >= 95  # at most 5% for all ten together
+
+
+def test_what_scipy_has_to_say_about_its_method_is_kept_back():
+    """'Exact calculation unsuccessful. Switching to asymp' came up in the middle of a report."""
+
+    def unsure(a, b):
+        warnings.warn("Switching to another method", RuntimeWarning, stacklevel=2)
+        return sps.ks_2samp(a, b)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _, p = from_scipy(unsure)(np.arange(50.0), np.arange(50.0) + 30, 1)
+    assert p < 0.001
