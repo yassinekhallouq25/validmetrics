@@ -70,7 +70,7 @@ class Dataset:
             )
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
-        if trained_on not in (None, True, False):
+        if trained_on is not None and not isinstance(trained_on, (bool, np.bool_)):
             raise ValueError("trained_on must be True, False or None")
         mixups.reject_values(
             label=label, prediction=prediction, proba=proba, datetime=datetime, index=index
@@ -88,7 +88,7 @@ class Dataset:
         self.proba = proba
         self.task = task
         self.name = name
-        self.trained_on = trained_on
+        self.trained_on = None if trained_on is None else bool(trained_on)
 
         roles = self.role_columns
         self.features = (

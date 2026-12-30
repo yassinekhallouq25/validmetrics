@@ -108,7 +108,10 @@ def test_a_few_huge_values_hide_nothing():
     assert found == ["warn", "fail"] * 4
 
 
-@pytest.mark.parametrize("answer, status", [(False, "fail"), (True, "warn"), (None, "warn")])
+@pytest.mark.parametrize(
+    "answer, status",
+    [(False, "fail"), (True, "warn"), (None, "warn"), (np.False_, "fail"), (np.True_, "warn")],
+)
 def test_you_can_say_whether_the_model_learned_from_the_reference(answer, status):
     """Errors that doubled, in a table where nothing explains the target."""
     rng, y = np.random.default_rng(0), np.tile([0.0, 100.0], 500)
@@ -119,8 +122,9 @@ def test_you_can_say_whether_the_model_learned_from_the_reference(answer, status
 
     res = vm.RegressionQuality().run(side(2), side(1, trained_on=answer))
     assert res.status == status and ("trained_on=False" in res.summary) == (answer is None)
-    with pytest.raises(ValueError, match="trained_on"):
-        side(1, trained_on="no")
+    for wrong in ("no", 0, 1):
+        with pytest.raises(ValueError, match="trained_on"):
+            side(1, trained_on=wrong)
 
 
 def test_the_seed_does_not_decide_whether_it_fails():
