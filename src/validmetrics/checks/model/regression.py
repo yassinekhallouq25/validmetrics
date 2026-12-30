@@ -117,9 +117,9 @@ class RegressionQuality(QualityCheck):
 
     @staticmethod
     def _about_mape(metrics: dict, side: str) -> str:
-        """How many rows the MAPE of one side rests on, when that is not all of them."""
+        """How many rows the MAPE of one side rests on, when many of them have none."""
         rows, lost = (int(metrics[side + k]) for k in ("evaluated_rows", "mape_excluded_rows"))
-        if not lost:
+        if lost <= rows / 20:
             return ""
         said = f"{'On the reference, the' if side else 'The'} MAPE rests on {rows - lost:,} of "
         return f"{said}{plural(rows, 'row')}, because nothing is a percentage of 0."
