@@ -52,7 +52,15 @@ The file holds 10,000 random rows of your training data (`rows=` changes that), 
 
 **These are real rows.** Treat the file like the data itself. Columns that are no feature and have no role are left out.
 
-If the model knows its training rows by heart, its scores there are too good, and every batch looks worse. Forests and boosted models nearly always do. Take the test data as the reference then, and say so: `vm.Dataset(test_df, ..., trained_on=False)`. Then a drop in quality fails. Without an answer, the checks have to guess: they notice most models that know their reference by heart, and warn instead of failing.
+If the model knows its training rows by heart, its scores there are too good, and every batch looks worse. Forests and boosted models nearly always do. Take the test data as the reference then, and say so: `vm.Dataset(test_df, ..., trained_on=False)`. Then a drop in quality fails. Without an answer, the checks have to guess: they notice most models that know their reference by heart, and warn instead of failing. Nobody reads the warnings of a job that runs by itself. So `Reference` asks you when you make it, `result.softened` has the names of these checks for every batch, and the messages name them, too.
+
+What you can do, the safest first:
+
+| | A drop in quality |
+|---|---|
+| rows that the model never saw, with `trained_on=False` | always fails |
+| a limit of your own, such as `.expect("f1", vm.gte(0.7))` | always fails below it |
+| the training rows, with `trained_on=True` or no answer | only warns when it looks as if the model just knows them by heart: a small tree finds the new rows no harder, and the model still beats it. Otherwise it fails |
 
 ## Check every batch
 
@@ -91,6 +99,7 @@ An alert stays open until it is over, also while its check is skipped or was fin
 | `result.alerts` | the checks that failed now, with how often they did since it began |
 | `result.pending` | the names of open alerts whose check did not fail now |
 | `result.cleared` | the names of those that are over |
+| `result.softened` | the names of checks that fail by their usual limit and only warn, because of a guess |
 | `result.is_news` | True when an alert is new, or when one is over |
 
 `result.raise_if_alert()` stops the job for the first of them. To stop it until everything is over: `result.raise_if_alert(include_pending=True)`.
@@ -223,7 +232,7 @@ To only log a report, use `log_report(report)`. It logs the numbers that have a 
 No Python code, and any scheduler can run it. The exit code is 1 when there is an alert.
 
 ```bash
-validmetrics reference --data train.csv --label churned --datetime signup --every 7D --out reference.json.gz
+validmetrics reference --data test.csv --label churned --datetime signup --trained-on no --every 7D --out reference.json.gz
 validmetrics monitor --reference reference.json.gz --current week.csv --history runs --every 7D --html report.html
 validmetrics overdue --history runs --every 7D
 validmetrics dashboard --history runs

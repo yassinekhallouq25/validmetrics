@@ -94,7 +94,7 @@ Everything that you don't name is a feature. So name the columns that aren't, ab
 | `text_features` | free text, such as comments | `text_features=["comment"]` |
 | `task` | `"classification"` or `"regression"`, when the report guessed wrong | `task="regression"` |
 | `name` | what the report calls this table | `name="Test"` |
-| `trained_on` | for a reference: whether the model learned from these rows | `trained_on=False` |
+| `trained_on` | for a reference: whether the model learned from these rows. With False, a drop in quality always fails | `trained_on=False` |
 
 A model gets the features as a table, in the order of your columns. If it was trained on fewer of them, list those in `features`. If you prepare the data before it reaches the model, pass the whole scikit-learn pipeline as `model`, or store the predictions.
 
@@ -132,7 +132,9 @@ vm.full_suite().run(test, train, model=Booster())
 
 The top of the report says what it took as your task, such as "Predicts churned (2 classes)". A label with a few different whole numbers, such as 1 to 5 stars, could be classes or amounts. It counts as classes, and you get a warning. To settle it, say so: `vm.Dataset(df, label="stars", task="regression")`.
 
-With one probability per class, each row has to add up to 1, apart from what rounding explains. That is judged for each row by its own number of decimals, so 20 classes with one decimal are fine, and a forgotten class or the outputs of separate models are not. Rounded rows are made to add up to 1 again, so that all scores rest on the same numbers: what a row lacks goes to the classes that were rounded to 0, and the rest is divided by the sum. With two classes, the probability of the positive one stays as you gave it, because a threshold is about that.
+With one probability per class, each row has to add up to 1, apart from what rounding explains. A 0.3 was between 0.25 and 0.35, so 0.3, 0.3, 0.3 and 0 are fine, and 0.4, 0.4 and 0 can't be: they were 0.95 at most. That is judged for each row by its own number of decimals, with a tolerance of 0.001. So 20 classes with one decimal are fine, and a forgotten class, nothing but zeros or the outputs of separate models are not. 20 classes with 0.1 each pass, because 20 times 0.05 becomes that when halves are rounded up.
+
+Rows that are off are corrected before they are scored. Each of their probabilities moves by the same amount, and none by more than rounding explains, so their order stays. ROC AUC, average precision, log loss, `Calibration`, the comparison with a small tree and your own metrics use the corrected ones. With two classes, the probability of the positive one always counts exactly as you gave it, because a threshold is about that. So `ThresholdExplorer`, `GainsCurve` and `threshold=` never use a corrected number, and a second column changes nothing. The checks tell how many rows were off, and `rebuilt_probas` has the number.
 
 Of two classes, the last one in order is the positive one, such as "yes" after "no" or 1 after 0. That is the class a single `proba` column belongs to. If yours is another one, name it: `suite.run(batch, reference, positive="fraud")`.
 

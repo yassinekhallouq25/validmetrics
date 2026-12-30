@@ -66,7 +66,7 @@ def main():
         ("Churn, new version", "churn", HistGradientBoostingClassifier),
     ):
         model = kind(max_iter=60, random_state=0).fit(train[FEATURES], train[label])
-        data = vm.Dataset(seen[[*FEATURES, label]], label=label)
+        data = vm.Dataset(seen[[*FEATURES, label]], label=label, trained_on=True)
         reference = vm.Reference(data, model)
         monitors[name] = label, vm.Monitor(reference, model, folder / name, every="7D")
 

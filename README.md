@@ -58,7 +58,7 @@ vm.integrity_suite().run(df)
 **Check a model** on test data, against the data it was trained on:
 
 ```python
-train = vm.Dataset(train_df, label="churned", index="customer_id", name="Train")
+train = vm.Dataset(train_df, label="churned", index="customer_id", name="Train", trained_on=True)
 test = vm.Dataset(test_df, label="churned", index="customer_id", name="Test")
 
 report = vm.full_suite().run(test, train, model=model)
