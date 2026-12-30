@@ -43,6 +43,7 @@ class ValueSpikes(DriftCheck):
     }
     RISE = 0.02  # of the rows
     TIMES = 3  # as common as before, and as much of a rise as all but a few other values
+    MUCH = 0.2  # of the rows are a problem, also when the value was common before
     FEW = 3  # values that can become common together, such as two defaults
 
     def default_conditions(self, found):
@@ -62,33 +63,40 @@ class ValueSpikes(DriftCheck):
             if len(np.unique(old)) <= 50:
                 left_out[str(c)] = "few different values"
                 continue
-            known, rows = np.unique(now, return_counts=True)
-            was = np.searchsorted(np.sort(old), [known, np.nextafter(known, np.inf)])
-            gain = rows / len(now) - (was[1] - was[0]) / len(old)
-            i = int(gain.argmax())
-            value, n, m = float(known[i]), int(rows[i]), int(was[1, i] - was[0, i])
-            before, share = m / len(old), n / len(now)
-            rise = max(rise, share - before)
-            if share - before < self.RISE or share < self.TIMES * before:
-                continue
-            # When many rows share a measurement, such as the weather of an hour, many values of
-            # a batch are more common. A few that stand out from the others are not like that.
-            others = np.sort(gain)[: -self.FEW]
-            if len(others) and share - before < self.TIMES * others[-1]:
-                continue
-            table = [[n, len(now) - n], [m, len(old) - m]]
-            if sps.fisher_exact(table, "greater")[1] < 0.001 / len(names):
-                found.append(_Spike(str(c), value, before, share, n))
-                cells[c] = both[1] == value
+            spikes, most = self._spikes(str(c), old, now, 0.001 / len(names))
+            rise = max(rise, most)
+            if spikes:
+                found += spikes
+                cells[c] = np.isin(both[1], [s.value for s in spikes])
         if len(left_out) == len(names):
             raise Unavailable("Needs a column with many different numbers on both sides")
-        found.sort(key=lambda s: -s.now)
+        found.sort(key=lambda s: s.before - s.now)
         return Measured(
-            {"spiked_columns": len(found), "largest_rise": rise},
+            {"spiked_columns": len(cells), "largest_rise": rise},
             Rows.with_cells(len(ctx.current), cells) if found else None,
             Coverage("feature with numbers", len(names) - len(left_out), left_out),
             spikes=found,
         )
+
+    def _spikes(self, column: str, old: np.ndarray, now: np.ndarray, luck: float) -> tuple:
+        """(the values that became common, the largest rise of any value)"""
+        known, rows = np.unique(now, return_counts=True)
+        was = np.searchsorted(np.sort(old), [known, np.nextafter(known, np.inf)])
+        was = was[1] - was[0]
+        gain, found = rows / len(now) - was / len(old), []
+        # When many rows share a measurement, such as the weather of an hour, many values of a batch
+        # are more common. A few that stand out from the others are not like that.
+        others = np.sort(gain)[: -self.FEW]
+        least = max(self.RISE, self.TIMES * others[-1] if len(others) else 0)
+        for i in np.argsort(-gain, kind="stable")[: self.FEW]:
+            n, m, before, share = rows[i], was[i], was[i] / len(old), rows[i] / len(now)
+            if gain[i] < least or share < self.TIMES * before and gain[i] < self.MUCH:
+                continue
+            table = [[n, len(now) - n], [m, len(old) - m]]
+            if sps.fisher_exact(table, "greater")[1] < luck:
+                spike = _Spike(column, float(known[i]), float(before), float(share), int(n))
+                found.append(spike)
+        return found, float(gain.max())
 
     def show(self, found):
         if not found.spikes:
@@ -99,11 +107,16 @@ class ValueSpikes(DriftCheck):
 
         top = found.spikes[0]
         summary = f"{fmt_value(top.value)} in {top.column} went {went(top)}."
-        if len(found.spikes) > 1:
-            more = len(found.spikes) - 1
+        here = [s for s in found.spikes[1:] if s.column == top.column]
+        for s in here:
+            summary += f" {fmt_value(s.value)} went {went(s)}."
+        more = len({s.column for s in found.spikes}) - 1
+        if more:
             summary += f" So did a value in {plural(more, 'other column')}."
         head = [("Column", "feature"), ("Value", "num"), ("Before", "pct"), ("Now", "pct")]
         rows = [[s.column, s.value, s.before, s.now] for s in found.spikes]
-        notes = {s.column: [(f"{fmt_value(s.value)} went {went(s)}", True)] for s in found.spikes}
+        notes: dict = {}
+        for s in found.spikes:
+            notes.setdefault(s.column, []).append((f"{fmt_value(s.value)} went {went(s)}", True))
         table = B.table("Values that became common", head, rows)
         return Shown(summary, [table], notes, rows="Rows with such a value")

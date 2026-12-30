@@ -71,7 +71,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `Outliers` counts a value as far beyond the rest in two cases. Nothing in the tail of the column leads there, such as to a single age of 999. Or up to 10% of the values lie five times as far from the middle as all others, such as 3% of the amounts in cents, or 99 for "not asked".
 
-`FilledGaps` only judges columns where hardly any two rows are equal. One value has to be in 1% of the rows, and eight times as common as the next one. Zero, the lowest and the highest value are left alone, because many rows can really have those, such as an income of 0. So it misses gaps that were filled with these. `ValueSpikes` sees them when they are new.
+`FilledGaps` only judges columns with at least 100 values, 50 of them different, and says which ones it left out. One value has to be in 1% of the values that are there, and eight times as common as the next one. Zero, the lowest and the highest value can be real for many rows, such as an income of 0. When one of them stands out, the summary names it, and `common_columns` counts these columns, but the check doesn't warn. `ValueSpikes` finds them when they are new.
 
 `RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When a date is missing, nobody can tell, and the check warns about that too. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged. For a key that has to be unique, whatever the date: `vm.RepeatedIds(strict=True)`. It fails for any repeated or missing ID. There is code to remove rows only when they are equal to the earlier one in every column.
 
@@ -110,7 +110,7 @@ Rows are nearly equal when no number is off by more than a thousandth of its spr
 | `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2; Share of rows with a prediction, on both sides: warns below 95% |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
 
-`ValueSpikes` finds a sensor that got stuck, a default for unknown values, or a new limit that cuts off larger ones. One number has to gain two points of the rows and be three times as common as before, beyond chance. It also has to stand out from the other numbers of the batch. When many rows share a measurement, such as all flights of an hour the temperature, many numbers become more common, and that is no problem. The check looks at columns with more than 50 different numbers. In the others, `FeatureDrift` sees it.
+`ValueSpikes` finds a sensor that got stuck, a default for unknown values, or a new limit that cuts off larger ones. A number has to gain two points of the rows and be three times as common as before, or gain 20 points, beyond chance. Up to three in a column can do so. It also has to stand out from the other numbers of the batch. When many rows share a measurement, such as all flights of an hour the temperature, many numbers become more common, and that is no problem. The check looks at columns with more than 50 different numbers. In the others, `FeatureDrift` sees it.
 
 `StatisticsChange` measures how far an average moved in spreads of the reference (`mean_shift`). A column that was constant there has no spread. When it moves, the report shows both averages, and `mean_shift` has no value.
 
