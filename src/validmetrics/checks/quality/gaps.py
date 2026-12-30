@@ -42,6 +42,7 @@ class MissingValues(DataCheck):
         "rows_with_missing": ("Share of rows with a gap", "pct"),
         "empty_columns": ("Columns with no values at all", "int"),
         "missing": ("Missing share", "pct"),
+        "missing_together": ("Columns that are always missing together", "int"),
     }
     MANY = 0.05  # from here on a column has a problem
 
@@ -67,8 +68,39 @@ class MissingValues(DataCheck):
             "empty_columns": int((share == 1).sum()),
             **{f"missing.{c}": float(share[c]) for c in cols},
         }
+        some = share[(share > 0) & (share < 1)].index
+        together = self._together(gaps[some])
+        metrics["missing_together"] = sum(len(names) for names, _ in together)
         rows = self._rows(gaps, share[share > 0]) if metrics["columns_with_missing"] else None
-        return Measured(metrics, rows, share=share)
+        return Measured(
+            metrics, rows, share=share, together=together, shared=self._shared(gaps[some[:15]])
+        )
+
+    @staticmethod
+    def _together(gaps: pd.DataFrame) -> list:
+        """[(columns that miss a value in the same rows, how many rows)], such as all that came with
+        a join. The rows don't have to be exactly the same."""
+        groups: list = []
+        for c in gaps:
+            hit = gaps[c].to_numpy()
+            if hit.sum() < 10:
+                continue
+            for names, first in groups:
+                if (hit & first).sum() >= 0.98 * (hit | first).sum():
+                    names.append(c)
+                    break
+            else:
+                groups.append(([c], hit))
+        groups = [(names, int(hit.sum())) for names, hit in groups if len(names) > 1]
+        return sorted(groups, key=lambda g: -len(g[0]))
+
+    @staticmethod
+    def _shared(gaps: pd.DataFrame):
+        """For each pair of columns, how often the second is missing where the first one is."""
+        if gaps.shape[1] < 2:
+            return None
+        hit = gaps.to_numpy(dtype=float)
+        return pd.DataFrame(hit.T @ hit / hit.sum(axis=0)[:, None], gaps.columns, gaps.columns)
 
     def _rows(self, gaps: pd.DataFrame, share: pd.Series) -> Rows:
         """The gaps in columns with a problem, or in all of them when there is none."""
@@ -79,23 +111,35 @@ class MissingValues(DataCheck):
         return rows
 
     def show(self, found):
-        some = found.share[found.share > 0]
-        if some.empty:
+        gone = found.share[found.share > 0]
+        if gone.empty:
             return Shown("No missing values.")
-        said = {c: fmt_value(float(v), "pct") for c, v in some.items()}
+        said = {c: fmt_value(float(v), "pct") for c, v in gone.items()}
         notes = {
-            str(c): [(f"{said[c]} of values are missing", v > self.MANY)] for c, v in some.items()
+            str(c): [(f"{said[c]} of values are missing", v > self.MANY)] for c, v in gone.items()
         }
-        items = [B.item(str(c), v, flag=v > self.MANY) for c, v in some.head(25).items()]
+        items = [B.item(str(c), v, flag=v > self.MANY) for c, v in gone.head(25).items()]
         chart = B.bars("Missing share by column", items, "pct", features=True)
-        have, worst = "has" if len(some) == 1 else "have", some.index[0]
+        have, worst = "has" if len(gone) == 1 else "have", gone.index[0]
         summary = (
-            f"{len(some)} of {plural(len(found.share), 'column')} {have} missing values. "
+            f"{len(gone)} of {plural(len(found.share), 'column')} {have} missing values. "
             f"The worst is {worst} at {said[worst]}."
         )
         if found.metrics["empty_rows"]:
             summary += f" {says(found.metrics['empty_rows'], 'row', 'hold')} nothing at all."
-        return Shown(summary, [chart], notes, rows="Rows with a gap")
+        joined, blocks = "", [chart]
+        if found.together:
+            names, rows = found.together[0]
+            joined = f"{some(names)} are missing in the same {rows:,} rows, such as after a join "
+            joined += "that found no match."
+        if found.shared is not None:
+            names = [str(c) for c in found.shared]
+            axes = "Where this is missing", "so is this"
+            title = "Columns that are missing together"
+            blocks.append(
+                B.matrix(title, names, names, found.shared.to_numpy(), "seq", "pct", *axes)
+            )
+        return Shown([summary, joined], blocks, notes, rows="Rows with a gap")
 
 
 class _Disguised(NamedTuple):

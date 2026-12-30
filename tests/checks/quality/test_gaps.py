@@ -221,6 +221,26 @@ def test_filled_gaps_say_what_they_did_not_judge():
     df.loc[:49, "a"] = 0.123
     res = vm.FilledGaps().run(vm.Dataset(df))
     assert res.metrics["filled_share"] == 0.1  # of the 500 values that are there
+
+
+def test_columns_that_are_missing_together():
+    """A join that found no match leaves gaps in all columns of the other table."""
+    df = frame(1000).assign(city="Rome", size=1.0, score=np.arange(1000.0))
+    lost = np.random.default_rng(1).random(1000) < 0.15
+    df.loc[lost, ["city", "size"]] = np.nan
+    df.loc[df.index % 9 == 0, "score"] = np.nan
+    res = vm.MissingValues().run(ds(df))
+    assert res.metrics["missing_together"] == 2
+    assert f"city and size are missing in the same {lost.sum()} rows" in res.summary
+    shared = block(res, "Columns that are missing together")
+    where = {(a, b): v for a, row in zip(shared["rows"], shared["values"])
+             for b, v in zip(shared["cols"], row)}  # fmt: skip
+    assert where["city", "size"] == 1 and where["score", "city"] < 0.3
+    alone = vm.MissingValues().run(ds(df.drop(columns=["size", "score"])))
+    assert alone.metrics["missing_together"] == 0
+    assert not [b for b in alone.blocks if b["type"] == "matrix"]
+
+
 def test_a_zero_far_below_all_other_values():
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"pressure": rng.normal(120, 12, 800).round(), "visits": rng.poisson(2, 800)})

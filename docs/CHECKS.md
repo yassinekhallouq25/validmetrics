@@ -69,6 +69,8 @@ In the label of a classification, and in a feature with up to 10 different value
 
 `HiddenMissing` shows a 0 under "Check first" when it lies far below all other values of a column, such as a blood pressure of 0. In a column of counts or amounts, others come close to 0, so there it is no gap. A 0 in more than 20% of the rows is taken to mean "none".
 
+`MissingValues` tells which columns are missing in the same rows (`missing_together`). That often comes from a join that found no match, and then it is one problem and not five.
+
 `LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away. A text is judged by numbers that describe it, such as its length. When at least 8 rows have the same text, it is also judged by which text it is.
 
 With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%. It goes by shares alone. Whether a class has enough rows to learn from is another question, and `smallest_count` tells how many the rarest one has.
