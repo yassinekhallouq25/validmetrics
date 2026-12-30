@@ -5,6 +5,8 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
+from samples import block
+from validmetrics.checks.shared.timeline import timeline
 
 START = pd.Timestamp("2024-01-01")
 
@@ -98,3 +100,31 @@ def test_how_often_a_row_has_to_come():
     assert vm.DateGaps(every="7D").run(data).status == "pass"
     with pytest.raises(ValueError, match="length of time"):
         vm.DateGaps(every=7)
+
+
+def test_day_and_month_that_changed_places():
+    """What happens to 03/02/2024 when a program expects the month first."""
+    when = pd.Series(START + pd.to_timedelta(np.arange(900) % 90, unit="D"))
+    assert vm.DateGaps().run(dated(when)).metrics["swapped_dates"] == 0
+    wrong = pd.Series([d.replace(day=d.month, month=d.day) if d.day <= 12 else d for d in when])
+    res = vm.DateGaps().run(dated(wrong))
+    assert res.status == "warn" and res.metrics["swapped_dates"] > 200
+    assert "changed places" in res.summary and block(res, "Rows in each")
+    whole_year = pd.Series(START + pd.to_timedelta(np.arange(900) % 366, unit="D"))
+    assert vm.DateGaps().run(dated(whole_year)).metrics["swapped_dates"] == 0
+
+
+@pytest.mark.parametrize(
+    "size, unit, word",
+    [(20, "h", "hour"), (50, "D", "day"), (300, "D", "week"), (1200, "D", "month"),
+     (5000, "D", "quarter"), (15000, "D", "year")],
+)  # fmt: skip
+def test_the_rows_over_time_are_drawn(size, unit, word):
+    when = pd.Series(START + pd.to_timedelta(np.linspace(0, size, 2000).astype(int), unit=unit))
+    chart = timeline({"current": when})
+    points = chart["series"][0]["points"]
+    assert chart["title"] == f"Rows in each {word}" and len(chart["x_labels"]) <= 70
+    assert sum(n for _, n in points) == 2000
+    when[0] = pd.Timestamp("1970-01-01")  # one odd date does not squeeze all others
+    assert timeline({"current": when.dt.tz_localize("UTC")})["title"] == f"Rows in each {word}"
+    assert timeline({"current": when[:0]}) is None

@@ -81,7 +81,7 @@ In `checks/`, the families don't use each other. Each has a `base.py` with what 
 | `model/` | How good is the model? | `classification.py`, `probabilities.py`, `regression.py`, `multilabel.py`, `gaps.py` for missing predictions, `segments.py`, `groups.py`, `over_time.py`, `rivals.py` for other models, `inside.py` for the model itself<br>`scoring.py` and `per_row.py` with what several of them need |
 | `batch.py` | Did a batch arrive as it should? | |
 | `rules.py`, `by_group.py` | Your own rules, and any check once per group | |
-| `shared/` | | `heart.py` for models that know their reference by heart, `links.py`, `outside.py`, `statistics.py` |
+| `shared/` | | `heart.py` for models that know their reference by heart, `links.py`, `outside.py`, `statistics.py`, `timeline.py` for rows per day, week or month |
 
 ## Add a check
 

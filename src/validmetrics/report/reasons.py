@@ -14,7 +14,8 @@ REASONS = {
     "rows.",
     "BrokenRules": "At least one of these columns is wrong in these rows, and nothing else shows "
     "which.",
-    "DateGaps": "The model never sees what happened in that time, and totals and trends are off.",
+    "DateGaps": "With days missing or in the wrong place, totals and trends are off, and the model "
+    "never sees what really happened then.",
     "FutureDates": "Such a date can't be right, and every age or duration made of it is wrong too.",
     "DuplicateRows": "Repeated rows count more than others, and scores look better when copies end "
     "up in both training and test data.",

@@ -14,9 +14,11 @@ from ...display import blocks as B
 from ...display.examples import Rows
 from ...errors import Unavailable
 from ...wording import plural, says, some
+from ..shared.timeline import timeline
 from .base import DataCheck, with_role
 
 HOUR, DAY = 3600.0, 86400.0
+_DAY = pd.Timedelta(days=1)
 
 
 class DateGaps(DataCheck):
@@ -28,12 +30,14 @@ class DateGaps(DataCheck):
     question = "Are there days or weeks without any row?"
     advice = (
         "Find out whether nothing happened then, or whether these rows got lost on the way. If "
-        "they are lost, load them again before you train or score."
+        "they are lost, load them again before you train or score. Where day and month changed "
+        "places, read the file again and say which one comes first, such as with dayfirst=True."
     )
     requires = ("datetime",)
     labels = {
         "date_gaps": ("Stretches without a row", "int"),
         "longest_gap": ("Longest stretch without a row, in days", "num"),
+        "swapped_dates": ("Rows where day and month seem to have changed places", "int"),
     }
     TIMES = 3  # as long as nearly all pauses is still usual, such as a weekend with a holiday
 
@@ -43,12 +47,14 @@ class DateGaps(DataCheck):
         self._step = None if every is None else length_of_time(every).total_seconds()
 
     def default_conditions(self, found):
-        return [Condition("date_gaps", eq(0), WARN)]
+        return [Condition(k, eq(0), WARN) for k in ("date_gaps", "swapped_dates")]
 
     def measure(self, ctx):
         dates = timestamps(ctx.current.df[ctx.current.datetime]).dropna()
+        chart = timeline({"current": dates}) if len(dates) else None
+        swapped = _swapped(dates.dt.tz_localize(None))
         if self._step:
-            return self._too_late(dates)
+            return self._too_late(dates, swapped, chart)
         # Days are those of the calendar where the data are from.
         when = seconds(dates.dt.tz_localize(None))
         when = np.unique(when[np.isfinite(when)])
@@ -69,10 +75,13 @@ class DateGaps(DataCheck):
         gaps.sort(key=lambda g: g[0] - g[1])
         longest = float(empty.max()) * unit / DAY
         return Measured(
-            {"date_gaps": len(gaps), "longest_gap": longest}, gaps=gaps, hours=unit == HOUR
+            {"date_gaps": len(gaps), "longest_gap": longest, "swapped_dates": swapped},
+            gaps=gaps,
+            hours=unit == HOUR,
+            chart=chart,
         )
 
-    def _too_late(self, dates: pd.Series) -> Measured:
+    def _too_late(self, dates: pd.Series, swapped: int, chart: Optional[dict]) -> Measured:
         """The pauses that are longer than you said, by more than half of it."""
         if dates.nunique() < 2:
             raise Unavailable("Needs at least two different dates")
@@ -82,7 +91,8 @@ class DateGaps(DataCheck):
         ends = ends[np.argsort(-pause[ends], kind="stable")]
         late = [(when.iloc[i - 1], when.iloc[i], pause[i] / DAY) for i in ends]
         longest = float(np.nanmax(pause)) / DAY
-        return Measured({"date_gaps": len(late), "longest_gap": longest}, late=late)
+        metrics = {"date_gaps": len(late), "longest_gap": longest, "swapped_dates": swapped}
+        return Measured(metrics, late=late, chart=chart)
 
     def _show_late(self, late: list) -> Shown:
         if not late:
@@ -96,8 +106,18 @@ class DateGaps(DataCheck):
         return Shown(summary, [B.table("Pauses that are too long", head, rows, limit=20)])
 
     def show(self, found):
-        if self._step:
-            return self._show_late(found.late)
+        shown = self._show_late(found.late) if self._step else self._show_gaps(found)
+        shown.blocks = [*filter(None, [found.chart]), *shown.blocks]
+        n = found.metrics["swapped_dates"]
+        if not n:
+            return shown
+        said = shown.summary if found.metrics["date_gaps"] else ""
+        many = f"Day and month seem to have changed places in {n:,} rows or more, because these "
+        many += "dates lie outside the time of all others, and would lie inside it the other way."
+        shown.summary = " ".join(filter(None, (many, said)))
+        return shown
+
+    def _show_gaps(self, found) -> Shown:
         if not found.gaps:
             return Shown("No unusual stretch without rows.")
         unit, form = (HOUR, "%Y-%m-%d %H:%M") if found.hours else (DAY, "%Y-%m-%d")
@@ -113,6 +133,21 @@ class DateGaps(DataCheck):
             summary = f"{len(rows)} stretches have no row. The longest is {first} to {last}."
         head = [("From", "str"), ("To", "str"), (f"Empty {word}s", "int")]
         return Shown(summary, [B.table("Stretches without a row", head, rows, limit=20)])
+
+
+def _swapped(when: pd.Series) -> int:
+    """How many dates were read with day and month in the wrong order. After the 12th of a month
+    that is impossible, so those dates tell which time the data are from."""
+    day, month = when.dt.day, when.dt.month
+    sure, open_ = when[day > 12], when[(day <= 12) & (day != month)]
+    if min(len(sure), len(open_)) < 50:
+        return 0
+    first, last = sure.min() - 31 * _DAY, sure.max() + 31 * _DAY
+    outside = open_[(open_ < first) | (open_ > last)]
+    parts = {"year": outside.dt.year, "month": outside.dt.day, "day": outside.dt.month}
+    turned = pd.to_datetime(pd.DataFrame(parts))
+    fits = ((turned >= first) & (turned <= last)).mean() if len(outside) else 0.0
+    return len(outside) if len(outside) >= 0.1 * len(open_) and fits >= 0.95 else 0
 
 
 class _Ahead(NamedTuple):
