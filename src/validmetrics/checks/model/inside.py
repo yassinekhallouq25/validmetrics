@@ -201,13 +201,17 @@ class TrainingCurve(ModelCheck):
         y = ctx.target.comparable(df[ctx.side(which).label])
         X, points = ctx.sample(ctx.inputs(which, labelled=True), 10000), []
         total, stage = self._stages(ctx.model, X, ctx.threshold is not None)
-        exact = 0.0 if classify else 1e-12 * float(np.abs(y).max())  # a smaller error is rounding
         # The last one is always there, because that is the model as it is.
         for k in np.unique(np.linspace(1, total, max(2, min(self.steps, total))).astype(int)):
             p, there = ctx.predictions.with_model(stage(int(k))).answers(X)
             score = finite_or_none((f1 if classify else rmse)(y, p)) if there.all() else None
-            if score is not None and score <= exact:
-                score = 0.0
+            # Allow two rounding steps per observation. One large target must never
+            # hide errors on smaller rows or turn a measurable decline into a perfect fit.
+            if score and not classify:
+                target = np.asarray(y, dtype=float)
+                noise = 2 * np.abs(target - np.nextafter(target, 0.0))
+                if np.all(np.abs(p - y) <= noise):
+                    score = 0.0
             points.append([int(k), score])
         return points, total
 

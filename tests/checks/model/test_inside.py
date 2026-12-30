@@ -267,3 +267,14 @@ def test_speed_settings_and_map():
     assert info[0][1:] == ["max_iter", "77", "yes"]
     grid = vm.SegmentHeatmap("a", "b").run(data, model=model)
     assert grid.blocks[0]["row_title"] == "b" and grid.status == "info"
+
+
+@pytest.mark.parametrize("offset", [0.0, 1e12, -1e12])
+def test_training_decline_is_independent_of_target_offset(offset):
+    x = offset + np.arange(100)
+    side = ds(pd.DataFrame({"a": x, "y": x}), task="regression")
+    model = Rounds(lambda a: a + 0.125, lambda a: a + 0.5)
+    result = vm.TrainingCurve().run(side, side, model=model)
+    assert result.status == "warn"
+    assert result.metrics["decline"] == pytest.approx(3)
+    assert result.data["curves"]["current"][-1][1] == pytest.approx(0.5)
