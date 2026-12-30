@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 from scipy import stats as sps
@@ -9,8 +11,9 @@ from sklearn.ensemble import IsolationForest
 
 from ...calc.dates import timestamps
 from ...calc.encode import encode
+from ...calc.kinds import NUM
 from ...calc.rows import mixed_up, most_by_chance, row_keys
-from ...calc.values import as_str, with_places
+from ...calc.values import as_str, numbers, with_places
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq, lt, no_more_than_chance
 from ...display import blocks as B
 from ...display.examples import Rows, marked, row_names, spread_out
@@ -239,9 +242,39 @@ class UnusualRows(DataCheck):
             },
             rows,
             chance=chance,
+            dots=self._dots(now, ctx.frames.kinds, odd, ctx.seed) if ctx.examples else None,
             looked_at=len(now),
             all_rows=size,
         )
+
+    @staticmethod
+    def _dots(now: pd.DataFrame, kinds: dict, odd: np.ndarray, seed: int) -> Optional[dict]:
+        """A chart of the two columns of numbers in which the unusual rows are furthest out."""
+        away = {}
+        for c in (c for c in now if kinds[c] == NUM):
+            v = numbers(now[c])
+            known = v[np.isfinite(v)]
+            width = np.subtract(*np.quantile(known, [0.75, 0.25])) if len(known) else 0
+            if width > 0 and np.isfinite(v[odd]).any():
+                away[c] = float(np.nanmean(np.abs(v[odd] - np.median(known)) / width))
+        if len(away) < 2:
+            return None
+        x, y = sorted(away, key=lambda c: -away[c])[:2]
+        both, order = (
+            np.column_stack([numbers(now[c]) for c in (x, y)]),
+            np.random.default_rng(seed).permutation(len(now)),
+        )
+        known = np.isfinite(both).all(axis=1)[order]
+        series = [
+            {"role": role, "name": name, "points": both[order[known & part][:most]].tolist()}
+            for role, name, part, most in (
+                ("current", "Unusual rows", odd[order], 200),
+                ("reference", "Other rows", ~odd[order], 400),
+            )
+        ]
+        note = "The two columns in which the unusual rows are furthest from the middle. Shows some "
+        note += "random rows. Those among the others are unusual because of another column."
+        return B.points("Unusual rows among the others", series, str(x), str(y), note=note)
 
     def show(self, found):
         n, share = found.metrics["unusual_rows"], found.metrics["unusual_share"]
@@ -254,7 +287,8 @@ class UnusualRows(DataCheck):
             summary = "No unusual rows."
         part = found.looked_at < found.all_rows
         note = f"Looked for in {found.looked_at:,} random rows." if part else ""
-        return Shown(summary, rows="Most unusual rows", rows_note=note)
+        chart = [found.dots] if found.dots and n >= 3 else []
+        return Shown(summary, chart, rows="Most unusual rows", rows_note=note)
 
     def _limit(self, forest: IsolationForest, X: np.ndarray, score: np.ndarray, seed: int) -> float:
         """The score from which a row stands out from the rest because of how its values combine.

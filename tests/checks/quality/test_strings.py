@@ -242,3 +242,7 @@ def test_what_a_spreadsheet_does_to_long_numbers_and_formulas():
     assert "Long number cut short in id: '1.23457E+11'" in res.summary
 
 
+def test_the_chart_of_lengths():
+    codes = [f"AB{i:04d}" for i in range(400)]
+    res = vm.StringLengths().run(pd.DataFrame({"code": [*codes, *["AB12 and much more text"] * 2]}))
+    assert np.asarray(res.rows).sum() == 2 and block(res, "Letters in each value of code")

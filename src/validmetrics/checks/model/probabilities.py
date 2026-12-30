@@ -196,6 +196,9 @@ class GainsCurve(ModelCheck):
                 **rows_rated(ctx),
             },
             positive=pos,
+            base=base,
+            tenths=self._tenths(s, pos),
+            tenths_before=None if before is None else self._tenths(r, pos),
             top=top,
             curves={
                 side: np.column_stack([grid, caught(grid, curve)])
@@ -203,6 +206,18 @@ class GainsCurve(ModelCheck):
                 if curve is not None
             },
         )
+
+    @staticmethod
+    def _tenths(s, pos) -> list:
+        """The share of positives in each tenth of the rows, the highest scores first. Rows with
+        the same score share theirs, because nothing tells which one comes first."""
+        yes, p = (s.y.astype(str) == pos).astype(float), s.proba[:, 1]
+        if len(yes) < 100:
+            return []
+        level, code = np.unique(-p, return_inverse=True)
+        mean = np.bincount(code, yes) / np.bincount(code)
+        order = np.argsort(-p, kind="stable")
+        return [float(mean[code[g]].mean()) for g in np.array_split(order, 10)]
 
     @staticmethod
     def _gains(s, pos):
@@ -241,9 +256,28 @@ class GainsCurve(ModelCheck):
             [summary, _unrated(found)],
             [
                 B.line(title, series, x_title, "", "pct", "pct", diagonal=True),
+                *self._by_tenth(found),
                 B.table("What acting on the top scores gives", cols, rows),
             ],
         )
+
+    @staticmethod
+    def _by_tenth(found) -> list:
+        if not found.tenths:
+            return []
+        before = found.tenths_before or [None] * 10
+        names = ["Top 10%", *(f"{k}0 to {k + 1}0%" for k in range(1, 10))]
+        items = [B.item(*one, ref=ref) for *one, ref in zip(names, found.tenths, before)]
+        chart = B.bars(
+            f"Share that is {found.positive}, from the highest scores to the lowest",
+            items,
+            "pct",
+            line=found.base,
+            line_label="all rows",
+            legend=any(before),
+            note="In a good order, each bar is shorter than the one above it.",
+        )
+        return [chart]
 
 
 class _Gap(NamedTuple):

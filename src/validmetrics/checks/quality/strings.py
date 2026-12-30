@@ -393,7 +393,7 @@ class StringLengths(_StringCheck):
         return [Condition("max_odd_share", lte(0.01), WARN)]
 
     def measure(self, ctx):
-        columns, cells, judged = [], {}, 0
+        columns, cells, sizes, judged = [], {}, {}, 0
         for c, t in self._columns(ctx, skip_categories=True):
             if t.nunique() < 20:  # with few categories, a long name is just a long name
                 continue
@@ -405,6 +405,7 @@ class StringLengths(_StringCheck):
             if odd.any():
                 usual = float(np.expm1(max(0, q1 - reach))), float(np.expm1(q3 + reach))
                 columns.append(_Lengths(str(c), float(odd.mean()), *usual, list(t[odd].iloc[:3])))
+                sizes[str(c)] = histogram(t.str.len(), None, NUM)
                 cells[c] = marked(t.index[odd], len(ctx.current))
         if not judged:
             raise Unavailable("Needs a column of strings with at least 20 different values")
@@ -412,7 +413,7 @@ class StringLengths(_StringCheck):
         most = columns[0].share if columns else 0.0
         metrics = {"max_odd_share": most, "affected_columns": len(columns)}
         rows = Rows.with_cells(len(ctx.current), cells) if columns else None
-        return Measured(metrics, rows, columns=columns)
+        return Measured(metrics, rows, columns=columns, sizes=sizes)
 
     def show(self, found):
         if not found.columns:
@@ -428,9 +429,13 @@ class StringLengths(_StringCheck):
             ("Usual length", "str"),
             ("Examples", "str"),
         ]
+        worst = found.columns[0].column
         return Shown(
             f"{says(len(rows), 'column', 'have')} values of unusual length.",
-            [B.table("Unusual lengths", cols, rows)],
+            [
+                B.dist(f"Letters in each value of {worst}", found.sizes[worst]),
+                B.table("Unusual lengths", cols, rows),
+            ],
             {c.column: [("Has values of unusual length", c.share > 0.01)] for c in found.columns},
             rows="Rows with an unusual length",
         )

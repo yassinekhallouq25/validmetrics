@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 import validmetrics as vm
-from samples import ds, frame
+from samples import block, ds, frame
 
 
 def test_new_categories_allow_for_rare_values():
@@ -61,3 +61,16 @@ def test_what_can_mean_something_else_is_not_replaced():
         assert res.status == "fail" and res.metrics["affected_columns"] == 1 and not res.fix
         assert (f"'{new}', which looks like '{known}'" in res.summary) == alike
         assert ("no code" in res.blocks[0]["note"]) == alike
+
+
+def test_a_new_category_that_is_a_typo():
+    rng = np.random.default_rng(0)
+    old = pd.DataFrame({"city": rng.choice(["Lisbon", "Madrid"], 4000), "g": ["u", "v"] * 2000})
+    now = old.copy()
+    now.loc[:9, "city"], now.loc[:399, "g"] = "Lisobn", "w"
+    res = vm.NewCategories().run(now, old)
+    assert res.status in ("warn", "fail")
+    table = block(res, "Unseen categories")
+    assert "Lisbon" in str(next(r for r in table["rows"] if r[0] == "city"))
+    bars = block(res, "Share of rows with a new category")["items"]
+    assert [i["label"] for i in bars] == ["g", "city"]

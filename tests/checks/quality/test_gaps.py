@@ -262,3 +262,8 @@ def test_zeros_that_mean_none(share):
     assert vm.HiddenMissing().run(pd.DataFrame({"pay": pay, "x": 1})).status == "pass"
 
 
+def test_the_value_that_filled_the_gaps_is_drawn():
+    age = np.random.default_rng(0).normal(40, 9, 2000).round(3)
+    age[:300] = 40.123
+    res = vm.FilledGaps().run(pd.DataFrame({"age": age}))
+    assert res.status == "warn" and block(res, "Values of age, where 40.1")

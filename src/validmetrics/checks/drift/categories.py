@@ -192,7 +192,10 @@ class NewCategories(DriftCheck):
         note = "A column with many rare values keeps showing new ones. Those count as usual."
         if any(len(c.same) < len(c.twins) for c in columns):
             note += f" {MAY_DIFFER}"
-        return [B.table("Unseen categories", cols, rows, note)]
+        items = [B.item(str(c.column), c.share, flag=c.unexpected > 0) for c in columns[:20]]
+        chart = B.bars("Share of rows with a new category", items, "pct", features=True)
+        table = B.table("Unseen categories", cols, rows, note)
+        return [chart, table] if len(items) > 1 else [table]
 
     @staticmethod
     def _gone(gone: list) -> list:

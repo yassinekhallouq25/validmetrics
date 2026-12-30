@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import days, ds, frame, survey
+from samples import block, days, ds, frame, survey
 
 
 def test_new_labels_ids_and_size():
@@ -208,3 +208,14 @@ def test_two_columns_and_many_rows_have_near_twins_by_chance():
     res = vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(old))
     assert res.metrics["near_overlap_share"] > 0.01 and res.status == "pass"
     assert "by chance" in res.summary
+
+
+def test_the_days_of_both_sides_are_drawn():
+    when = pd.Series(pd.date_range("2026-01-01", periods=600, freq="4h"))
+    df = pd.DataFrame({"when": when, "x": range(600)})
+    old, now = (vm.Dataset(part, datetime="when") for part in (df[:400], df[300:]))
+    res = vm.DateOverlap().run(now, old)
+    chart = block(res, "Rows in each")
+    assert {s["role"]: sum(n for _, n in s["points"]) for s in chart["series"]} == {
+        "current": 300, "reference": 400,
+    }  # fmt: skip

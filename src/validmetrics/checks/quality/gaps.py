@@ -349,7 +349,7 @@ class FilledGaps(DataCheck):
         numeric = [c for c in ds.features if ctx.kinds[c] == NUM]
         if not numeric:
             raise Unavailable("Needs a feature with numbers")
-        real, left_out = {}, {}
+        real, spread, left_out = {}, {}, {}
         for c in numeric:
             v = numbers(ds.df[c])
             known = v[np.isfinite(v)]
@@ -364,6 +364,7 @@ class FilledGaps(DataCheck):
                 real[str(c)] = found[0]
                 continue
             columns.append(_Filled(str(c), *found))
+            spread[str(c)] = histogram(pd.Series(known), None, NUM)
             cells[c] = v == found[0]
         columns.sort(key=lambda c: -c.share)
         most = columns[0].share if columns else 0.0
@@ -373,6 +374,7 @@ class FilledGaps(DataCheck):
             Coverage("feature with numbers", len(numeric) - len(left_out), left_out),
             real=real,
             columns=columns,
+            spread=spread,
         )
 
     def _stands_out(self, v: np.ndarray) -> Optional[tuple]:
@@ -404,7 +406,9 @@ class FilledGaps(DataCheck):
             for c in found.columns
         }
         table = B.table("Values that stand out", head, rows)
-        return Shown([many + after, real], [table], notes, rows="Rows with such a value")
+        title = f"Values of {top.column}, where {fmt_value(top.value)} stands out"
+        chart = B.dist(title, found.spread[top.column])
+        return Shown([many + after, real], [chart, table], notes, rows="Rows with such a value")
 
 
 def _is_zero(value) -> bool:

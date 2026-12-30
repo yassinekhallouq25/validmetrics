@@ -14,6 +14,7 @@ from ..display import blocks as B
 from ..display.examples import Rows, marked, row_names
 from ..errors import Unavailable
 from ..wording import BY_CHANCE, fmt_value, in_points, not_counted, plural, says
+from .shared.timeline import timeline
 
 
 class SplitCheck(Check):
@@ -259,6 +260,7 @@ class DateOverlap(SplitCheck):
                 "shared_share": float(now.isin(set(old)).mean()),
             },
             Rows(when["current"] <= old.max(), first=[ctx.current.datetime]),
+            chart=timeline(when),
             ranges={"reference": (old.min(), old.max()), "current": (now.min(), now.max())},
             no_date=len(ctx.current) - len(now),
         )
@@ -273,7 +275,10 @@ class DateOverlap(SplitCheck):
         summary = f"{said} of current rows are not later than the last reference row."
         return Shown(
             [summary, not_counted(found.no_date, "date")],
-            [B.table("Time ranges", [("Dataset", "str"), ("From", "str"), ("To", "str")], ends)],
+            [
+                *filter(None, [found.chart]),
+                B.table("Time ranges", [("Dataset", "str"), ("From", "str"), ("To", "str")], ends),
+            ],
             rows="Rows from before the reference ends",
             fix="df = df[~{rows}]" if share < 0.5 else "",
         )

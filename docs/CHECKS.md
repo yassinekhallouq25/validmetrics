@@ -258,7 +258,13 @@ A report lists all of its plots under *Plots*. Each column also has its distribu
 | Plot | Check |
 |---|---|
 | Correlation matrix. Pick a cell to see its two features against each other: as dots, box plots or shares | `CorrelatedFeatures` |
-| Missing share by column | `MissingValues` |
+| Missing share by column, and which columns are missing together | `MissingValues` |
+| Share of rows with a disguised gap | `HiddenMissing` |
+| Values of a column where one stands out | `FilledGaps` |
+| Letters in each value of a text column | `StringLengths` |
+| Unusual rows among the others, one dot per row | `UnusualRows` |
+| A total against its parts, one dot per row | `BrokenRules` |
+| Rows per hour, day, week or month | `DateGaps`, `DateOverlap` |
 | How often rows repeat | `DuplicateRows` |
 | Share of extreme values by column | `Outliers` |
 | Share of rows by class | `ClassBalance` |
@@ -270,16 +276,19 @@ A report lists all of its plots under *Plots*. Each column also has its distribu
 | Features that tell the datasets apart | `MultivariateDrift` |
 | Missing share and predictive power, before and now | `NewMissingValues`, `PowerChange` |
 | Share of values outside the known range | `OutOfRange` |
+| Share of rows with a new category | `NewCategories` |
+| Share of rows with a suddenly common value, before and now | `ValueSpikes` |
+| How far averages moved | `StatisticsChange` |
 | How many rows are behind the scores | `MissingPredictions` |
 | F1, precision and recall by class | `ClassificationQuality` |
 | ROC curve and precision-recall curve, for each class | `ClassificationQuality` |
 | Predicted probability by true class | `ThresholdExplorer`, and `ClassificationQuality` with three or more classes |
 | Confusion matrix, for both datasets | `ConfusionMatrix` |
 | Precision and recall by threshold, with a slider | `ThresholdExplorer` |
-| Gains curve | `GainsCurve` |
-| Calibration curve | `Calibration` |
+| Gains curve, and the share of positives in each tenth of the rows | `GainsCurve` |
+| Calibration curve, how often each probability comes up, and groups where it is off | `Calibration` |
 | Predicted against actual, one dot per row | `RegressionQuality` |
-| Distribution of the errors | `RegressionErrors` |
+| Distribution of the errors, and the average error from small to large predictions | `RegressionErrors` |
 | Quality over time, and predicted and actual numbers over time | `QualityOverTime` |
 | Quality by segment, and a heatmap around each weak one | `WeakSegments` |
 | Quality across two features as a heatmap | `SegmentHeatmap` |

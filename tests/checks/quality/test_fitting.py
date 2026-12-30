@@ -82,3 +82,13 @@ def test_a_rule_where_most_rows_have_a_gap():
     df.loc[df.index % 12 > 0, "tax"] = np.nan
     res = vm.BrokenRules().run(vm.Dataset(df))
     assert res.status == "warn" and res.metrics["broken_rules"] == 1
+
+
+def test_a_rule_and_the_rows_that_break_it_are_drawn():
+    df = orders()
+    df.loc[:19, "gross"] += 5
+    res = vm.BrokenRules().run(df)
+    chart = next(b for b in res.blocks if b.get("diagonal"))
+    wrong, right = (s["points"] for s in chart["series"])
+    assert len(wrong) == 20 and all(abs(abs(x - y) - 5) < 0.02 for x, y in wrong)
+    assert len(right) == 300 and all(abs(x - y) < 0.02 for x, y in right)

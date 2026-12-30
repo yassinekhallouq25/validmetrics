@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds, frame, pair01
+from samples import block, ds, frame, pair01
 
 
 def test_drift_is_found_and_named():
@@ -216,3 +216,12 @@ def test_a_constant_column_that_did_not_move():
     res = vm.StatisticsChange().run(old.assign(same=0.2, x=old["x"] + 1), old)
     assert res.summary.startswith("The average of same moved, from 0.1 to 0.2.")
     assert [row[0] for row in res.blocks[0]["rows"]] == ["same", "x"]
+
+
+def test_averages_that_moved_are_drawn():
+    rng = np.random.default_rng(0)
+    old, now = (pd.DataFrame(rng.normal(size=(2000, 3)), columns=list("abc")) for _ in range(2))
+    now["a"], now["b"] = now["a"] + 2, now["b"] - 1
+    res = vm.StatisticsChange().run(now, old)
+    bars = block(res, "How far averages moved")["items"]
+    assert [i["label"] for i in bars[:2]] == ["a", "b"] and bars[0]["value"] > bars[1]["value"] > 0

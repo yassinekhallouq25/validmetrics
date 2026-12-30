@@ -341,4 +341,8 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
             summary += "that can't be counted in spreads."
         else:
             summary = f"The average of {top.column} moved most, {went}."
-        return Shown(summary, [B.table("Averages before and now", cols, rows, limit=100)])
+        moved = [a for a in found.averages if a.moved]
+        items = [B.item(a.column, abs(a.moved)) for a in moved[:15]]
+        chart = B.bars("How far averages moved, in spreads", items, features=True)
+        table = B.table("Averages before and now", cols, rows, limit=100)
+        return Shown(summary, [chart, table] if len(items) > 1 else [table])

@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds, frame, survey
+from samples import block, ds, frame, survey
 
 
 def test_rows_that_are_equal_by_chance():
@@ -140,3 +140,14 @@ def test_a_strict_key():
     gap = df.assign(id=pd.Series(np.arange(100.0)).where(df.index > 0))
     res = vm.RepeatedIds(strict=True).run(vm.Dataset(gap, **roles))
     assert res.status == "fail" and res.metrics["missing_ids"] == 1
+
+
+def test_unusual_rows_are_drawn_among_the_others():
+    df = frame(1500).drop(columns=["y"]).assign(c=np.random.default_rng(5).normal(size=1500))
+    df.loc[:9, ["a", "c"]] = [[9.0, -9.0]] * 10
+    res = vm.UnusualRows().run(df)
+    chart = block(res, "Unusual rows among the others")
+    odd, others = chart["series"]
+    assert {chart["x_title"], chart["y_title"]} == {"a", "c"}
+    assert len(others["points"]) == 400
+    assert sum(abs(x) == abs(y) == 9 for x, y in odd["points"]) == 10

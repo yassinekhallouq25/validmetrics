@@ -23,6 +23,7 @@ class _Rule(NamedTuple):
     columns: list
     broken: np.ndarray  # True for the rows that break it
     known: int  # rows that have all values
+    does: Any = None  # what makes the first column of the other two, when they are numbers
 
     @property
     def share(self) -> float:
@@ -93,7 +94,24 @@ class BrokenRules(DataCheck):
             Coverage("column of numbers or dates", len(amounts) + len(when), left_out),
             rules=broken,
             followed=followed,
+            dots=self._dots(broken, amounts, order) if ctx.examples else None,
         )
+
+    @staticmethod
+    def _dots(broken: list, amounts: dict, order: np.ndarray) -> Optional[tuple]:
+        """(what the parts make, the total, rows that follow the rule, rows that break it) for the
+        first rule about numbers."""
+        rule = next((r for r in broken if r.does), None)
+        if rule is None:
+            return None
+        c, a, b = (amounts[k] for k in rule.columns)
+        both = np.column_stack([rule.does(a, b), c])
+        known = np.isfinite(both).all(axis=1)[order]
+        wrong, dots = rule.broken[order], []
+        for some, most in ((known & ~wrong, 300), (known & wrong, 200)):
+            dots.append(both[order[some][:most]].tolist())
+        made, total = rule.text.split(" = ")[::-1]
+        return made, total, *dots
 
     def _sums(self, amounts: dict, order: np.ndarray) -> list:
         """The rules c = a + b and c = a * b."""
@@ -130,7 +148,7 @@ class BrokenRules(DataCheck):
             return None
         known = np.isfinite(made) & np.isfinite(z)
         wrong = known & (np.abs(made - z) > off)
-        return _Rule(f"{c} = {a} {sign} {b}", [c, a, b], wrong, int(known.sum()))
+        return _Rule(f"{c} = {a} {sign} {b}", [c, a, b], wrong, int(known.sum()), does)
 
     @staticmethod
     def _fits(made: np.ndarray, z: np.ndarray, off: np.ndarray) -> float:
@@ -181,7 +199,22 @@ class BrokenRules(DataCheck):
             for c in r.columns:
                 notes.setdefault(str(c), []).append((f"Breaks {r.text} in some rows", True))
         table = B.table("Rules that some rows break", head, rows)
-        return Shown(summary, [table], notes, rows="Rows that break a rule")
+        return Shown(
+            summary, [*self._drawn(found.dots), table], notes, rows="Rows that break a rule"
+        )
+
+    @staticmethod
+    def _drawn(dots: Optional[tuple]) -> list:
+        if dots is None:
+            return []
+        made, total, right, wrong = dots
+        series = [
+            {"role": "current", "name": "Breaks the rule", "points": wrong},
+            {"role": "reference", "name": "Follows it", "points": right},
+        ]
+        note = "On the dashed line, the columns fit together. Shows some random rows."
+        title = f"{total} against {made}"
+        return [B.points(title, series, made, total, diagonal=True, note=note)]
 
 
 def _tolerance(z: np.ndarray) -> np.ndarray:

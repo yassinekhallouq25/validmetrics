@@ -61,5 +61,6 @@ def test_every_value_is_looked_at():
     old.loc[:399, "temp"], now.loc[:999, "temp"], now.loc[1000:1199, "temp"] = 0.0, 0.0, -1.0
     res = vm.ValueSpikes().run(vm.Dataset(now), vm.Dataset(old))
     assert res.status == "warn" and res.metrics["spiked_columns"] == 1
-    assert "-1" in res.summary and [r[1] for r in res.blocks[0]["rows"]] == [0, -1]
+    assert "-1" in res.summary and [r[1] for r in res.blocks[1]["rows"]] == [0, -1]
+    assert [i["label"] for i in res.blocks[0]["items"]] == ["0 in temp", "-1 in temp"]
     assert res.rows.sum() >= 1200

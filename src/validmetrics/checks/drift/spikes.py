@@ -119,4 +119,8 @@ class ValueSpikes(DriftCheck):
         for s in found.spikes:
             notes.setdefault(s.column, []).append((f"{fmt_value(s.value)} went {went(s)}", True))
         table = B.table("Values that became common", head, rows)
-        return Shown(summary, [table], notes, rows="Rows with such a value")
+        items = [
+            B.item(f"{fmt_value(s.value)} in {s.column}", s.now, ref=s.before) for s in found.spikes
+        ]
+        chart = B.bars("Share of rows with the value", items[:15], "pct", legend=True)
+        return Shown(summary, [chart, table], notes, rows="Rows with such a value")

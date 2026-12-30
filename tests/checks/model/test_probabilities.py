@@ -190,3 +190,12 @@ def test_few_rows_that_all_came_true_prove_little():
     assert res.metrics["excess_group_gap"] < 0.05 < res.metrics["group_gap"]
 
 
+def test_gains_by_tenth():
+    df = with_scores()
+    res = vm.GainsCurve().run(ds(df, proba="p", features=["x"]))
+    bars = [i["value"] for i in block(res, "Share that is 1")["items"]]
+    assert len(bars) == 10 and bars[0] > 0.85 and bars[-1] < 0.15
+    assert np.mean(bars) == pytest.approx(df["y"].mean())
+    same = vm.GainsCurve().run(ds(df.assign(p=0.5), proba="p", features=["x"]))
+    flat = [i["value"] for i in block(same, "Share that is 1")["items"]]
+    assert flat == pytest.approx([df["y"].mean()] * 10)
