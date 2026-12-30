@@ -155,7 +155,10 @@ The order of the probabilities can get lost while the classes stay as good as th
 
 `WeakSegments` expects larger errors on larger amounts. So expensive houses are only a weak spot when the model is worse there than their price explains. That goes for amounts that are never below 0, and not with a cost function of yours.
 
-`BaselineComparison` fails when the model is probably no better than the simple one: it wins on fewer than 10% of the resampled tables. To be exactly as good as the small tree counts as half a win. To be as good as a constant answer counts as none. It only warns when the probabilities put the rows in a better order than those of the tree, which `roc_auc`, `tree_roc_auc` and `order_certainty` tell. Of a rare class, hardly any row reaches a probability of 50%. Then the classes look useless, and what the model needs is another threshold.
+`BaselineComparison` fails when the model is probably no better than the simple one: it wins on fewer than 10% of the resampled tables. To be exactly as good as the small tree counts as half a win. To be as good as a constant answer counts as none. There are two cases where it only warns:
+
+- **The model is less than 5% behind the small tree**, and surely better than a constant answer. A small tree knows all there is about simple data, and a larger model learns a little noise too.
+- **Its probabilities put the rows in a better order** than those of the tree, which `roc_auc`, `tree_roc_auc` and `order_certainty` tell. Of a rare class, hardly any row reaches a probability of 50%. Then the classes look useless, and what the model needs is another threshold.
 
 F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.
 

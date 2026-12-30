@@ -164,9 +164,23 @@ def test_nothing_beats_a_simple_model_without_a_mistake(amount):
     assert perfect.metrics["best_simple_score"] == (0 if amount else 1)
     assert perfect.status == "warn" and "is not clearly better than" in perfect.summary
     nearly = judged(lambda d: d["y"].where(d.index > 9, d["y"].iloc[::-1].to_numpy()))
-    assert nearly.metrics["certainty"] < 0.1 and nearly.status == "fail"
+    assert nearly.metrics["certainty"] < 0.1
+    assert nearly.status == ("fail" if amount else "warn")  # 1% worse, or infinitely worse
     useless = judged(lambda d: d["y"].mode()[0] if not amount else 5.0)
     assert useless.metrics["certainty"] == 0 and useless.status == "fail"
+
+
+@pytest.mark.parametrize("worse, status", [(0.02, "warn"), (0.2, "fail")])
+def test_slightly_behind_a_small_tree(worse, status):
+    """A tree knows all there is about simple data. A model that is 2% behind is not broken."""
+    sides = [frame(3000, seed=seed) for seed in (1, 2)]
+    for i, d in enumerate(sides):
+        rng, best = np.random.default_rng(i), np.where(d["a"] > 0, 9.0, 1.0)
+        d["y"] = best + rng.normal(size=len(d))
+        d["p"] = best + rng.normal(size=len(d)) * np.sqrt((1 + worse) ** 2 - 1)
+    res = vm.BaselineComparison().run(*(ds(d, prediction="p", task="regression") for d in sides))
+    assert res.metrics["constant_certainty"] == 1 and res.metrics["certainty"] < 0.1
+    assert res.status == status and ("slightly behind" in res.summary) == (status == "warn")
 
 
 def test_as_good_as_a_small_tree_is_no_failure():

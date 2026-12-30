@@ -31,6 +31,8 @@ from ..shared.heart import chances_of
 from .base import ModelCheck
 from .scoring import rows_used
 
+CLOSE = 0.05  # how far behind the best simple model is nearly as good, as a part of its score
+
 
 def _most_common(y: np.ndarray):
     names, n = np.unique(y, return_counts=True)
@@ -52,6 +54,7 @@ class BaselineComparison(ModelCheck):
         "model_score": ("Score of your model", "num"),
         "best_simple_score": ("Score of the best simple model", "num"),
         "certainty": ("Certainty that your model is better", "pct"),
+        "constant_certainty": ("Certainty that it beats always giving the same answer", "pct"),
         "constant": ("Always giving the same answer", "num"),
         "roc_auc": ("ROC AUC of your model", "score"),
         "tree_roc_auc": ("ROC AUC of the small tree", "score"),
@@ -60,7 +63,7 @@ class BaselineComparison(ModelCheck):
 
     def default_conditions(self, found):
         limits = [Condition("certainty", gte(0.9), WARN)]
-        if not self._ranks_better(found.metrics):
+        if not self._ranks_better(found.metrics) and not self._nearly_as_good(found.metrics):
             limits.append(Condition("certainty", gte(0.1), FAIL))
         return limits + self._on_most_rows(found, limits)
 
@@ -70,6 +73,12 @@ class BaselineComparison(ModelCheck):
         any row reaches a probability of 50%. Then the classes look useless, and a good model only
         needs another threshold."""
         return (metrics.get("order_certainty") or 0) >= 0.9
+
+    @staticmethod
+    def _nearly_as_good(metrics: dict) -> bool:
+        """Whether the model did learn something, and is behind a small tree by next to nothing. Of
+        simple data, a tree knows all there is, and a larger model a little less."""
+        return metrics["gain"] >= -CLOSE and metrics["constant_certainty"] >= 0.9
 
     def measure(self, ctx):
         s, classify = ctx.predictions.scored(), ctx.task == "classification"
@@ -89,9 +98,12 @@ class BaselineComparison(ModelCheck):
             gain = 0.0 if mine == 0 else 1.0 if classify else -1.0
         else:
             gain = (mine - best) / best if classify else (best - mine) / best
+        over_guess = self._certainty(y, s.pred, guess, classify, ctx.seed, constant=True)
+        over_tree = self._certainty(y, s.pred, tree, classify, ctx.seed)
         metrics = {
             "gain": gain,
-            "certainty": self._certainty(y, s.pred, rival, classify, ctx.seed, rival is guess),
+            "certainty": over_guess if rival is guess else over_tree,
+            "constant_certainty": over_guess,
             "model_score": mine,
             "best_simple_score": best,
             **self._order(ctx, s, chances),
@@ -185,6 +197,8 @@ class BaselineComparison(ModelCheck):
             verb = "beats"
         elif metrics["gain"] > 0 or metrics["certainty"] >= 0.1:
             verb = "is not clearly better than"
+        elif self._nearly_as_good(metrics):
+            verb = "is slightly behind"
         mine, best = metrics["model_score"], metrics["best_simple_score"]
         against, order = f"{word} {fmt_value(mine, fmt)} against {fmt_value(best, fmt)}", ""
         if metrics["certainty"] < 0.9 and self._ranks_better(metrics):
