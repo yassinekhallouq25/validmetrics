@@ -99,9 +99,9 @@ def test_other_rows_change_no_probability(data, p, way):
         ).all()
 
 
-def can_be_probabilities(p):
+def can_be_probabilities(p, stored=None):
     try:
-        return bool(as_probabilities(Given.of(p), "p"))
+        return bool(as_probabilities(Given(p, stored) if stored else Given.of(p), "p"))
     except ValueError:  # the sum of a row is off by more than rounding explains
         return False
 
@@ -178,6 +178,40 @@ def test_classes_that_share_the_first_place_do_so_with_any_type(shares, seed):
     p = (shares / shares.sum())[None]
     for mixed in every_way(p, seed):
         assert (most_likely(corrected(as_probabilities(mixed, "p"))[0])[0] == top).all()
+
+
+@st.composite
+def rows_of_neighbours(draw):
+    """(a row, the types of its columns). 16 or 32 bits can't tell some of its classes apart."""
+    n, places = draw(st.integers(3, 8)), draw(st.integers(4, 9))
+    start = draw(st.integers(10**3, 10**4 // n)) / 10**4
+    near = draw(st.lists(st.integers(-3, 3), min_size=n, max_size=n))
+    p = np.array([start + k / 10**places for k in near])
+    if draw(st.booleans()):  # the last class takes the rest
+        p[-1] = 1 - p[:-1].sum()
+    types = draw(st.lists(st.sampled_from(BITS), min_size=n, max_size=n))
+    return p.round(places)[None], types
+
+
+@given(rows_of_neighbours(), st.data())
+@example((np.array([[0.3, 0.30001, 0.30002, 0.09996]]), ["float16"] + ["float64"] * 3), None)
+@example((np.array([[0.1, 0.2, 0.3, 0.3999945]]), ["float64"] * 4), None)  # 5.5e-6 are missing
+def test_the_order_of_the_columns_changes_nothing(case, data):
+    p, types = case
+    n = p.shape[1]
+    orders = [data.draw(st.permutations(range(n)))] if data else itertools.permutations(range(n))
+    first = with_types(p, types)
+    fine = can_be_probabilities(first.p, first.stored)
+    for order in map(list, orders):
+        other = first.pick(order)
+        assert can_be_probabilities(other.p, other.stored) == fine
+        if fine:
+            (one, off), (two, changed) = (
+                corrected(as_probabilities(g, "p")) for g in (first, other)
+            )
+            assert np.abs(one[:, order] - two).max() < 1e-12 and off[0] == changed[0]
+            assert (most_likely(one)[:, order] == most_likely(two)).all()
+            assert tells_no_class(one)[0] == tells_no_class(two)[0]
 
 
 @given(st.integers(0, 10**6), st.integers(3, 6), st.sampled_from([3, 4, 6, 17]))

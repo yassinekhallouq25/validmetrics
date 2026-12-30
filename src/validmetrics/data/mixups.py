@@ -415,7 +415,7 @@ def corrected(given: Given) -> tuple:
     p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
     meant, twin = _as_meant(p, given.stored)
     lack = 1 - meant.sum(axis=1)
-    off = np.abs(lack) > NOISE
+    off = ~_adds_up(meant) & ~np.isnan(lack)
     if off.any():
         down, up, _ = _room(meant[off], twin[off], p[off], given.stored)
         room = np.where(lack[off, None] > 0, up, down)
@@ -424,8 +424,9 @@ def corrected(given: Given) -> tuple:
 
 
 def _adds_up(p: np.ndarray) -> np.ndarray:
-    """True for each row that adds up to 1, apart from the noise of its numbers."""
-    return np.abs(p.sum(axis=1) - 1) <= NOISE
+    """True for each row that adds up to 1, apart from the noise of its numbers. The last bits of a
+    sum depend on the order of the columns, so they don't count."""
+    return np.abs(p.sum(axis=1) - 1).round(12) <= NOISE
 
 
 def _as_meant(p: np.ndarray, stored: tuple) -> tuple:
@@ -436,7 +437,8 @@ def _as_meant(p: np.ndarray, stored: tuple) -> tuple:
     one. So both are read as the decimal number. A longer one such as 1/3 or 3/7 becomes another
     decimal in each type. So in a row with more decimals than a type can hold, or with decimals that
     don't add up, a number counts as the same as a more exact one beside it, if that would have been
-    stored like it. When all have 32 or all have 64 bits, equal numbers are equal.
+    stored like it. If several different ones would, nothing tells which it is, and it stays as it
+    is read. When all have 32 or all have 64 bits, equal numbers are equal.
     """
     twin = np.zeros(p.shape, dtype=bool)
     if len({*stored}) == 1 and stored[0].itemsize > 2:
@@ -447,11 +449,14 @@ def _as_meant(p: np.ndarray, stored: tuple) -> tuple:
         size: off | (np.abs(meant - meant.round(places)) > 1e-12).any(axis=1)
         for size, places in ((2, 4), (4, 6))
     }
-    for j in np.argsort([t.itemsize for t in stored], kind="stable"):  # the most exact comes last
-        for k, own in enumerate(stored):
-            if own.itemsize < stored[j].itemsize:
-                same = longer[own.itemsize] & (p[:, j].astype(own) == p[:, k])
-                meant[same, k], twin[same, k] = meant[same, j], True
+    sizes = np.array([t.itemsize for t in stored])
+    for own in (np.dtype("float32"), np.dtype("float16")):  # 16 bits need to know what 32 stand for
+        exact = meant[:, sizes > own.itemsize]
+        for k in np.flatnonzero(sizes == own.itemsize) if exact.size else ():
+            fits = p[:, sizes > own.itemsize].astype(own) == p[:, [k]]
+            low, high = np.where(fits, exact, 2).min(axis=1), np.where(fits, exact, -1).max(axis=1)
+            one = longer[own.itemsize] & fits.any(axis=1) & (high - low < 1e-12)
+            meant[one, k], twin[one, k] = high[one], True
     # Long numbers with 16 bits can add up only as they are stored. Beside a twin, that is chance,
     # as long as they have the room to add up without it.
     room = _by_half_floats(p * [t.itemsize == 2 for t in stored])[0].sum(axis=1)
@@ -536,8 +541,8 @@ def _room(p: np.ndarray, twin: np.ndarray, came: np.ndarray, stored: tuple) -> t
             beside = (p[rest] - came[rest]) * which[rest]
             lower, higher = lower + beside, higher - beside
         lower, higher = np.minimum(lower, p[rest]), np.minimum(higher, 1 - p[rest])
-        fits = (lack[rest] >= -lower.sum(axis=1) - STORED) & (
-            lack[rest] <= higher.sum(axis=1) + STORED
+        fits = ((-lack[rest] - lower.sum(axis=1)).round(12) <= STORED) & (
+            (lack[rest] - higher.sum(axis=1)).round(12) <= STORED
         )
         down[rest[fits]], up[rest[fits]] = lower[fits], higher[fits]
         fine[rest[fits]] = True

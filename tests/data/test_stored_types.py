@@ -118,6 +118,36 @@ def test_decimals_that_add_up_are_those_that_were_meant():
         assert found[0].tolist() == [a[0], b[0], c[0]] and not off[0]
 
 
+@pytest.mark.parametrize(
+    "shares, types",
+    [
+        # With 16 bits, 0.3 can be 0.30001 and 0.30002 too, and nothing tells which.
+        ((0.3, 0.30001, 0.30002, 0.09996), ("float16", float, float, float)),
+        ((0.30002, 0.3, 0.30001, 0.09996), ("float16", "float32", float, "float16")),
+        ((0.2, 0.20001, 0.20002, 0.20003, 0.19993), ("float16", "float16", float, float, float)),
+    ],
+)
+def test_other_names_for_the_classes_change_no_result(shares, types):
+    n, results = len(shares), []
+    truth = np.array([0] * 117 + [*range(1, n)])
+    for names in itertools.permutations("abcde"[:n]):
+        columns = {f"p{c}": np.full(len(truth), v, t) for c, v, t in zip(names, shares, types)}
+        table = pd.DataFrame(columns).assign(y=np.array(names)[truth])
+        data = vm.Dataset(table, "y", proba={c: f"p{c}" for c in names}, features=[])
+        found = {}
+        for check in (vm.ClassificationQuality, vm.MissingPredictions, vm.Calibration):
+            result = check().run(data)
+            found[check.__name__] = {"fail": 0, "warn": 1, "pass": 2}.get(result.status)
+            for key, v in result.metrics.items():  # recall.b belongs to another class each time
+                start, _, name = key.rpartition(".")
+                key = f"{start}.{names.index(name)}" if name in names else key
+                if start != "noise":  # comes from random draws, which go by the order
+                    found[f"{check.__name__} {key}"] = v
+        results.append(found)
+    for found in results[1:]:
+        assert found == pytest.approx(results[0])
+
+
 @pytest.mark.parametrize("bits", BITS)
 def test_two_rounded_classes_that_add_up_are_not_corrected(bits):
     table = pd.DataFrame({"n": np.full(40, 0.3, dtype=bits), "p": np.full(40, 0.7, dtype=bits)})
