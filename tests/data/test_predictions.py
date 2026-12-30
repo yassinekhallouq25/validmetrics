@@ -582,6 +582,26 @@ def test_what_a_probability_leaves_over_reaches_a_threshold_as_it_would_itself(b
         assert vm.ThresholdExplorer().run(data, threshold=0.2).metrics["best_f1"] == 1
 
 
+@pytest.mark.parametrize("gap", [None, 1, slice(1, 3)])
+def test_a_row_with_gaps_says_nothing_about_how_others_were_rounded(gap):
+    matrix = np.zeros((120, 40))
+    matrix[:119, 1] = 1
+    for cells in ((), slice(None), 0, 1):  # all of the row is missing, or one number of it
+        p = matrix.copy()
+        if gap is not None:
+            p[gap, cells] = np.nan
+        names = [f"p{k}" for k in range(40)]
+        df = pd.DataFrame(p, columns=names).assign(x=1.5, y=["1"] * 119 + ["0"])
+        data = vm.Dataset(df, "y", proba={str(k): f"p{k}" for k in range(40)}, features=["x"])
+        res = vm.MissingPredictions().run(data)
+        assert res.status in ("warn", "fail") and res.metrics["undecided_rows"] == 1
+        assert res.metrics["missing_rows"] == 1 + int(np.isnan(p).any(axis=1).sum())
+    p[5, 1] = 0.123456789  # a complete row with so many decimals does say something
+    p[5, 2] = 1 - p[5, 1]
+    with pytest.raises(ValueError, match="1 of 120 rows don't add up to 1"):
+        as_probabilities(p, "They")
+
+
 @pytest.mark.parametrize("bits", ["float32", "float16"])
 def test_short_numbers_reach_a_threshold_as_in_numpy(bits):
     y = ["no", "yes"] * 60

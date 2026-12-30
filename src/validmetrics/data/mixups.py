@@ -438,8 +438,8 @@ def _room(p: np.ndarray, lack: np.ndarray) -> tuple:
         down[rest[fits]], up[rest[fits]] = lower[fits], higher[fits]
         fine[rest[fits]] = True
     empty = lack == 1
-    if empty.any():  # a row of zeros doesn't tell how it was rounded, and the others do
-        others, _ = _by_decimals(p[~empty])
+    if empty.any():  # a row of zeros doesn't tell how it was rounded, and the complete others do
+        others, _ = _by_decimals(p[~empty & ~np.isnan(lack)])
         fine[empty] = len(others) > 0 and others.min() * p.shape[1] >= 1 - STORED
     return down, up, fine
 
