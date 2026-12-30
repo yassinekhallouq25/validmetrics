@@ -303,7 +303,12 @@ def _written(s: pd.Series) -> tuple:
     if not len(said):
         return False, False
     zeros = said.str.fullmatch(r"\d+").all() and said.str.match(r"0\d").any()
-    short = said.str.fullmatch(r"[A-Z]{2,5}").all() and not {*said} <= {"YES", "NO"}
+    short = said.str.fullmatch(r"[A-Z]{2,5}").all() and not {*said} <= {
+        "YES",
+        "NO",
+        "TRUE",
+        "FALSE",
+    }
     return bool(zeros), bool(short and known.eq("NA").any())
 
 

@@ -202,6 +202,7 @@ def test_cli_reads_codes_as_they_are_written(tmp_path):
         (["NA", "Paris", "Rome"], True),
         (["NA", "1", "2.5"], True),
         (["NA", "YES", "NO"], True),
+        (["NA", "TRUE", "FALSE"], True),
         (["NA", "None"], True),
     ],
 )
