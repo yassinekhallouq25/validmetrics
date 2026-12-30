@@ -86,6 +86,18 @@ def test_one_failure_is_watched(tmp_path):
         vm.Dashboard(tmp_path, after=0)
 
 
+@pytest.mark.parametrize("after, said", [(2, "One more good batch ends"), (3, "3 good batches")])
+def test_it_tells_what_ends_an_alert(tmp_path, after, said):
+    good, bad = frame(300, seed=0), frame(300, seed=1).assign(a=9.0)
+    suite = vm.Suite("drift", [vm.FeatureDrift()])
+    monitor = vm.Monitor(ds(good), history=tmp_path, after=after, suite=suite)
+    for day in range(1, after + 1):
+        monitor.check(ds(bad), at=f"2026-01-{day:02}")
+    monitor.check(ds(good), at="2026-01-09")
+    (model,) = vm.Dashboard(tmp_path).state(now=datetime(2026, 1, 9, tzinfo=timezone.utc))["models"]
+    assert any(said in alert["text"] for alert in model["alerts"])
+
+
 def test_it_sees_new_batches_and_damaged_files(tmp_path):
     board, history = vm.Dashboard(tmp_path / "runs"), vm.History(tmp_path / "runs")
     (empty,) = board.state()["models"]

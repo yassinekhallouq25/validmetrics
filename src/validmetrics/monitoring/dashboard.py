@@ -243,7 +243,11 @@ class _Model:
         for key, (name, since) in unresolved.items():
             if key not in active:
                 check = checks.get(key) or {"status": SKIP}
-                said = "It did not fail this time. One more good batch ends this alert."
+                said, after = "It did not fail this time. ", self.settings.patience.after
+                if after > 2:
+                    said += f"{after} good batches in a row end this alert."
+                else:
+                    said += "One more good batch ends this alert."
                 if check["status"] in (SKIP, ERROR):
                     said = "It could not be judged this time, so this alert stays open."
                 elif is_softened(check):
