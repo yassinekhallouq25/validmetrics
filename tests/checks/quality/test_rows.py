@@ -17,7 +17,7 @@ def test_rows_that_are_equal_by_chance():
     df = frame(500)
     res = vm.DuplicateRows().run(ds(pd.concat([df, df.head(60)], ignore_index=True)))
     assert res.status == "fail" and res.metrics["chance.duplicate_share"] == 0
-    assert res.conditions[0].text == "Warns above 1%"
+    assert res.conditions[0].text == "Warns above 0.5%"
 
 
 def test_unusual_rows():

@@ -144,7 +144,7 @@ class RegressionErrors(ModelCheck):
     }
 
     def default_conditions(self, found):
-        limits = [Condition("confirmed_relative_bias", lt(0.5), WARN)]
+        limits = [Condition("confirmed_relative_bias", lt(0.3), WARN)]
         if any(c.metric == "relative_bias" for c in self._custom):
             limits = []
         return limits + self._on_most_rows(found, limits)

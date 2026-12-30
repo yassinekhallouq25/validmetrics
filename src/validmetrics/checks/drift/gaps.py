@@ -29,7 +29,7 @@ class NewMissingValues(DriftCheck):
         "columns_with_rise": ("Columns with more missing values", "int"),
         "missing": ("Missing share", "pct"),
     }
-    SOME = 0.01  # from here on a rise is a problem
+    SOME = 0.005  # from here on a rise is a problem. Chance is ruled out before (see ``_rise``)
 
     def default_conditions(self, found):
         return [

@@ -26,7 +26,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `ColumnProfile` | What is in each column? | For information |
 | `MissingValues` | How complete is each column? | Missing values in the worst column: warns above 5%, fails above 50%; Rows with no values at all: warns if it is not 0 |
 | `HiddenMissing` | Are gaps hidden behind values such as 'N/A', -999, 1900-01-01 or infinity? | Columns affected: warns if it is not 0 |
-| `DuplicateRows` | Are the same rows counted more than once? | Share of duplicate rows: warns above 1%, fails above 10% |
+| `DuplicateRows` | Are the same rows counted more than once? | Share of duplicate rows: warns above 0.5%, fails above 10% |
 | `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
 | `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
 | `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
@@ -36,7 +36,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `BrokenText` | Did encoding or export problems damage any text? | Highest share of damaged values in a column: warns above 0.2%, fails above 5% |
 | `StringLengths` | Are any values much longer or shorter than the rest of their column? | Highest share of unusual lengths: warns above 1% |
 | `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 10% |
-| `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1% |
+| `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1.5% |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
 | `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
@@ -81,10 +81,10 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `SchemaMatch` | Does the current data have the columns and types the reference had? | Missing columns: fails if it is not 0; Columns with a changed type: warns if it is not 0; Unexpected columns: warns if it is not 0 |
 | `FeatureDrift` | Which features no longer look like the reference? | Drifted features: warns if it is not 0; Share of drifted features: fails at or above 30%. In a `Monitor`, it is the share of what the model relies on, and a feature only drifted when it moved more than in a [normal week](PRODUCTION.md#save-the-reference) |
 | `MultivariateDrift` | Can a model tell the two datasets apart, even when single features look fine? | Separation score (AUC): warns at or above 0.600, fails at or above 0.750 |
-| `NewMissingValues` | Do any columns have more missing values than before? | Biggest rise in missing values: warns above 1%, fails above 10% |
+| `NewMissingValues` | Do any columns have more missing values than before? | Biggest rise in missing values: warns above 0.5%, fails above 10% |
 | `CorrelationChange` | Do features still move together the way they did? | Changed correlations: warns if it is not 0 |
 | `NewCategories` | Does the current data contain categories the reference never had? | Highest share beyond what rare values explain: warns if it is not 0%, fails above 5% |
-| `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 1%, fails above 10% |
+| `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 0.5%, fails above 10% |
 | `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
 | `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20% |
@@ -108,7 +108,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
 | `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Share of labelled rows with a probability: warns below 95% |
-| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 50% |
+| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 30% |
 | `FeatureImportance` | Which features does the model actually rely on? | For information |
 | `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
 | `PredictionSpeed` | How long does the model take to answer? | For information |
@@ -470,6 +470,18 @@ For the limits of 0.14.3, I took 226 real tables that come with R packages, trai
 | `Outliers` that warned | 40 of 226 | 18 |
 
 Of the 36, 17 are models that also lose against a small tree. What was broken on purpose is still found. In simulated tables, a feature that turned around, a broken feature and wrong labels still made the quality checks fail in 68 of 70 cases when the reference was new to the model. When the model itself was broken, by swapping 40% of its answers, one failure in six became a warning. With 3% of a column in another unit, `Outliers` found nothing before, and now it finds all of them in columns without a long tail. A segment with twice the usual error still stands out in nine tables of ten or more, one with 1.5 times the usual error mostly doesn't.
+
+Five more limits come from the same tables, and from the prices of 21,613 real houses with things broken on purpose. Four of them are stricter now, because hardly any healthy table comes near them. `UnusualRows` is more patient, because many healthy tables have a few odd rows:
+
+| | Limit before | Limit now | Healthy results above the old one | Above the new one |
+|---|---|---|---|---|
+| `NewMissingValues`, rise in the worst column | 1% | 0.5% | 0 of 438 | 0 |
+| `DuplicateRows` | 1% | 0.5% | 103 of 438 | 116 |
+| `OutOfRange` | 1% | 0.5% | 5 of 438 | 7 |
+| `RegressionErrors`, bias relative to the typical error | 50% | 30% | 4 of 225 | 11 |
+| `UnusualRows`, more than normal | 1% | 1.5% | 25 of 401 | 19 |
+
+Tables with duplicates mostly have real ones, so there the stricter limit finds more. On real house sales, the new bias limit found predictions that were too low by 35% of a typical error. The old one missed them.
 
 Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 500 or 1,000 rows and a class of 2%, 5% or 20%, and compared them with 5,000 rows. First with nothing changed in them, then with one thing changed.
 

@@ -34,7 +34,7 @@ class DuplicateRows(DataCheck):
 
     def default_conditions(self, found):
         return [
-            Condition("duplicate_share", no_more_than_chance(0.01), WARN),
+            Condition("duplicate_share", no_more_than_chance(0.005), WARN),
             Condition("duplicate_share", no_more_than_chance(0.1), FAIL),
         ]
 
@@ -107,7 +107,7 @@ class UnusualRows(DataCheck):
         self.sample = sample
 
     def default_conditions(self, found):
-        return [Condition("excess_share", lt(0.01), WARN)]
+        return [Condition("excess_share", lt(0.015), WARN)]
 
     def measure(self, ctx):
         cols, size = ctx.frames.columns(), len(ctx.current)

@@ -32,7 +32,7 @@ class OutOfRange(DriftCheck):
     def default_conditions(self, found):
         return [
             Condition("far_values", eq(0), WARN),
-            Condition("max_outside_share", lte(0.01), WARN),
+            Condition("max_outside_share", lte(0.005), WARN),
             Condition("max_outside_share", lte(0.1), FAIL),
         ]
 
