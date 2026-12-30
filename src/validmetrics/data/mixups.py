@@ -369,7 +369,8 @@ def corrected(p: np.ndarray) -> tuple:
     """
     if p.shape[1] == 2:
         no, yes = p.T
-        yes = np.where(np.isnan(yes), 1 - no, yes)
+        if np.isnan(yes).any():
+            yes = np.where(np.isnan(yes), left_over(no), yes)
         off = ~(np.abs(no + yes - 1) <= NOISE) | np.isnan(p).any(axis=1)
         return np.column_stack([1 - yes, yes]), off & ~np.isnan(yes)
     p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
@@ -380,6 +381,24 @@ def corrected(p: np.ndarray) -> tuple:
         room = np.where(lack[off, None] > 0, up, down)
         p[off] += (lack[off] / room.sum(axis=1))[:, None] * room
     return p, off
+
+
+@np.errstate(over="ignore")  # what is no probability at all is refused later
+def left_over(p: np.ndarray) -> np.ndarray:
+    """What these probabilities leave over for the other of two classes, as the decimal numbers
+    that they stand for. So 0.8 leaves 0.2, which reaches a threshold of 0.2. The difference of
+    the two floats is 0.19999999999999996, and of those with 32 bits 0.19999998807907104."""
+    p, some = p.copy(), ~np.isnan(p)
+    half = p.astype("float16") == p
+    # A number with 32 bits has 16 by chance now and then, but not all numbers of a column.
+    short = "float16" if half[some].all() else "float32"
+    stored = p.astype(short)
+    whole = p.copy()
+    for places in range(12, 0, -1):  # the one with the fewest decimals comes last
+        tried = p.round(places)
+        same = some & (stored == p) & (tried.astype(short) == stored)
+        whole[same] = tried[same]
+    return np.round(1 - whole, 15)
 
 
 def tells_no_class(p: np.ndarray) -> np.ndarray:

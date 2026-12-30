@@ -8,7 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01, with_scores
-from validmetrics.data.mixups import as_probabilities, corrected
+from validmetrics.data.mixups import as_probabilities, corrected, left_over
 
 
 def test_stored_predictions_match_the_model(model):
@@ -562,6 +562,50 @@ def test_a_threshold_is_about_the_probability_you_gave():
     data = vm.Dataset(df, "y", proba={"no": "n", "yes": "p"})
     res = vm.ClassificationQuality().run(data, threshold=0.31, positive="yes")
     assert res.metrics["accuracy"] == 1
+
+
+@pytest.mark.parametrize("bits", ["float64", "float32", "float16"])
+def test_what_a_probability_leaves_over_reaches_a_threshold_as_it_would_itself(bits):
+    """1 - 0.8 is 0.19999999999999996, and with fewer bits it is further off."""
+    df = pd.DataFrame({"x": range(120), "y": ["no", "yes"] * 60})
+    df["p"] = np.where(df["y"] == "yes", 0.2, 0.1).astype(bits)
+    df["n"] = np.where(df["y"] == "yes", 0.8, 0.9).astype(bits)
+    settings = dict(label="y", features=["x"], proba={"no": "n", "yes": "p"})
+    if bits == "float64":
+        res = vm.ClassificationQuality().run(vm.Dataset(df, **settings), threshold=0.2)
+        assert res.metrics["f1"] == 1
+    df.loc[df["y"] == "yes", "p"] = np.nan
+    for gaps in (df, df.assign(p=np.nan)):
+        data = vm.Dataset(gaps, **settings)
+        res = vm.ClassificationQuality().run(data, threshold=0.2)
+        assert res.metrics["f1"] == 1
+        assert res.metrics["roc_auc"] == 1
+        assert vm.ThresholdExplorer().run(data, threshold=0.2).metrics["best_f1"] == 1
+
+
+def test_every_hundredth_is_left_over_exactly():
+    hundredths = np.arange(101)
+    for bits in ("float64", "float32", "float16"):
+        no = ((100 - hundredths) / 100).astype(bits).astype(float)
+        assert (left_over(no) == hundredths / 100).all()
+    many = np.random.default_rng(0).random(1000)
+    assert np.abs(left_over(many) - (1 - many)).max() < 1e-15
+    assert np.isnan(left_over(np.array([np.nan, 0.8]))).tolist() == [True, False]
+
+
+@pytest.mark.parametrize("bits", ["float64", "float32", "float16"])
+def test_a_model_with_one_probability_when_the_other_class_is_the_positive_one(bits):
+    class Model:
+        classes_ = np.array(["no", "yes"])
+
+        def predict_proba(self, X):  # only that of yes
+            return X["x"].to_numpy(dtype=bits)
+
+    df = pd.DataFrame({"x": [0.8, 0.9] * 60, "y": ["no", "yes"] * 60})
+    res = vm.ClassificationQuality().run(
+        vm.Dataset(df, label="y"), model=Model(), positive="no", threshold=0.2
+    )
+    assert res.metrics["f1"] == 1
 
 
 def test_precision_is_local_to_each_probability_row():

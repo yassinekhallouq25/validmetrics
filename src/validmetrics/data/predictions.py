@@ -237,9 +237,14 @@ class Predictions:
         p = _as_floats(self._ask("predict_proba", table))
         known = classes_of(self._model)
         own = in_order(classes) if known is None else list(self._target.named(known))
-        if p.size == len(table) and len(own) == 2:  # only that of the positive class
+        if p.size == len(table) and len(own) == 2:  # only that of the second class
             own = classes if known is None else own
-            p = np.column_stack([1 - p.ravel(), p.ravel()])
+            p = p.ravel()
+            rest = 1 - p
+            if own[0] == classes[1]:  # the positive class is the one that is left over
+                rest = mixups.left_over(p)
+                p = 1 - rest
+            p = np.column_stack([rest, p])
         if p.shape != (len(table), len(own)):
             wanted = f"{len(table):,} rows and one column for each of {own}"
             raise ValueError(f"predict_proba returned the shape {p.shape}, not {wanted}")
