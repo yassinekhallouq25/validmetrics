@@ -37,6 +37,19 @@ def test_rows_on_both_sides_by_chance():
     assert vm.RowOverlap().run(ds(leaked), ds(ref)).status == "fail"
 
 
+def test_a_few_more_equal_rows_than_chance_explains():
+    """Of 20 real tables cut in two at random, 5 were blamed for up to a point more than that."""
+    found = vm.core.Measured({"overlap_share": 0.049, "chance.overlap_share": 0.043})
+    warn, fail = vm.RowOverlap().default_conditions(found)
+    assert warn.op.bounds(found.metrics, "overlap_share") == (None, pytest.approx(0.053))
+    assert fail.op.bounds(found.metrics, "overlap_share") == (None, pytest.approx(0.093))
+    none = vm.core.Measured({"overlap_share": 0.001})
+    assert vm.RowOverlap().default_conditions(none)[0].op.bounds(none.metrics, "overlap_share") == (
+        0,
+        0,
+    )
+
+
 def test_overlap_survives_a_dtype_change():
     ref = pd.DataFrame({"a": range(100), "c": ["k"] * 100})
     cur = pd.DataFrame({"a": np.arange(95.0, 195), "c": pd.Categorical(["k"] * 100)})

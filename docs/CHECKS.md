@@ -446,7 +446,7 @@ Most false alarms in this kind of tool come from small samples. These rules keep
 - **Segments** are found on half of the rows and tested on the other half.
 - **New categories** are compared with how often a column with many rare values shows new ones anyway. A new spelling of a known category always counts.
 - **Many categories**, such as a column of cities, get a test that stays right when most of them have only a few rows. A small batch never has them all, and that is no drift.
-- **Equal rows** are normal in a table with few different values, such as a survey. Limits on duplicate, shared and conflicting rows move up by what you would find with every column shuffled, doubled because real columns depend on each other.
+- **Equal rows** are normal in a table with few different values, such as a survey. Limits on duplicate, shared and conflicting rows move up by what you would find with every column shuffled, doubled because real columns depend on each other. Where chance explains some shared rows, `RowOverlap` allows one percentage point more than that.
 - **Correlations and leaks through an ID or date** have to be stronger than a column that says nothing would seem with this many rows.
 - **New missing values** only count when chance does not explain them.
 - **Unusual rows** are compared with the same values in shuffled combinations, so skewed columns and rare categories don't count as unusual.

@@ -80,8 +80,11 @@ class RowOverlap(SplitCheck):
     }
 
     def default_conditions(self, found):
+        # What chance explains is only known roughly, so where some rows are equal anyway, a few
+        # more say nothing.
+        spare = 0.01 if found.metrics.get("chance.overlap_share") else 0
         return [
-            Condition("overlap_share", no_more_than_chance(0), WARN),
+            Condition("overlap_share", no_more_than_chance(spare), WARN),
             Condition("overlap_share", no_more_than_chance(0.05), FAIL),
         ]
 
