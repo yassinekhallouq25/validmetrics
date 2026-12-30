@@ -3,7 +3,10 @@
 The CI runs this with pandas 1.5, 2 and 3, which store and count such columns in different ways.
 """
 
+import runpy
+import tracemalloc
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -159,3 +162,24 @@ def test_checks_with_settings_of_their_own_read_sparse_columns():
         a, b = found
         assert (a.status, a.summary) == (b.status, b.summary) and a.status != "error", name
         assert a.metrics == pytest.approx(b.metrics, nan_ok=True), name
+
+
+def test_a_dataset_takes_one_dense_copy_and_leaves_your_table_as_it_is():
+    """As the guide says about memory. pandas before 3 needs another one for a moment."""
+    cells = np.random.default_rng(0).random((5000, 100))
+    df = pd.DataFrame(np.where(cells < 0.01, cells, 0.0)).add_prefix("w")
+    df = df.astype(pd.SparseDtype(float, 0.0))
+    size, dense = df.memory_usage().sum(), 5000 * 100 * 8
+    tracemalloc.start()
+    data = vm.Dataset(df)
+    left, most = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert dense <= left < 1.2 * dense and most < 2.4 * dense
+    assert data.given is df and df.memory_usage().sum() == size < dense / 20
+
+
+def test_the_memory_benchmark(capsys):
+    path = Path(__file__).parents[1] / "examples" / "memory.py"
+    runpy.run_path(str(path))["main"](300, 5)
+    head, line = capsys.readouterr().out.splitlines()
+    assert "integrity_suite" in head and line.split()[0] == "5" and "seconds" in line

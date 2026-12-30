@@ -116,7 +116,7 @@ validmetrics run --current new.csv --reference train.csv --label churned --html 
 | [User guide](docs/GUIDE.md) | how to use it, step by step, and what to do when something doesn't work |
 | [From release to production](docs/PRODUCTION.md) | releases, batches, alerts and MLflow |
 | [All checks](docs/CHECKS.md) | what each one finds, its limits, and how it compares with Deepchecks and Evidently |
-| [Examples](examples) | a [first script](examples/quickstart.py), [real flights](examples/flights.py), and a [notebook](examples/validation_demo.ipynb) with its results |
+| [Examples](examples) | a [first script](examples/quickstart.py), [real flights](examples/flights.py), a [memory benchmark](examples/memory.py), and a [notebook](examples/validation_demo.ipynb) with its results |
 | [Changes](CHANGELOG.md) | what is new in each version |
 
 ## Contribute

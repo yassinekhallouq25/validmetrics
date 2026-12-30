@@ -450,6 +450,23 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 | A check fails, but you are fine with the result | Move its limit. The report has the line to copy under *Fine as it is?* |
 | The report stays hidden in a notebook | Jupyter hides it in a notebook that was run elsewhere. Run it yourself, or trust it |
 
+## Wide and sparse tables
+
+Checks work with a dense copy of each sparse column, because every version of pandas counts and joins sparse ones in its own way. The model still gets your table as it is. So the memory depends on rows × columns, and not on how many of the numbers are zero. That can be a lot more than the table itself takes:
+
+| pandas 3, 20,000 rows, 1% not zero | Your table | One dense copy | Most at once, `integrity_suite` | Most at once, `drift_suite` |
+|---|---|---|---|---|
+| 100 columns | 0.2 MB | 16 MB | 90 MB | 90 MB |
+| 250 columns | 0.6 MB | 40 MB | 230 MB | 250 MB |
+| 1,000 columns | 2.4 MB | 160 MB | 990 MB | 980 MB |
+
+As a rule of thumb, have 6 times rows × columns × 8 bytes free with pandas 3, and 10 times with older versions, which copy more. 100,000 rows with 10,000 columns would need 48 GB or 80 GB, so don't pass such a table as it is. Two things help:
+
+- **Fewer columns.** Keep those that matter before you make the `Dataset`: `vm.Dataset(df[some])`. `features=` alone doesn't save memory, because the other columns are copied too. Check the text or the category that the columns were made from, rather than a thousand columns with 0 and 1.
+- **Fewer rows.** `df.sample(20_000, random_state=0)` is enough for most checks. Those that look for single rows, such as `DuplicateRows`, then only see these.
+
+The dense copy also takes time: with 1,000 columns, each suite ran for up to a minute. To measure it on your computer, run [examples/memory.py](../examples/memory.py) with your number of rows and columns: `python examples/memory.py 20000 500`.
+
 ## Good to know
 
 - Default limits are sensible starting points, not standards. Set your own for anything that blocks a release.
