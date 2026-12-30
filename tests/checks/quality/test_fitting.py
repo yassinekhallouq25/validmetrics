@@ -1,0 +1,59 @@
+"""Columns that belong together, such as a total and its parts."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+import validmetrics as vm
+
+
+def orders(n=1000, seed=0):
+    rng = np.random.default_rng(seed)
+    net, count = rng.lognormal(3, 1, n).round(2), rng.integers(1, 30, n)
+    tax = (net * rng.choice([0.05, 0.2], n)).round(2)
+    begin = pd.Timestamp("2024-01-01") + pd.to_timedelta(rng.integers(0, 300, n), unit="D")
+    end = begin + pd.to_timedelta(rng.integers(0, 60, n), unit="D")
+    return pd.DataFrame(
+        {
+            "net": net,
+            "tax": tax,
+            "gross": (net + tax).round(2),
+            "count": count,
+            "all": (count * net).round(2),
+            "begin": begin,
+            "end": end,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "column, rule",
+    [("gross", "gross = net + tax"), ("all", "all = net * count"), ("end", "end is not before")],
+)
+def test_rows_that_break_a_rule(column, rule):
+    df, off = orders(), pd.Timedelta(90, "D") if column == "end" else 5.0
+    healthy = vm.BrokenRules().run(vm.Dataset(df))
+    assert healthy.status == "pass" and "rules" in healthy.summary
+    df.loc[10:29, column] -= off
+    res = vm.BrokenRules().run(vm.Dataset(df))
+    assert res.status == "warn" and rule in res.summary and column in res.features
+    assert set(np.flatnonzero(res.rows)) == set(range(10, 30))
+
+
+def test_no_rule_where_there_is_none():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(500, 6)), columns=list("abcdef"))
+    df["nearly a"] = df["a"] + rng.normal(0, 0.01, 500)
+    df["zero"] = np.where(rng.random(500) < 0.05, 1.0, 0.0)  # b + zero is nearly always b
+    df["b again"] = df["b"]
+    one, other = (pd.Timestamp("2024-01-01") + pd.to_timedelta(d, unit="D") for d in (df.a, df.b))
+    res = vm.BrokenRules().run(vm.Dataset(df.assign(one=one, other=other)))
+    assert res.status == "pass" and res.summary == "No rule between columns is broken."
+
+
+def test_it_needs_columns_and_rows():
+    df = orders()
+    assert vm.BrokenRules().run(vm.Dataset(df[["net", "tax"]])).status == "skip"
+    assert vm.BrokenRules().run(vm.Dataset(df[:50])).status == "skip"
+    gaps = df.assign(tax=df["tax"].where(df.index % 3 > 0))
+    assert vm.BrokenRules().run(vm.Dataset(gaps)).status == "pass"

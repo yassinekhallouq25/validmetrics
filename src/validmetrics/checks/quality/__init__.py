@@ -2,6 +2,7 @@
 
 from .columns import ColumnProfile, ConstantColumns
 from .extremes import Outliers
+from .fitting import BrokenRules
 from .gaps import FilledGaps, HiddenMissing, MissingValues
 from .labels import ClassBalance, ConflictingLabels, UnlabelledSegments
 from .leaks import IdentifierLeakage, LabelLeakage
@@ -27,6 +28,7 @@ CHECKS = [
     StringLengths,
     Outliers,
     UnusualRows,
+    BrokenRules,
     ClassBalance,
     UnlabelledSegments,
     CorrelatedFeatures,
