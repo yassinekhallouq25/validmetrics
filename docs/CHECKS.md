@@ -38,7 +38,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 5% |
 | `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1% |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
-| `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against the average: warns at or above 20% |
+| `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
 | `LabelLeakage` | Can a single feature give the label away? | Strongest single-feature power: warns at or above 80%, fails at or above 95% |
 | `IdentifierLeakage` | Can the row's ID, date or position predict the label? | Strongest power of an ID, date or position: warns at or above 20%, fails at or above 80% |
@@ -187,7 +187,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `Calibration` does when chance alone makes a gap as large as its limit. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 
-`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one.
+`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one. Both find groups on half of the rows and measure them on the other half. The average that they compare with is that of the same half, so it can differ a little from that of all data.
 
 ## Checks that know the rows
 

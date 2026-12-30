@@ -158,7 +158,7 @@ class UnlabelledSegments(DataCheck):
     labels = {
         "unlabelled_share": ("Share of rows without a label", "pct"),
         "worst_unlabelled_share": ("Unlabelled share in the worst group", "pct"),
-        "excess": ("Worst group against the average", "pct"),
+        "excess": ("Worst group against all rows measured", "pct"),
     }
 
     def default_conditions(self, found):
@@ -212,10 +212,15 @@ class UnlabelledSegments(DataCheck):
             )
             for q in found.groups
         ]
-        title = "Unlabelled share by group"
+        note = (
+            "Groups are found on half of the rows and measured on the other half, so that chance "
+            f"does not make them look worse. In all rows, {fmt_value(share, 'pct')} have no label."
+        )
+        line = dict(line=overall, line_label="all rows measured", note=note)
         return Shown(
-            f"{worst} of rows have no label where {top.rule}, against {usual} overall.",
-            [B.bars(title, items, "pct", line=overall, line_label="overall")],
+            f"{worst} of rows have no label where {top.rule}, against {usual} of all rows "
+            "measured.",
+            [B.bars("Unlabelled share by group", items, "pct", **line)],
             rows="Rows to label first",
             rows_note=f"Looked for in {found.looked_at:,} random rows." if found.looked_at else "",
         )

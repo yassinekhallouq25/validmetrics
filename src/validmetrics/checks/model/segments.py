@@ -231,7 +231,7 @@ class WeakSegments(ModelCheck):
             items,
             fmt,
             line=overall,
-            line_label="overall",
+            line_label="all rows measured",
             note="Segments are found on half of the rows and measured on the other half. Only "
             "those that chance does not explain are shown. Thin lines show the range that the true "
             "value probably lies in.",
@@ -246,7 +246,7 @@ class WeakSegments(ModelCheck):
         return Shown(
             [
                 f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
-                f"against {fmt_value(overall, fmt)} overall.",
+                f"against {fmt_value(overall, fmt)} in all rows measured.",
                 where,
                 lost,
             ],
