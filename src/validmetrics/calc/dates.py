@@ -171,15 +171,43 @@ def _order(t: pd.Series) -> tuple:
     return (2, 0, 1) if (two[1] > 12).any() and not (two[0] > 12).any() else (2, 1, 0)
 
 
-def _year_first(t: pd.Series) -> pd.Series:
-    """01/03/2024 becomes 2024-03-01. Other strings stay as they are."""
-    order = _order(t)
+def _year_first(t: pd.Series, order: Optional[tuple] = None) -> pd.Series:
+    """01/03/2024 becomes 2024-03-01. Other strings stay as they are. ``order`` is as in ``_order``,
+    when it is known from elsewhere."""
+    order = order or _order(t)
 
     def turned(m):
         year, month, day = (m.group(k + 1) for k in order)
         return f"{year}-{month:0>2}-{day:0>2}{m.group(4)}"
 
     return t.str.replace(re.compile(f"^{_YEAR_LAST}$", re.S), turned, regex=True)
+
+
+def _month_first(t: pd.Series) -> Optional[bool]:
+    """Whether 01/03/2024 is 3 January in this column. None when nothing in it tells."""
+    two = t.str.extract(rf"^{_YEAR_LAST}", flags=re.S)[[0, 1]].astype(float)
+    first, second = ((two[k] > 12).any() for k in (0, 1))
+    return None if first == second else bool(second)
+
+
+def read_alike(a: pd.Series, b: pd.Series) -> tuple:
+    """Two columns of dates, where one alone can't tell the day from the month and the other can.
+
+    12 days of April, written as 04/01/2024 and so on, look like the 4th of 12 months. When the
+    other column has 01/31/2024, both are returned with the year first. Otherwise, both are None.
+    """
+    if any(pt.is_numeric_dtype(s) or pt.is_datetime64_any_dtype(s) for s in (a, b)):
+        return None, None
+    if not (holds_dates(a) and holds_dates(b)):
+        return None, None
+    texts = [strings(with_places(s)) for s in (a, b)]
+    if {*map(_month_first, texts)} != {True, None}:  # the day comes first when nothing tells
+        return None, None
+    out = []
+    for s, t in zip((a, b), texts):
+        turned = _year_first(t, (2, 0, 1)).reindex(range(len(s))).set_axis(s.index)
+        out.append(s.astype(object).where(turned.isna(), turned))
+    return tuple(out)
 
 
 def first_and_last(s: pd.Series) -> tuple:

@@ -402,3 +402,15 @@ def test_an_old_file_does_not_make_the_next_one_look_new(tmp_path):
     for week, day, stale in ((3, 1, False), (1, 2, True), (3, 3, True), (4, 4, False)):
         result = monitor.check(weekly(week), at=f"2026-03-{day:02d}")
         assert ("BatchDates" in names(result)) == stale, day
+
+
+def test_a_batch_with_the_month_first(tmp_path):
+    """What the reference tells about the dates also holds for the date of a batch."""
+    form = "%m/%d/%Y"
+    train = weekly(1, 3000).assign(when=lambda t: t["when"].dt.strftime(form))
+    monitor = vm.Monitor(vm.Dataset(train, "y", datetime="when"), history=tmp_path, every="7D")
+    for start, newest in (("2026-04-01", "05 Apr 2026"), ("2026-04-06", "10 Apr 2026")):
+        when = pd.Series(pd.date_range(start, periods=600, freq="12min")).dt.strftime(form)
+        result = monitor.check(weekly(2).assign(when=when))
+        assert pd.Timestamp(result.report.meta["newest"]).strftime("%d %b %Y") == newest
+    assert newest in result.report["BatchDates"].summary

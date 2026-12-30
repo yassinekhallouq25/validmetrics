@@ -12,6 +12,7 @@ from validmetrics.calc.dates import (
     length_of_time,
     names_of_periods,
     on_one_clock,
+    read_alike,
     seconds,
     tells_zone,
     timestamps,
@@ -166,3 +167,37 @@ def test_whole_numbers_keep_their_last_nanosecond(dtype):
     old, now = (pd.DataFrame({"x": range(100), "t": t.iloc[k : k + 100]}) for k in (0, 100))
     res = vm.DateOverlap().run(*(vm.Dataset(df, datetime="t") for df in (now, old)))
     assert res.status == "pass" and res.metrics == {"earlier_share": 0, "shared_share": 0}
+
+
+def us(start, n):
+    """So many days in a row, with the month first."""
+    return pd.Series(pd.date_range(start, periods=n)).dt.strftime("%m/%d/%Y")
+
+
+def test_the_other_column_tells_the_day_from_the_month():
+    april, winter = us("2024-04-01", 12), us("2024-01-01", 60)
+    for pair in ((april, winter), (winter, april)):
+        read = [timestamps(s) for s in read_alike(*pair)]
+        assert {(t.min().month, t.max().month) for t in read} == {(4, 4), (1, 2)}
+    gaps = pd.Series(["04/01/2024", None, "n/a"] + ["04/02/2024"] * 30, index=range(5, 38))
+    turned, _ = read_alike(gaps, winter)
+    assert turned.dropna().iloc[:3].tolist() == ["2024-04-01", "n/a", "2024-04-02"]
+    assert turned.isna().equals(gaps.isna())
+    assert turned.index.equals(gaps.index)
+
+
+def test_dates_stay_as_they_are_when_the_other_column_does_not_help():
+    april, first = us("2024-04-01", 12), days(50, form="%d/%m/%Y")
+    for other in (april, first, pd.Series(["a"]), pd.Series([1]), first.str[:0], days(50)):
+        assert read_alike(april, other) == (None, None) == read_alike(other, april)
+    assert read_alike(first, us("2024-01-01", 60)) == (None, None)  # each tells for itself
+
+
+def test_a_test_set_of_a_few_days_with_the_month_first():
+    """12 days of April alone look like the 4th of every month."""
+    train = frame(600).assign(when=us("2024-01-01", 75).sample(600, replace=True).to_numpy())
+    test = frame(300).assign(day=us("2024-04-01", 12).sample(300, replace=True).to_numpy())
+    cur, ref = ds(test, datetime="day"), ds(train, datetime="when")
+    res = vm.DateOverlap().run(cur, ref)
+    assert res.status == "pass" and res.metrics["earlier_share"] == 0
+    assert cur.df["day"].str.contains("/").all()  # your table stays as it is

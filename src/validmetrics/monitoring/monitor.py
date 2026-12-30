@@ -10,7 +10,7 @@ from typing import Any, List, Optional
 
 import pandas as pd
 
-from ..calc.dates import DAY, batch_dates, length_of_time, utc, written
+from ..calc.dates import DAY, batch_dates, length_of_time, read_alike, utc, written
 from ..checks import BatchDates, BatchSize, FeatureDrift
 from ..core import FAIL
 from ..data import Dataset
@@ -92,7 +92,7 @@ class Monitor:
             now = self.reference.dataset.with_df(self.reference.dataset.df.iloc[:0])
         else:
             now = self.reference.like(batch)
-        newest = _newest(now, at, self.every)
+        newest = _newest(now, self.reference.dataset, at, self.every)
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         known = [(utc(r["at"]), r) for r in self.history.monitoring_runs(self.suite.name)]
@@ -280,11 +280,15 @@ def _last_possible(every, now=None) -> pd.Timestamp:
     return now + (every or pd.Timedelta(0)) + DAY
 
 
-def _newest(ds: Dataset, at, every) -> Optional[pd.Timestamp]:
+def _newest(ds: Dataset, reference: Dataset, at, every) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    newest, _ = batch_dates(ds.df[ds.datetime], at, every, history=True)
+    dates = ds.df[ds.datetime]
+    if reference.datetime is not None:  # which can tell whether 04/01/2024 is in April
+        same, _ = read_alike(dates, reference.df[reference.datetime])
+        dates = dates if same is None else same
+    newest, _ = batch_dates(dates, at, every, history=True)
     return newest if pd.notna(newest) else None
 
 
