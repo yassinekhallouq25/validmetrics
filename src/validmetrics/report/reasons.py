@@ -65,7 +65,7 @@ REASONS = {
     "that is based on it.",
     # ---- model ----
     "MissingPredictions": "Rows without an answer are missing from every score, and they are often "
-    "the hard ones.",
+    "the hard ones. An answer from another row makes the scores wrong.",
     "ClassificationQuality": "The model is right less often than its earlier score promises.",
     "RegressionQuality": "The model's errors are larger than its earlier score promises.",
     "MultilabelQuality": "The model misses labels, or adds wrong ones.",

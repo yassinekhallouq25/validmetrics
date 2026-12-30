@@ -130,7 +130,7 @@ Rows are nearly equal when no number is off by more than a thousandth of its spr
 
 | Check | Question | Default limits |
 |---|---|---|
-| `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Rows with a prediction that looks like a gap: warns if it is not 0; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0 |
+| `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Rows with a prediction that looks like a gap: warns if it is not 0; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0; Rows with a class that their probability speaks against: warns if it is not 0 |
 | `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro) and ROC AUC: warn 5% worse than the reference, fail 15% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE and mean absolute error: warn 10% worse than the reference, fail 30% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 10% |
@@ -230,6 +230,8 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 `ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on. `PredictionDrift` needs no label, so there `prediction_coverage` is a share of all rows, on both sides.
 
 `MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So all of these also warn when fewer than 95% of the labelled rows are behind a score that they judge, by a limit of yours or their own. `ConfusionMatrix` only judges when you set a limit. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
+
+With probabilities, `MissingPredictions` also counts rows whose class can't come from them (`contradicting_rows`), such as a "no" beside 97%. Then one of the two is from another row or another model. You don't have to name your threshold: of two classes, the one that explains most rows is taken. With more, the most likely class is expected. A difference of up to 10 points is no problem, such as after rounding.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `Calibration` does when chance alone makes a gap as large as its limit. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

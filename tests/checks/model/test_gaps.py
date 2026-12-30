@@ -46,3 +46,40 @@ def test_a_gap_that_became_a_text(word, sure):
     assert vm.MissingPredictions().run(ds(real, prediction="p")).metrics["disguised_rows"] == 0
     alone = vm.MissingPredictions().run(vm.Dataset(df.drop(columns="y"), prediction="p"))
     assert (alone.status == "warn") == sure  # without a label, "None" can be the name of a class
+
+
+def rated(threshold=0.5, digits=6):
+    df = frame(1000)
+    p = np.random.default_rng(2).random(1000)
+    return df.assign(p=np.where(p > threshold, "yes", "no"), q=p.round(digits))
+
+
+@pytest.mark.parametrize("threshold, digits", [(0.5, 6), (0.12, 6), (0.5, 1), (0.8, 2)])
+def test_a_class_that_fits_its_probability(threshold, digits):
+    """Whatever threshold you chose, and however the probability was rounded."""
+    data = ds(rated(threshold, digits), prediction="p", proba="q")
+    res = vm.MissingPredictions().run(data)
+    assert res.status == "pass" and res.metrics["contradicting_rows"] == 0
+
+
+def test_a_class_that_its_probability_speaks_against():
+    df = rated()
+    df.loc[:49, "p"] = df.loc[950:, "p"].to_numpy()  # from other rows
+    res = vm.MissingPredictions().run(ds(df, prediction="p", proba="q"))
+    assert res.status == "warn" and 10 <= res.metrics["contradicting_rows"] <= 50
+    assert "a class that the probability speaks against" in res.summary
+    assert np.flatnonzero(res.rows).max() < 50
+    alone = vm.MissingPredictions().run(ds(df, prediction="p"))
+    assert "contradicting_rows" not in alone.metrics
+
+
+def test_the_most_likely_of_several_classes():
+    rng = np.random.default_rng(0)
+    p, names = rng.dirichlet([0.5] * 3, 600), np.array(["a", "b", "c"])
+    df = frame(600).assign(y=rng.choice(names, 600), p=names[p.argmax(axis=1)])
+    df[["pa", "pb", "pc"]] = p
+    proba = {"a": "pa", "b": "pb", "c": "pc"}
+    fine = ds(df, prediction="p", proba=proba)
+    assert vm.MissingPredictions().run(fine).metrics["contradicting_rows"] == 0
+    wrong = ds(df.assign(p=np.roll(df["p"], 1)), prediction="p", proba=proba)
+    assert vm.MissingPredictions().run(wrong).metrics["contradicting_rows"] > 200

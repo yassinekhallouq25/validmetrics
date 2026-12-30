@@ -14,6 +14,8 @@ from ...snippets import source
 from ...wording import fmt_value, says, some
 from .base import NO_ANSWER, ModelCheck
 
+SLACK = 0.1  # that a probability and its class can be apart, such as after rounding
+
 
 def _in_disguise(ctx) -> list:
     """The predicted classes that look like a gap, the most common one first. Turning a column into
@@ -25,19 +27,51 @@ def _in_disguise(ctx) -> list:
     return [*names[looks & ~real]]
 
 
+def _against_probability(ctx) -> np.ndarray:
+    """True for each row whose class can't come from its probabilities, by more than rounding.
+
+    Of two classes, the threshold that explains most rows is taken as yours. With more, the class
+    with the highest probability is expected.
+    """
+    said, proba = ctx.predictions.raw()
+    names = [str(c) for c in ctx.classes]
+    code = pd.Index(names).get_indexer(pd.Series(said, dtype=object).astype(str))
+    known = ctx.predictions.there() & ctx.predictions.with_proba() & (code >= 0)
+    odd = np.zeros(len(code), dtype=bool)
+    if known.sum() < 30:
+        return odd
+    p, code = proba[known], code[known]
+    if len(names) == 2:
+        level, at = np.unique(p[:, 1], return_inverse=True)
+        yes = np.bincount(at, code == 1, minlength=len(level))
+        no = np.bincount(at, code == 0, minlength=len(level))
+        # With the threshold at a level, the rows right on it can be of either class.
+        wrong = np.cumsum(yes) - yes + no.sum() - np.cumsum(no)
+        threshold = level[int(wrong.argmin())]
+        gap = np.where(code == 1, threshold - p[:, 1], p[:, 1] - threshold)
+    else:
+        gap = p.max(axis=1) - p[np.arange(len(p)), code]
+    odd[known] = gap > SLACK
+    return odd
+
+
 class MissingPredictions(ModelCheck):
     name = "Missing predictions"
     aka = "coverage, null predictions, missing probabilities, rows without an answer"
     weight = 8
     certain = True
     question = "Does every row have a prediction?"
-    advice = f"{NO_ANSWER} Correct labels that can't be used at their source."
+    advice = (
+        f"{NO_ANSWER} Correct labels that can't be used at their source. Where a class and its "
+        "probability say different things, one of them is from another row or another model."
+    )
     requires = ("predictions",)
     finds_rows = True
     labels = {
         "missing_share": ("Share of rows without a prediction", "pct"),
         "missing_rows": ("Rows without a prediction", "int"),
         "disguised_rows": ("Rows with a prediction that looks like a gap", "int"),
+        "contradicting_rows": ("Rows with a class that their probability speaks against", "int"),
         "no_proba_share": ("Share of rows with a prediction but no probability", "pct"),
         "no_proba_rows": ("Rows with a prediction but no probability", "int"),
         "invalid_label_rows": ("Rows with a label that is no finite number", "int"),
@@ -56,6 +90,7 @@ class MissingPredictions(ModelCheck):
             limits.append(Condition("disguised_rows", eq(0), WARN))
         if "no_proba_share" in found.metrics:
             limits.append(Condition("no_proba_share", eq(0), WARN))
+            limits.append(Condition("contradicting_rows", eq(0), WARN))
         if "invalid_label_rows" in found.metrics:
             limits.append(Condition("invalid_label_rows", eq(0), WARN))
         return limits
@@ -74,6 +109,9 @@ class MissingPredictions(ModelCheck):
             metrics["no_proba_share"] = float(unsure.mean())
             metrics["no_proba_rows"] = int(unsure.sum())
             lacks[unsure] = "probability"
+            against = _against_probability(ctx) & (lacks == "")
+            metrics["contradicting_rows"] = int(against.sum())
+            lacks[against] = "class that fits"
         if ctx.label is not None:
             known, gone = ctx.has_label(), ctx.no_label()
             metrics["unlabelled_rows"] = int(gone.sum())
@@ -104,6 +142,10 @@ class MissingPredictions(ModelCheck):
             summary = f"{summary} {looks}" if missing else looks
         if unsure:
             summary += f" {says(unsure, 'row', 'have')} a prediction but no probability."
+        against = metrics.get("contradicting_rows", 0)
+        if against:
+            summary += f" {says(against, 'row', 'have')} a class that the probability speaks "
+            summary += "against."
         if invalid:
             summary += f" {says(invalid, 'row', 'have')} a label that is no finite number."
         if metrics.get("unlabelled_rows"):
@@ -120,5 +162,6 @@ class MissingPredictions(ModelCheck):
             blocks.append(B.bars("Rows behind the scores", items, "int"))
         said = missing or found.disguised
         lacks = ("a prediction", said), ("a probability", unsure), ("a usable label", invalid)
+        lacks = (*lacks, ("a class that fits", against))
         what = " or ".join(word for word, n in lacks if n)
         return Shown(summary, blocks, rows=f"Rows without {what}")
