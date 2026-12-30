@@ -148,6 +148,8 @@ class _Story:
             self._hold(patience.after)
             if not self.is_open:
                 self.start.learn(levels_of(c))
+        else:  # it is beyond its usual limit again, so what was fine before it was no recovery
+            self.fine = 0
 
     def _fail(self, at: str, certain: bool, after: int, overdue: bool):
         if not self.failed or self.fine and not self.is_open:

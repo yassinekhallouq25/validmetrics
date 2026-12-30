@@ -224,6 +224,14 @@ def watched(folder, errors, nonlinear=False, trained_on=None, **settings):
         ]
 
 
+def test_an_interrupted_recovery_starts_again(tmp_path):
+    results = watched(tmp_path, [150, 151, 1, 10, 1, 1])
+    assert [len(r.alerts) for r in results] == [0, 1, 0, 0, 0, 0]
+    for r in results[2:5]:
+        assert r.pending == ["Prediction quality"] and not r.cleared
+    assert not results[5].pending and results[5].cleared == ["Prediction quality"]
+
+
 @pytest.mark.parametrize("nonlinear", [False, True])
 def test_a_model_that_gets_worse_and_worse_is_an_alert(tmp_path, nonlinear):
     """Each batch only warned, because the model could know the reference by heart. That explains

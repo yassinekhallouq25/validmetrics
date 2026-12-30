@@ -132,13 +132,26 @@ def story(history, **settings):
         ([10, 150, 151, 10, 11, 12], "..!.+."),  # back to how it was
         ([2, 3, 4, 2, 2], "..!.+"),
         ([150, 151, 10, 1, 1], ".!..+"),  # below the limit, it is fine in any case
-        ([150, 151, 1, 10, 1], ".!..+"),
+        ([150, 151, 1, 10, 1], ".!..."),  # fine twice, and not in a row
+        ([150, 151, 1, 10, 1, 1], ".!...+"),
+        ([150, 151, 1, 10, 10, 1, 10, 1, 1], ".!......+"),
         ([150, 10, 150, 10], "...."),
     ],
 )
 def test_a_failure_that_only_warns(values, told):
     """It is an alert when it gets worse, and ends none unless it is back to how it was."""
     assert story(levels(*values)) == told
+
+
+def test_a_skipped_check_does_not_interrupt_its_recovery():
+    history = levels(150, 151, 1, 0, 1)
+    history[3]["checks"][0].update(status="skip", original_status="", conditions=[], metrics={})
+    assert story(history) == ".!..+"
+
+
+def test_every_failure_that_only_warns_starts_the_recovery_again():
+    assert story(levels(150, 10, 1), after=1) == "!.+"
+    assert story(levels(150, 151, 152, 1, 1, 10, 1, 1, 1), after=3) == "..!.....+"
 
 
 def test_what_got_worse_is_told():
