@@ -76,6 +76,23 @@ def test_columns_that_it_did_not_look_at():
     assert res.metrics["coverage"] == pytest.approx(100 / 103)
 
 
+def test_columns_of_zeros_take_no_time(monkeypatch):
+    """Nearly all rows of three such columns fit together, because 0 + 0 is 0. To look at all rows
+    of each three took minutes for a wide table."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.normal(size=(3000, 30)) * (rng.random((3000, 30)) < 0.01))
+    df = df.add_prefix("w").assign(net=rng.gamma(2, 20, 3000), tax=rng.gamma(2, 5, 3000))
+    df["total"] = df["net"] + df["tax"]
+    df.loc[:9, "total"] += 5
+    looked, whole = [], vm.BrokenRules._rule
+    monkeypatch.setattr(
+        vm.BrokenRules, "_rule", lambda *a: looked.append(a[1:4]) or whole(*a), raising=True
+    )
+    res = vm.BrokenRules().run(vm.Dataset(df))
+    assert res.metrics["broken_rules"] == 1 and "total = net + tax" in res.summary
+    assert len(looked) < 100
+
+
 def test_a_rule_where_most_rows_have_a_gap():
     df = orders(3000)[["net", "tax", "gross"]]
     df.loc[:9, "gross"] += 5

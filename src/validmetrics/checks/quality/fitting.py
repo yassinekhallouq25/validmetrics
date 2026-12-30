@@ -129,12 +129,26 @@ class BrokenRules(DataCheck):
                 known = np.isfinite(gap).sum(axis=0)
                 fits = (gap <= near).sum(axis=0)
                 # Where few of these rows have all three values, only all rows can tell.
-                for k in np.flatnonzero((fits >= 0.7 * known) & (known > 0)):
+                likely = (fits >= 0.7 * known) & (known > 0)
+                if likely.sum() > 2:  # besides themselves, such as when nearly all numbers are 0
+                    likely &= ~self._fits_anyway(does, few[:, i], few[:, j], few, near)
+                for k in np.flatnonzero(likely):
                     if k not in (i, j):
                         c = names[k]
                         rule = self._rule(c, a, b, sign, does, amounts, off[c], order)
                         rules += [rule] if rule else []
         return rules
+
+    @staticmethod
+    def _fits_anyway(does, x: np.ndarray, y: np.ndarray, few: np.ndarray, near) -> np.ndarray:
+        """True for each column that these two make as well with other rows of one of them. So it is
+        no rule, and this is clear from a few rows. ``_rule`` looks at all rows for the others."""
+        out = np.zeros(few.shape[1], dtype=bool)
+        for made in (does(np.roll(x, 1), y), does(x, np.roll(y, 1))):
+            gap = np.abs(made[:, None] - few)
+            known = np.isfinite(gap).sum(axis=0)
+            out |= (known >= 200) & ((gap <= near).sum(axis=0) > 0.7 * known)
+        return out
 
     def _rule(self, c, a, b, sign, does, amounts: dict, off, order) -> Optional[_Rule]:
         """The rule c = a + b or c = a * b, if nearly all rows follow it."""
