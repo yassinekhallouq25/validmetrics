@@ -244,6 +244,17 @@ def test_a_label_without_any_amount():
         vm.integrity_suite().run(ds(words, task="regression"))
 
 
+def test_amounts_with_signs_in_the_label():
+    """Each of them would be a class of its own, or just a word."""
+    df = amounts()
+    df["y"] = df["y"].map("${:,.2f}".format)
+    with pytest.warns(UserWarning, match=r"holds amounts as text, such as \"\$.*Make numbers"):
+        assert vm.integrity_suite().run(ds(df)).meta["task"] == "classification"
+    for one in (ds(df, task="regression"), ds(df, prediction="p")):
+        with pytest.raises(ValueError, match=r"'y' holds amounts as text, such as \"\$"):
+            vm.full_suite().run(one)
+
+
 def test_amounts_that_are_stored_as_text():
     """Without a word about it, every price would be a class of its own."""
     df = amounts().astype({"y": str})

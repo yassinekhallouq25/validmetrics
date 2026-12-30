@@ -73,6 +73,8 @@ class Target:
         if task == "regression":
             mixups.reject_words([*labels, *predictions])
         if task == "classification" and labels:
+            if any(map(has_decimals, predictions)):
+                mixups.reject_signs(labels)
             mixups.reject_decimals(labels, predictions, stored)
             if not is_list_like(labels[0].iloc[0]):  # as with several labels per row
                 answers = {*self.named([*_names(predictions)])} or {*self.learned}

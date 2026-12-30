@@ -14,6 +14,7 @@ from pandas.api import types as pt
 
 from ..calc.values import (
     EXACT,
+    amounts_with_signs,
     as_str,
     has_decimals,
     in_order,
@@ -96,6 +97,7 @@ def _called(side: str, ds) -> str:
 
 def reject_words(columns: Sequence):
     """Names such as 'high' where amounts should be. A few of them only count as gaps."""
+    reject_signs(columns)
     for values in columns:
         words = _words(values)
         if len(words) and 2 * len(words) >= len(values):
@@ -104,6 +106,24 @@ def reject_words(columns: Sequence):
                 f"{what} holds words such as {source(words.iloc[0])}, and a regression needs "
                 "numbers."
             )
+
+
+def reject_signs(columns: Sequence):
+    """Texts such as '$1,234.50' where amounts should be."""
+    for values in columns:
+        if one := _with_signs(values):
+            what = "The prediction" if values.name is None else repr(values.name)
+            raise ValueError(
+                f"{what} holds amounts as text, such as {source(one)}. Make numbers of them first. "
+                "vm.MixedTypes().run(df).fix has code for that, when nothing would get lost."
+            )
+
+
+def _with_signs(values: pd.Series) -> str:
+    """One of the amounts with signs such as $ or %, when at least half of the values are some."""
+    words = _words(values)
+    some = words[amounts_with_signs(words).to_numpy(dtype=bool)]
+    return str(some.iloc[0]) if len(some) and 2 * len(some) >= len(values) else ""
 
 
 def _words(values: pd.Series) -> pd.Series:
@@ -247,11 +267,15 @@ def about_two_ways_to_write(one: pd.Series, other: pd.Series) -> str:
 
 def about_numbers_as_text(labels: pd.Series) -> str:
     """What to say when most values of a label with many classes are numbers, stored as text."""
-    words = _words(labels)
+    words, classes = _words(labels), len({*as_str(labels.unique())})
+    if one := _with_signs(labels):
+        return (
+            f"{labels.name!r} holds amounts as text, such as {source(one)}, which are taken as "
+            f"{classes:,} classes. Make numbers of them first."
+        )
     if 2 * len(words) >= len(labels):
         return ""
     such = f" and words such as {source(words.iloc[0])}" if len(words) else ""
-    classes = len({*as_str(labels.unique())})
     return (
         f"{labels.name!r} holds numbers as text{such}, which are taken as {classes:,} classes. If "
         'they are amounts, say task="regression". With task="classification", this note goes away.'

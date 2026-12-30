@@ -14,6 +14,9 @@ from ...calc.kinds import CAT, NUM, TEXT
 from ...calc.placeholders import can_be_a_gap, is_a_gap, named_by_signs, only_punctuation
 from ...calc.spelling import likely_typos, spelling, surely_the_same
 from ...calc.values import (
+    COMMA,
+    POINT,
+    SIGNED_COMMA,
     changed_as_numbers,
     lost_as_numbers,
     stored_as_numbers,
@@ -64,14 +67,7 @@ def _repeats_header(df: pd.DataFrame) -> np.ndarray:
     return np.sum(same, axis=0) >= max(2, 0.8 * df.shape[1])
 
 
-# A number such as 12,50 or 1.234,50 or 1 234,50.
-COMMA = r"[-+]?(?:\d{1,3}(?:[\s.]\d{3})+|\d+),\d+"
 WITH_COMMA = "text, because of the comma"
-# A number such as $1,234.50, 12% or 1.234,50 €.
-_MONEY = r"(?:[$€£¥₹]|USD|EUR|GBP|CHF)"
-_SIGNED = rf"[-+]?(?:{_MONEY}\s*)?[-+]?%s(?:\s*(?:{_MONEY}|%%))?"
-POINT = _SIGNED % r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-SIGNED_COMMA = _SIGNED % COMMA.replace("[-+]?", "")
 SIGNS = r"[$€£¥₹%%\s%s]|USD|EUR|GBP|CHF"  # what to take out of them
 UNITS = (r"\$|USD", "€|EUR", "£|GBP", "¥", "₹", "CHF", "%")
 WITH_SIGN, WITH_BOTH = "text, because of the signs", "text, because of the signs and the comma"

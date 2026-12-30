@@ -18,6 +18,13 @@ from .placeholders import says_no_number
 GAP = "\ue000gap\ue000"
 # A float knows every whole number below this one. 2**53 + 1 as a float is 2**53 too.
 EXACT = 2**53
+# A number such as 12,50 or 1.234,50 or 1 234,50.
+COMMA = r"[-+]?(?:\d{1,3}(?:[\s.]\d{3})+|\d+),\d+"
+# A number such as $1,234.50, 12% or 1.234,50 €.
+_MONEY = r"(?:[$€£¥₹]|USD|EUR|GBP|CHF)"
+_SIGNED = rf"[-+]?(?:{_MONEY}\s*)?[-+]?%s(?:\s*(?:{_MONEY}|%%))?"
+POINT = _SIGNED % r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+SIGNED_COMMA = _SIGNED % COMMA.replace("[-+]?", "")
 # Not 007, which can be a code, and no more digits than a number can hold.
 _PLAIN_NUMBER = re.compile(r"\s*[+-]?(?:(?:0|[1-9]\d{0,14})(?:\.\d*)?|\.\d+)\s*")
 
@@ -44,6 +51,13 @@ def stored_as_numbers(s: pd.Series) -> pd.Series:
     if s.dtype != object:
         return pd.Series(is_number(s), index=s.index)
     return s.map(lambda v: isinstance(v, Number) and not isinstance(v, bool)).astype(bool)
+
+
+def amounts_with_signs(s: pd.Series) -> pd.Series:
+    """True for each text that is an amount to people only, such as $1,234.50 or 12%."""
+    texts = strings(s)
+    dressed = texts.str.fullmatch(rf"(?:{POINT}|{SIGNED_COMMA})")
+    return dressed & pd.to_numeric(texts, errors="coerce").isna()
 
 
 def lost_as_numbers(s: pd.Series) -> pd.Series:
