@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold, StratifiedKFold, cross_val_predict
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
@@ -14,7 +15,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from ..errors import Unavailable
 from .distances import cramers_v
 from .encode import Unit, encode
-from .kinds import NUM
+from .kinds import NUM, TEXT
 from .values import as_str, categories, counted_from, long_start, numbers
 
 REST = "\ue000rest\ue000"  # stands for all rare categories. No text of yours is that
@@ -117,7 +118,8 @@ def column_power(X: pd.DataFrame, label: pd.Series, kinds: dict, task: str, seed
     """How well each column alone predicts the label, and the standard error of that.
 
     0 is guessing and 1 is perfect. Measured with small trees, by cross-validation. A gap can tell
-    the label too, as in a column that is only filled in after a sale.
+    the label too, as in a column that is only filled in after a sale. A text goes by what other
+    rows with exactly the same text have.
     """
     names, X = list(X.columns), encode(X, kinds, gaps_apart=True)
     size = dict(max_depth=4, min_samples_leaf=5, random_state=seed)
@@ -143,12 +145,43 @@ def column_power(X: pd.DataFrame, label: pd.Series, kinds: dict, task: str, seed
     splits = [folds(3, shuffle=True, random_state=seed + k) for k in range(draws)]
     power, noise = {}, {}
     for i, c in enumerate(names):
-        found = [judge(y, cross_val_predict(tree, X[[i]], y, cv=split)) for split in splits]
+        model = _SameValue(task == "classification") if kinds[c] == TEXT else tree
+        found = [judge(y, cross_val_predict(model, X[[i]], y, cv=split)) for split in splits]
         score, error = np.mean(found, axis=0)
         power[c] = float(np.clip(score, 0, 1))
         # The model itself also varies between samples; this roughly doubles the noise of the score.
         noise[c] = float(1.5 * error)
     return power, noise
+
+
+class _SameValue(BaseEstimator):
+    """Answers with what the rows with the same value had. A tree can't tell many texts apart,
+    because it only knows them by their place in a list.
+
+    Values with fewer than ``least`` rows count as one, like in the leaves of the trees.
+    """
+
+    def __init__(self, classify: bool, least: int = 5):
+        self.classify, self.least = classify, least
+
+    def fit(self, X, y):
+        code, values = pd.factorize(np.asarray(X)[:, 0])
+        common = np.bincount(code) >= self.least
+        place = np.where(common, np.cumsum(common), 0)  # 0 is for all rare values
+        self.places_, row = dict(zip(values, place)), place[code]
+        if self.classify:
+            answers, which = np.unique(y, return_inverse=True)
+            table = np.zeros((common.sum() + 1, len(answers)))
+            np.add.at(table, (row, which), (1 / np.bincount(which))[which])  # as if equally common
+            self.answers_ = answers[table.argmax(axis=1)]
+        else:
+            size = np.bincount(row, minlength=common.sum() + 1)
+            total = np.bincount(row, y, minlength=len(size))
+            self.answers_ = np.where(size, total / np.maximum(size, 1), np.mean(y))
+        return self
+
+    def predict(self, X):
+        return self.answers_[[self.places_.get(v, 0) for v in np.asarray(X)[:, 0]]]
 
 
 def least_change(before: pd.Series, now: pd.Series, task: str) -> float:

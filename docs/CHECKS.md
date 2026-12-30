@@ -55,7 +55,7 @@ In the label of a classification, and in a feature with up to 10 different value
 
 1.5 and 15, or the grades A- and A, don't count as spellings of one category at all.
 
-`LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away.
+`LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away. A text is judged by numbers that describe it, such as its length. When at least 8 rows have the same text, it is also judged by which text it is.
 
 With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%. It goes by shares alone. Whether a class has enough rows to learn from is another question, and `smallest_count` tells how many the rarest one has.
 

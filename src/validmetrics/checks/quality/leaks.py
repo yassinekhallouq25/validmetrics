@@ -10,7 +10,8 @@ import pandas as pd
 from pandas.api import types as pt
 
 from ...calc.dates import seconds
-from ...calc.kinds import DATE, NUM
+from ...calc.kinds import DATE, NUM, TEXT
+from ...calc.values import categories
 from ...core import FAIL, WARN, Condition, Measured, Shown, lt
 from ...data import Dataset
 from ...display import blocks as B
@@ -29,6 +30,12 @@ class _Power(NamedTuple):
 
 
 class LabelLeakage(DataCheck):
+    """How well each feature predicts the label alone.
+
+    A text is judged by numbers that describe it, such as its length. When some texts are there
+    again and again, it is also judged by which text it is.
+    """
+
     name = "Label leakage"
     aka = "feature label correlation, predictive power score, PPS"
     weight = 9
@@ -39,6 +46,7 @@ class LabelLeakage(DataCheck):
     )
     requires = ("label",)
     labels = {"max_power": ("Strongest single-feature power", "pct")}
+    OFTEN = 8  # rows with the same text, so that enough of them are there to learn from
 
     def default_conditions(self, found):
         return [
@@ -49,17 +57,26 @@ class LabelLeakage(DataCheck):
     def measure(self, ctx):
         frames, ds = ctx.frames, ctx.current
         dates = {c: seconds(ds.df[c]) for c in ds.features if ctx.kinds[c] == DATE}
-        table = pd.concat([frames.of(), pd.DataFrame(dates, index=ds.df.index)], axis=1)
+        texts = {c: ds.df[c] for c in ds.features if self._is_repeated(ctx, c)}
+        more = pd.DataFrame({**dates, **texts}, index=ds.df.index)
+        table = pd.concat([frames.of(), more], axis=1)
         table = table.loc[:, table.notna().any()]
         if table.empty:
             raise Unavailable("Needs a feature with values")
-        kinds = {**frames.kinds, **dict.fromkeys(dates, NUM)}
+        kinds = {**frames.kinds, **dict.fromkeys(dates, NUM), **dict.fromkeys(texts, TEXT)}
         power, _ = single_power(ctx, table, kinds)
         ranked = [
             _Power(c, frames.base(c), frames.aspect(c), v)
             for c, v in sorted(power.items(), key=lambda t: -t[1])
         ]
         return Measured({"max_power": ranked[0].power}, columns=ranked)
+
+    def _is_repeated(self, ctx, column) -> bool:
+        """Whether it is a text that some rows with a label share."""
+        if ctx.kinds[column] != TEXT:
+            return False
+        s = ctx.current.df[column][ctx.has_label()].dropna()
+        return len(s) > 0 and categories(s).value_counts().iloc[0] >= self.OFTEN
 
     def show(self, found):
         top = found.columns
