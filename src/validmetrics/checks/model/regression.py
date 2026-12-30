@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 import numpy as np
 import pandas as pd
 from scipy import stats as sps
@@ -22,6 +24,7 @@ from .scoring import QualityCheck, if_there, of_few_rows, rows_used, true_and_pr
 
 _NEEDS = ("label", "predictions", "regression")
 DOTS = 400  # of each dataset, at most
+GROUP = 10  # rows at least in each of ten groups by size
 
 
 class RegressionQuality(QualityCheck):
@@ -136,6 +139,33 @@ class RegressionQuality(QualityCheck):
         return B.points(axes[0], series, *axes[1], diagonal=True, note=note)
 
 
+def _by_size(s) -> list:
+    """[average prediction, average error] for ten groups of rows, by the size of the prediction.
+    A good model has about 0 in each. One that plays safe is too high for some and too low for
+    others, and its average hides that."""
+    said = np.asarray(s.as_given()[1], dtype=float)
+    order = np.argsort(s.pred, kind="stable")
+    groups = [g for g in np.array_split(order, 10) if len(g) >= GROUP]
+    return [[float(said[g].mean()), float((s.pred - s.y)[g].mean())] for g in groups]
+
+
+def _lean_by_size(s) -> Optional[float]:
+    """How far the average errors of these groups are from the overall one, as a share of the
+    typical error. 0 as long as chance could explain it."""
+    (err,), _ = near_one(s.pred - s.y)
+    typical = np.abs(err).mean()
+    if len(err) < 10 * GROUP:
+        return None
+    if not typical > 0:
+        return 0.0
+    groups = np.array_split(np.argsort(s.pred, kind="stable"), 10)
+    off = np.array([err[g].mean() for g in groups]) - err.mean()
+    luck = np.array([err[g].std(ddof=1) / np.sqrt(len(g)) for g in groups])
+    gap, chance = np.abs(off).mean(), 0.8 * luck.mean()  # 0.8 is the average size of such luck
+    sure = gap > chance + 2.33 * 0.6 * np.sqrt((luck**2).sum()) / 10
+    return float(max(0.0, gap - chance) / typical) if sure else 0.0
+
+
 class RegressionErrors(ModelCheck):
     name = "Error distribution"
     aka = "regression error distribution, systematic error, residuals, residual plot, bias"
@@ -147,6 +177,7 @@ class RegressionErrors(ModelCheck):
     requires = _NEEDS
     labels = {
         "confirmed_relative_bias": ("Bias relative to typical error, beyond chance", "pct"),
+        "lean_by_size": ("Lean between small and large predictions, beyond chance", "pct"),
         "bias_p_value": ("Bias p-value", "num"),
         "relative_bias": ("Bias relative to typical error", "pct"),
         "bias": ("Average bias", "num"),
@@ -158,6 +189,8 @@ class RegressionErrors(ModelCheck):
         limits = [Condition("confirmed_relative_bias", lt(0.3), WARN)]
         if any(c.metric == "relative_bias" for c in self._custom):
             limits = []
+        if found.metrics.get("lean_by_size") is not None:
+            limits.append(Condition("lean_by_size", lt(0.3), WARN))
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
@@ -183,16 +216,23 @@ class RegressionErrors(ModelCheck):
             {
                 "relative_bias": lean,
                 "confirmed_relative_bias": None if chance is None else lean if sure else 0.0,
+                "lean_by_size": _lean_by_size(s),
                 "bias_p_value": chance,
                 "bias": float(np.ldexp(bias, power)),
                 "lean_is_real": chance,
                 "heavy_tails": float(sps.kurtosis(near)) if len(err) > 3 and spread else None,
                 **rows_used(ctx),
             },
-            no_value=dict.fromkeys(untold, alone) if chance is None else {},
+            no_value={
+                "lean_by_size": f"fewer than {10 * GROUP} rows have a label and a prediction",
+                **(dict.fromkeys(untold, alone) if chance is None else {}),
+            },
             sure=sure,
             alone=chance is None,
             shares=histogram(pd.Series(err), before, NUM),
+            by_size={
+                side: _by_size(one) for side, one in (("current", s), ("reference", r)) if one
+            },
             groups=self._leaning_groups(ctx, err),
             largest=self._largest(ctx, err) if ctx.examples else {},
         )
@@ -238,6 +278,16 @@ class RegressionErrors(ModelCheck):
             summary = "Average prediction error is zero."
         if found.alone:
             summary += " That is a single row, which can't tell whether the model leans that way."
+        lean = found.metrics["lean_by_size"]
+        if lean is not None and lean >= 0.3:
+            points = found.by_size["current"]
+            low, high = points[0][1], points[-1][1]
+            if low > 0 > high:
+                summary += " It plays safe: small predictions are too high, by "
+                summary += f"{fmt_value(low)} in the lowest tenth, and large ones too low, by "
+                summary += f"{fmt_value(-high)} in the highest."
+            else:
+                summary += " How far they are off depends on how large they are."
         note = (
             "Average distance from the true value, on rows that played no part in finding the "
             "group."
@@ -255,6 +305,10 @@ class RegressionErrors(ModelCheck):
             ]
             views.append({"name": side, "blocks": [B.bars("", items, "num", note=note)]})
         blocks = [B.dist("Errors: prediction minus true value", found.shares)]
+        lines = [{"role": side, "points": p} for side, p in found.by_size.items() if len(p) > 2]
+        if lines:
+            axes = "Prediction", "Average error, below 0 where predictions are too low"
+            blocks.append(B.line("Average error, from small to large predictions", lines, *axes))
         if views:
             blocks.append(B.tabs("Groups where predictions lean one way", views))
         if found.largest:

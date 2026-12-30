@@ -6,7 +6,7 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 import validmetrics as vm
-from samples import ds
+from samples import block, ds
 
 
 def test_regression():
@@ -46,7 +46,7 @@ def test_regression_groups_that_lean():
     df["y"] = df["x"] * 2 + 10
     df["pred"] = df["y"] + rng.normal(0, 1, 2000) + np.where(df["g"] == "q", 1.5, -1.5)
     res = vm.RegressionErrors().run(ds(df, prediction="pred"))
-    views = {v["name"]: v["blocks"][0]["items"][0]["label"] for v in res.blocks[1]["items"]}
+    views = {v["name"]: v["blocks"][0]["items"][0]["label"] for v in block(res, "Groups")["items"]}
     assert "g is q" in views["Too high"] and "g is p" in views["Too low"]
     always_high = df.assign(pred=df["y"] + 1)
     assert vm.RegressionErrors().run(ds(always_high, prediction="pred")).status == "warn"
@@ -148,3 +148,16 @@ def test_errors_as_a_share_of_all_amounts():
     assert vm.RegressionQuality().run(amounts([0] * 50, [1] * 50)).metrics["wape"] is None
 
 
+def test_a_model_that_plays_safe():
+    rng = np.random.default_rng(0)
+    x = rng.normal(100, 20, 3000)
+    df = pd.DataFrame({"z": rng.random(3000), "y": x + rng.normal(0, 3, 3000)})
+    fine = vm.RegressionErrors().run(ds(df.assign(p=x), prediction="p"))
+    assert fine.status == "pass" and fine.metrics["lean_by_size"] == 0
+    safe = vm.RegressionErrors().run(ds(df.assign(p=100 + (x - 100) / 2), prediction="p"))
+    assert safe.metrics["lean_by_size"] > 0.3 and safe.status == "warn"
+    assert "plays safe: small predictions are too high" in safe.summary
+    line = block(safe, "Average error, from small to large")["series"][0]["points"]
+    assert len(line) == 10 and line[0][1] > 0 > line[-1][1]
+    few = vm.RegressionErrors().run(ds(df[:50].assign(p=x[:50]), prediction="p"))
+    assert few.metrics["lean_by_size"] is None

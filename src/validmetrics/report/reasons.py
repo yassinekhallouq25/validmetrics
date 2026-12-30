@@ -76,7 +76,7 @@ REASONS = {
     "Calibration": "A probability of 80% does not mean 80%, so decisions based on it are off.",
     "ConfusionMatrix": "Some classes are often taken for another one.",
     "RegressionErrors": "The errors don't cancel out, so totals and averages of the predictions "
-    "are off too.",
+    "are off too, for all rows or for the small and large amounts.",
     "TrainingCurve": "The extra rounds only teach the model the noise in its training rows.",
     # ---- batch and rules ----
     "BatchSize": "A batch with too few or too many rows is often incomplete, or was sent twice.",

@@ -141,7 +141,7 @@ Rows are nearly equal when no number is off by more than a thousandth of its spr
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
 | `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Largest gap of a group, beyond chance: warns at or above 10%, or less when one class is rare; Share of labelled rows with a probability: warns below 95% |
-| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 30% |
+| `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 30%; Lean between small and large predictions, beyond chance: warns at or above 30% |
 | `FeatureImportance` | Which features does the model actually rely on? | For information |
 | `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
 | `PredictionSpeed` | How long does the model take to answer? | For information |
@@ -172,6 +172,8 @@ The mean absolute percentage error leaves out rows whose true value is 0, becaus
 `ModelInfo` hides settings that look like a password, a key or a token, and writes `(hidden)` in their place. Of an object inside a setting, such as another model or a table, it only shows the type. It goes by names and by common forms of keys, so look at the page before you share it when a model holds secrets under other names.
 
 `RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name. With a single row, these three have no value, because one error doesn't tell how much errors vary.
+
+`RegressionErrors` also compares small predictions with large ones. A model that plays safe is too high for the small amounts and too low for the large ones, and its average error hides that. `lean_by_size` puts the predictions into ten groups by size. It is how far the average errors of these groups are apart, as a share of the typical error, and 0 as long as chance could explain it.
 
 `RegressionQuality` also gives `wape`: all errors together as a share of all amounts together. Unlike `mape`, it has a value when some amounts are 0, and small amounts don't dominate it. It has no limit of its own. To set one: `.expect("wape", vm.lt(0.2))`.
 
