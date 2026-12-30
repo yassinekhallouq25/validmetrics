@@ -28,13 +28,14 @@ class RegressionQuality(QualityCheck):
     name = "Prediction quality"
     aka = "train test single dataset performance, predicted vs true, MAE, metrics"
     requires = _NEEDS
-    headline = ("rmse", "mae", "mape", "r2", "max_error")
+    headline = ("rmse", "mae", "wape", "mape", "r2", "max_error")
     goal = ("rmse", lte)
     labels = {
         "rmse": ("RMSE", "num"),
         "mae": ("Mean absolute error", "num"),
         "r2": ("R²", "num"),
         "bias": ("Average bias", "num"),
+        "wape": ("All errors as a share of all amounts", "pct"),
         "mape": ("Mean absolute percentage error", "pct"),
         "max_error": ("Largest error", "num"),
         "median_error": ("Median error", "num"),
@@ -81,7 +82,10 @@ class RegressionQuality(QualityCheck):
         return Measured(
             self._of_both(ctx, now, old),
             basis=plural(len(s.y), "row"),
-            no_value={"mape": "all scored targets are zero", **self._no_value(now)},
+            no_value={
+                **dict.fromkeys(("mape", "wape"), "all scored targets are zero"),
+                **self._no_value(now),
+            },
             compared=old is not None,
             by_heart=old is not None and knows_by_heart(ctx),
             unsaid=old is not None and ctx.reference.trained_on is None,

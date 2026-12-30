@@ -140,3 +140,11 @@ def test_a_typical_error_that_doubled():
     assert {c.metric for c in res.conditions if c.status != "pass"} == {"mae"}
     mine = vm.RegressionQuality().expect("rmse", vm.lt(100))
     assert mine.run(side(0, 5), side(1, 2)).status == "warn"
+
+
+def test_errors_as_a_share_of_all_amounts():
+    res = vm.RegressionQuality().run(amounts([0, 0, 100, 300] * 30, [10, 0, 100, 270] * 30))
+    assert res.metrics["wape"] == pytest.approx(40 / 400)
+    assert vm.RegressionQuality().run(amounts([0] * 50, [1] * 50)).metrics["wape"] is None
+
+

@@ -154,7 +154,7 @@ def test_errors_in_any_unit(power):
     one, other = (regression_scores(Scored(y * k, p * k, None)) for k in (1, unit))
     assert one["rmse"] == pytest.approx(np.sqrt(M.mean_squared_error(y, p)))
     assert one["r2"] == pytest.approx(M.r2_score(y, p))
-    no_unit = ("r2", "mape", "mape_coverage", "mape_excluded_rows")
+    no_unit = ("r2", "wape", "mape", "mape_coverage", "mape_excluded_rows")
     assert other == {k: v if k in no_unit else v * unit for k, v in one.items()}
     df = pd.DataFrame({"x": y, "y": y * unit, "p": p * unit})
     data = ds(df, prediction="p", task="regression")

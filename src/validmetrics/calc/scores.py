@@ -261,6 +261,9 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         "mape_coverage": some.mean(),
         "mape_excluded_rows": (~some).sum(),
         "mape": np.abs((s.pred - s.y)[some] / actual[some]).mean() if some.any() else None,
+        # All errors together as a share of all amounts together, so small amounts and zeros count
+        # for no more than they are.
+        "wape": size.sum() / np.abs(y).sum() if np.abs(y).sum() else None,
         "r2": M.r2_score(y, pred) if len(y) > 1 else None,
         "bias": back(err.mean()),
     }

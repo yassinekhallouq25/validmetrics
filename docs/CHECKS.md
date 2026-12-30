@@ -173,6 +173,8 @@ The mean absolute percentage error leaves out rows whose true value is 0, becaus
 
 `RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name. With a single row, these three have no value, because one error doesn't tell how much errors vary.
 
+`RegressionQuality` also gives `wape`: all errors together as a share of all amounts together. Unlike `mape`, it has a value when some amounts are 0, and small amounts don't dominate it. It has no limit of its own. To set one: `.expect("wape", vm.lt(0.2))`.
+
 ### Batch
 
 These look at a batch as a whole, and at the batches before it. Only `monitoring_suite()` has them, and [`Monitor`](PRODUCTION.md#check-every-batch) tells them what is known about earlier ones.
