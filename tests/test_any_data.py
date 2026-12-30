@@ -151,6 +151,8 @@ def test_a_drift_measure_of_yours_gets_one_verdict_everywhere(score, limit):
         assert {r.status for r in found} == {"error"}
     elif score is None or math.isnan(score):
         assert {r.status for r in found} == {"skip"}
+    elif not math.isfinite(score) or score < 0:
+        assert {r.status for r in found} == {"error"}
     else:
         drifted = score >= limit if limit else score > 0
         assert [r.status != "pass" for r in found] == [drifted] * 3, found

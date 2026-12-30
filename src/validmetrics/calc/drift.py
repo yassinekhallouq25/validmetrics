@@ -230,6 +230,8 @@ def _by_function(fn: Callable, a, b, threshold) -> Drift:
     score = number_or_none(fn(a, b), f"The drift function {name!r}")
     if score is None or math.isnan(score):
         raise Unavailable(f"{name} gave no number")
+    if not math.isfinite(score) or score < 0:
+        raise ValueError(f"{name} must return a finite nonnegative distance, got {score}")
     return _by_size(score, name, limit)
 
 

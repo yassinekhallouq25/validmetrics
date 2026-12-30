@@ -44,7 +44,6 @@ def test_no_number_is_no_answer(nothing):
 
     with pytest.raises(vm.Unavailable, match="broken gave no number"):
         measure_drift(a, b, "num", broken, threshold=0.5)
-    assert measure_drift(a, b, "num", lambda a, b: np.inf, threshold=0.5).drifted
     with pytest.raises(TypeError, match="returned a str, not a number"):
         measure_drift(a, b, "num", lambda a, b: "far", threshold=0.5)
 
@@ -278,3 +277,12 @@ def test_a_single_row_has_no_spread(method):
         with pytest.raises(vm.Unavailable, match="too few rows to tell"):
             measure_drift(*sides, "num", method)
     assert measure_drift(many, one, "num", "ks").drifted  # its place among the others does tell
+
+
+@pytest.mark.parametrize("value", [-np.inf, np.inf, -1.0])
+def test_custom_distance_must_be_finite_and_nonnegative(value):
+    a = pd.Series(np.arange(200))
+    with pytest.raises(ValueError, match="finite nonnegative"):
+        measure_drift(a, a, "num", lambda x, y: value, threshold=1)
+    result = vm.FeatureDrift(method=lambda x, y: value, threshold=1).run(a.to_frame(), a.to_frame())
+    assert result.status == "error"
