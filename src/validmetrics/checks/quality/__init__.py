@@ -1,6 +1,7 @@
 """Data quality: is one table sound, on its own?"""
 
 from .columns import ColumnProfile, ConstantColumns
+from .dates import DateGaps, FutureDates
 from .extremes import Outliers
 from .fitting import BrokenRules
 from .gaps import FilledGaps, HiddenMissing, MissingValues
@@ -29,6 +30,8 @@ CHECKS = [
     Outliers,
     UnusualRows,
     BrokenRules,
+    DateGaps,
+    FutureDates,
     ClassBalance,
     UnlabelledSegments,
     CorrelatedFeatures,

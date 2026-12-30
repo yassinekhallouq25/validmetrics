@@ -1,0 +1,149 @@
+"""Data quality: dates that are missing, or that can't have happened yet."""
+
+from __future__ import annotations
+
+from typing import Any, NamedTuple
+
+import numpy as np
+import pandas as pd
+
+from ...calc.dates import seconds, timestamps
+from ...calc.kinds import DATE
+from ...core import WARN, Condition, Measured, Shown, eq
+from ...display import blocks as B
+from ...display.examples import Rows
+from ...errors import Unavailable
+from ...wording import plural, says, some
+from .base import DataCheck, with_role
+
+HOUR, DAY = 3600.0, 86400.0
+
+
+class DateGaps(DataCheck):
+    name = "Gaps in time"
+    aka = "missing days, missing periods, incomplete history"
+    question = "Are there days or weeks without any row?"
+    advice = (
+        "Find out whether nothing happened then, or whether these rows got lost on the way. If "
+        "they are lost, load them again before you train or score."
+    )
+    requires = ("datetime",)
+    labels = {
+        "date_gaps": ("Stretches without a row", "int"),
+        "longest_gap": ("Longest stretch without a row, in days", "num"),
+    }
+    TIMES = 3  # as long as nearly all pauses is still usual, such as a weekend with a holiday
+
+    def default_conditions(self, found):
+        return [Condition("date_gaps", eq(0), WARN)]
+
+    def measure(self, ctx):
+        when = seconds(ctx.current.df[ctx.current.datetime]).dropna()
+        when = np.unique(when[np.isfinite(when)])
+        if len(when) < 50:
+            raise Unavailable("Needs at least 50 different dates")
+        unit = DAY if when[-1] - when[0] >= 20 * DAY else HOUR
+        used = np.unique(np.floor(when / unit))
+        if len(used) < 2:
+            raise Unavailable("All rows are from the same hour")
+        empty = np.diff(used) - 1
+        steps = np.diff(when)
+        # How long a pause between random dates gets by chance, without the longest ones.
+        mean = np.sort(steps)[: max(1, int(0.99 * len(steps)))].mean()
+        chance = mean * np.log(len(steps) / 0.001) / unit
+        usual = self.TIMES * np.quantile(empty, 0.98)
+        long = np.flatnonzero(empty > max(2.0, usual, chance))
+        gaps = [(used[i] + 1, used[i + 1] - 1) for i in long]
+        gaps.sort(key=lambda g: g[0] - g[1])
+        longest = float(empty.max()) * unit / DAY
+        return Measured(
+            {"date_gaps": len(gaps), "longest_gap": longest}, gaps=gaps, hours=unit == HOUR
+        )
+
+    def show(self, found):
+        if not found.gaps:
+            return Shown("No unusual stretch without rows.")
+        unit, form = (HOUR, "%Y-%m-%d %H:%M") if found.hours else (DAY, "%Y-%m-%d")
+
+        def name(t):
+            return pd.Timestamp(t * unit, unit="s").strftime(form)
+
+        rows = [[name(a), name(b), int(b - a + 1)] for a, b in found.gaps]
+        word = "hour" if found.hours else "day"
+        first, last, size = rows[0]
+        summary = f"No row is from {first} to {last}, which is {plural(size, word)}."
+        if len(rows) > 1:
+            summary = f"{len(rows)} stretches have no row. The longest is {first} to {last}."
+        head = [("From", "str"), ("To", "str"), (f"Empty {word}s", "int")]
+        return Shown(summary, [B.table("Stretches without a row", head, rows, limit=20)])
+
+
+class _Ahead(NamedTuple):
+    column: Any
+    rows: int
+    last: str
+    where: np.ndarray
+
+
+class FutureDates(DataCheck):
+    """A column where dates run on across today, such as when contracts end, is left alone."""
+
+    name = "Dates in the future"
+    aka = "impossible dates, future timestamps"
+    question = "Do a few dates lie in the future, in a column about the past?"
+    advice = (
+        "Look for typing errors and for days and months that changed places. A date that is "
+        "planned belongs in a column of its own."
+    )
+    finds_rows = True
+    labels = {
+        "future_dates": ("Dates in the future", "int"),
+        "future_columns": ("Columns with dates in the future", "int"),
+    }
+    FEW = 0.05  # of the dates. With more, the column is about the future too
+    NEAR = 90 * DAY
+
+    def default_conditions(self, found):
+        return [Condition("future_dates", eq(0), WARN)]
+
+    def measure(self, ctx):
+        ds, found = ctx.current, []
+        dates = [c for c in ds.features if ctx.kinds[c] == DATE]
+        columns = list(dict.fromkeys([*dates, *with_role(self, ds, "datetime")]))
+        if not columns:
+            raise Unavailable("Needs a column of dates")
+        now = pd.Timestamp.now(tz="UTC").timestamp() + DAY  # a day more, because clocks differ
+        for c in columns:
+            v = seconds(ds.df[c]).to_numpy(dtype=float)
+            ahead, known = v > now, np.isfinite(v).sum()
+            n = int(ahead.sum())
+            if not n or n > self.FEW * known or self._runs_on(v[np.isfinite(v)], now):
+                continue
+            last = timestamps(ds.df[c]).iloc[int(np.nanargmax(v))]
+            found.append(_Ahead(c, n, last.strftime("%Y-%m-%d"), ahead))
+        found.sort(key=lambda a: -a.rows)
+        cells = {a.column: a.where for a in found}
+        return Measured(
+            {"future_dates": sum(a.rows for a in found), "future_columns": len(found)},
+            Rows.with_cells(len(ds), cells) if found else None,
+            columns=found,
+        )
+
+    def _runs_on(self, v: np.ndarray, now: float) -> bool:
+        """Whether today is nothing special in this column."""
+        after = ((v > now) & (v <= now + self.NEAR)).sum()
+        before = ((v <= now) & (v > now - self.NEAR)).sum()
+        return bool(after >= 0.2 * before and after >= 0.5 * (v > now).sum())
+
+    def show(self, found):
+        if not found.columns:
+            return Shown("No date is oddly in the future.")
+        top, n = found.columns[0], found.metrics["future_dates"]
+        summary = f"{says(n, 'date', 'lie')} in the future, up to {top.last} in {top.column}."
+        if len(found.columns) > 1:
+            summary += f" Columns: {some([str(a.column) for a in found.columns])}."
+        notes = {
+            str(a.column): [(f"{plural(a.rows, 'date')} in the future, up to {a.last}", True)]
+            for a in found.columns
+        }
+        return Shown(summary, notes=notes, rows="Rows with a date in the future")

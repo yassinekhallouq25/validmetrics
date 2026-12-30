@@ -40,6 +40,8 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 10% |
 | `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1.5% |
 | `BrokenRules` | Do some rows break a rule that all others follow, such as total = net + tax? | Rules that some rows break: warns if it is not 0 |
+| `DateGaps` | Are there days or weeks without any row? | Stretches without a row: warns if it is not 0 |
+| `FutureDates` | Do a few dates lie in the future, in a column about the past? | Dates in the future: warns if it is not 0 |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
 | `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
@@ -73,6 +75,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 `RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged.
 
 `BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. A rule that you know is safer in `RowRules`. It looks at the first 25 columns of numbers.
+
+`DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. `FutureDates` leaves a column alone when its dates run on across today, such as the end of a contract.
 
 ### Split
 
@@ -274,6 +278,8 @@ What each package calls its check. *Old* means Evidently's older tests and metri
 | Extreme or absurd values | – | – | `Outliers` |
 | Unusual rows | OutlierSampleDetection | – | `UnusualRows` |
 | Totals and dates that don't fit together | – | – | `BrokenRules` |
+| Days or weeks without rows | – | – | `DateGaps` |
+| Dates in the future | – | – | `FutureDates` |
 | Rare classes | ClassImbalance | ClassificationClassBalance (old) | `ClassBalance` |
 | Labels missing more in some groups | – | – | `UnlabelledSegments` |
 | Correlated features | FeatureFeatureCorrelation | CorrelationMatrix, DatasetCorrelations and 2 more | `CorrelatedFeatures` |
