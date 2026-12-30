@@ -43,7 +43,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `DateGaps` | Are there days or weeks without any row? | Stretches without a row: warns if it is not 0; Rows where day and month seem to have changed places: warns if it is not 0 |
 | `FutureDates` | Do a few dates lie in the future, in a column about the past? | Dates in the future, in columns about the past: warns if it is not 0 |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
-| `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
+| `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
 | `LabelLeakage` | Can a single feature give the label away? | Strongest single-feature power: warns at or above 80%, fails at or above 95% |
 | `IdentifierLeakage` | Can the row's ID, date or position predict the label? | Strongest power of an ID, date or position: warns at or above 20%, fails at or above 80% |
@@ -163,7 +163,7 @@ ROC AUC, log loss, the Brier score and calibration use the rows with probabiliti
 
 `Calibration` looks at the probability of the positive class of two, and at that of the most likely one of three or more. Of two classes, the probability of one is what the other leaves over. That is no longer so when a row can be of a class that the model never learned. Then both are looked at, and the one that is further off counts.
 
-A model can be right on average and still say too little for one group and too much for another. So with two classes and at least 200 rows, `Calibration` also searches for groups of rows whose probabilities are off in one direction. It finds them on one half of the rows and measures them on the other. `group_gap` is the largest gap as measured, and `excess_group_gap` is what is left of it after chance. The limit is 10 points. When the rarer class has fewer than 10% of the rows, it is that share, but at least 3 points.
+A model can be right on average and still say too little for one group and too much for another. So with two classes and at least 200 rows, `Calibration` also searches for groups of rows whose probabilities are off in one direction. It finds them on one half of the rows and measures them on the other, and then the other way round. `group_gap` is the largest gap as measured, and `excess_group_gap` is what is left of it after chance. The limit is 10 points. When the rarer class has fewer than 10% of the rows, it is that share, but at least 3 points.
 
 `ThresholdExplorer` looks for the best F1 among all probabilities that occur. Its slider has the threshold that gives it, and yours, besides every hundredth. With more than 15 classes, `ConfusionMatrix` shows the 15 most common ones, and all other predictions in one last column.
 
@@ -241,7 +241,7 @@ With probabilities, `MissingPredictions` also counts rows whose class can't come
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `Calibration` does when chance alone makes a gap as large as its limit. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 
-`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one. Both find groups on half of the rows and measure them on the other half. The average that they compare with is that of the same half, so it can differ a little from that of all data.
+`WeakSegments` ranks all features, and then searches in the 6 that errors depend on most (`max_features`). Like `UnlabelledSegments`, it only names a group that chance doesn't explain, so it can miss a small one. Both find groups on one half of the rows and measure them on the other. Then the halves change places, so that it hardly depends on how the rows were dealt out whether a group is found. A group inside a wider one is only named when it is clearly worse than the wider one.
 
 ## Checks that know the rows
 
@@ -506,7 +506,7 @@ Most false alarms in this kind of tool come from small samples. These rules keep
 - **A drift test that you name** raises a false alarm as rarely as its limit says, also with a small batch, many equal values, or 40 columns. The package's own tests simulate that for each of them. Welch's t test is the exception: with few rows and a long tail, it is wrong more often.
 - **Quality** drops have to exceed both your tolerance and the uncertainty of the score. In a small batch, a rare class can go unnoticed by chance, so that uncertainty also comes from the reference. And a few rows of the reference can all be right by chance, so there it also comes from the batch.
 - **Changed correlations and predictive power** have to stand out from chance too. The rows of both datasets are dealt out again at random, 20 times, as many to each side as before. A change only counts when it is far larger than in all of these. With few rows, the power of a feature is the average of several cross-validations. So a batch of 100 rows is not blamed for lacking what only a large table has.
-- **Segments** are found on half of the rows and tested on the other half.
+- **Segments** are found on one half of the rows and tested on the other, both ways.
 - **New categories** are compared with how often a column with many rare values shows new ones anyway. A new spelling of a known category always counts.
 - **Many categories**, such as a column of cities, get a test that stays right when most of them have only a few rows. A small batch never has them all, and that is no drift.
 - **Equal rows** are normal in a table with few different values, such as a survey. Limits on duplicate, shared and conflicting rows move up by what you would find with every column shuffled, doubled because real columns depend on each other. Where chance explains some shared rows, `RowOverlap` allows one percentage point more than that.

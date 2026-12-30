@@ -39,11 +39,8 @@ def test_unlabelled_segments():
     gone = df.assign(y=df["y"].where(rng.random(len(df)) > np.where(df["g"] == "z", 0.6, 0.05)))
     res = vm.UnlabelledSegments().run(ds(gone))
     assert res.status == "warn" and "g is z" in res.summary
-    # The groups are measured on half of the rows, which is not all of the data.
-    assert "of all rows measured." in res.summary and "overall" not in str(res.blocks)
-    assert (
-        f"In all rows, {res.metrics['unlabelled_share']:.1%} have no label" in res.blocks[0]["note"]
-    )
+    share = f"{gone['y'].isna().mean():.1%}"
+    assert f"against {share} of all rows." in res.summary and "overall" not in str(res.blocks)
 
 
 def test_only_present_predictions_can_conflict():

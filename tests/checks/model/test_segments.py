@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds, frame01
+from samples import block, ds, frame01
 from validmetrics.calc.counts import name_of_rest
 
 
@@ -83,7 +83,7 @@ def test_cost_replaces_the_score():
     assert vm.WeakSegments().run(data).status == "pass"
     weak = vm.WeakSegments(cost=cost).run(data)
     assert weak.status == "warn" and "g is v" in weak.summary
-    assert weak.metrics["overall"] == pytest.approx(costs.mean(), rel=0.2)  # half of the rows
+    assert weak.metrics["overall"] == pytest.approx(costs.mean())
     assert vm.GroupFairness("g").run(data).status == "pass"
     unfair = vm.GroupFairness("g", cost=cost).run(data)
     assert unfair.status == "fail"
@@ -94,6 +94,43 @@ def test_cost_replaces_the_score():
     for wrong in (lambda t, p, rows: 1, lambda t, p, rows: -np.ones(len(t))):
         res = vm.WeakSegments(cost=wrong).run(data)
         assert res.status == "error" and "one number for each row" in res.summary
+
+
+def test_how_the_rows_are_dealt_out_does_not_decide():
+    """Each half of the rows finds segments that the other half measures. With a single search, one
+    in three seeds missed this one."""
+    rng, n = np.random.default_rng(3), 1500
+    df = pd.DataFrame(rng.normal(size=(n, 4)), columns=list("abcd"))
+    df["shop"] = rng.choice(list("uvwxyz"), n)
+    weak = (df["shop"] == "u") & (df["a"] > -0.5)
+    df["y"] = rng.integers(0, 2, n)
+    df["p"] = np.where(rng.random(n) < np.where(weak, 0.55, 0.2), 1 - df["y"], df["y"])
+    data = ds(df, prediction="p")
+    found = [vm.WeakSegments().run(data, seed=seed) for seed in range(12)]
+    assert sum(res.status == "warn" for res in found) >= 11
+    for res in found:
+        assert res.metrics["overall"] == pytest.approx((df["y"] == df["p"]).mean())
+
+
+def test_a_part_of_a_weak_group_adds_nothing():
+    """The model is weak in all of shop u. That it did worst where x is large there is luck."""
+    rng, n = np.random.default_rng(0), 4000
+    df = pd.DataFrame(rng.normal(size=(n, 3)), columns=list("abc"))
+    df["shop"] = rng.choice(list("uvw"), n)
+    df["y"] = rng.integers(0, 2, n)
+    df["p"] = np.where(rng.random(n) < np.where(df["shop"] == "u", 0.5, 0.1), 1 - df["y"], df["y"])
+    found = [vm.WeakSegments().run(ds(df, prediction="p"), seed=seed) for seed in range(10)]
+    rules = [[r[0] for r in block(res, "Segment sizes")["rows"]] for res in found]
+    assert all(res.status == "warn" for res in found) and rules.count(["shop is u"]) >= 6
+
+
+def test_whole_numbers_have_whole_limits():
+    rng, n = np.random.default_rng(0), 4000
+    df = pd.DataFrame({"year": rng.integers(1950, 2025, n), "y": rng.integers(0, 2, n)})
+    old, mid = df["year"] <= 1977, df["year"].between(1980, 1990)
+    for weak, said in ((old, "at most 1977"), (mid, "from 1980 to 1990")):
+        df["p"] = np.where(rng.random(n) < np.where(weak, 0.5, 0.05), 1 - df["y"], df["y"])
+        assert f"where year is {said}," in vm.WeakSegments().run(ds(df, prediction="p")).summary
 
 
 def test_a_search_in_some_features_says_so():

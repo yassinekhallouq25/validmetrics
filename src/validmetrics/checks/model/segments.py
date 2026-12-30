@@ -136,13 +136,13 @@ class WeakSegments(ModelCheck):
             frame, frames.kinds, (error / usual)[order], ctx.seed, self.min_share, self.max_features
         )
         found = [q for q in found if q.sure]
-        tested = error[order][len(order) // 2 :]  # the rows that played no part in the search
-        segments = [self._described(q, overall, tested, stick, limit, frames) for q in found]
+        seen = error[order]
+        segments = [self._described(q, overall, seen, stick, limit, frames) for q in found]
         weak = [q for q, s in zip(found, segments) if s.is_weak]
         metrics = {
             "worst_ratio": segments[0].ratio if segments else 1.0,
             "weak_segments": len(weak),
-            "overall": float(1 - tested.mean() if stick.is_share else tested.mean()),
+            "overall": float(1 - seen.mean() if stick.is_share else seen.mean()),
             **rows_used(ctx, len(order)),
         }
         searched = self.max_features if len(cols) > self.max_features else None
@@ -162,16 +162,16 @@ class WeakSegments(ModelCheck):
         )
 
     @staticmethod
-    def _described(q, overall: float, tested, stick: Yardstick, limit: float, frames) -> _Weak:
+    def _described(q, overall: float, error, stick: Yardstick, limit: float, frames) -> _Weak:
         def score(e):
             """The score people know: the share of right answers, or the error itself."""
             return 1 - e if stick.is_share else e
 
-        here = tested[q.inside[-len(tested) :]]
+        here = error[q.measured]
         (near,), power = near_one(here)
-        value, error = (np.ldexp(v, power) for v in (near.mean(), near.std(ddof=1)))
-        value, error = float(value), float(error / np.sqrt(len(here)))
-        ends = score(value - 1.96 * error), score(value + 1.96 * error)
+        value, off = (np.ldexp(v, power) for v in (near.mean(), near.std(ddof=1)))
+        value, off = float(value), float(off / np.sqrt(len(here)))
+        ends = score(value - 1.96 * off), score(value + 1.96 * off)
         high = min(1.0, max(ends)) if stick.is_share else max(ends)
         if stick.is_share:
             ratio = (1 - q.value) / (1 - overall) if overall < 1 else 1.0
@@ -236,15 +236,20 @@ class WeakSegments(ModelCheck):
         if not segments:
             return Shown(["No segment is reliably worse than the average.", where, lost])
         word, fmt, as_share = found.stick
+        rows = "rows looked at" if found.looked_at else "rows"
         overall, top = found.metrics["overall"], segments[0]
+        said = (
+            f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
+            f"against {fmt_value(overall, fmt)} in all {rows}."
+        )
         items = [B.item(s.rule, s.score, flag=s.is_weak, low=s.low, high=s.high) for s in segments]
         chart = B.bars(
             f"{word} by segment",
             items,
             fmt,
             line=overall,
-            line_label="all rows measured",
-            note="Segments are found on half of the rows and measured on the other half. Only "
+            line_label=f"all {rows}",
+            note="Each segment is found on one half of the rows and measured on the other. Only "
             "those that chance does not explain are shown. Thin lines show the range that the true "
             "value probably lies in.",
         )
@@ -254,16 +259,15 @@ class WeakSegments(ModelCheck):
             for c in s.features:
                 notes.setdefault(str(c), []).append((text, True))
         head = [("Segment", "str"), (word, fmt), ("Share of rows", "pct"), ("Rows measured", "int")]
-        rows = [[s.rule, s.score, s.share, s.rows] for s in segments]
+        sizes = [[s.rule, s.score, s.share, s.rows] for s in segments]
         return Shown(
             [
-                f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
-                f"against {fmt_value(overall, fmt)} in all rows measured.",
+                said,
                 by_size,
                 where,
                 lost,
             ],
-            [chart, *self._maps(found), B.table("Segment sizes", head, rows)],
+            [chart, *self._maps(found), B.table("Segment sizes", head, sizes)],
             notes,
             rows=f"{'Mistakes' if as_share else 'Largest errors'} in the weak segments",
             rows_note=f"Looked for in {found.looked_at:,} random rows." if found.looked_at else "",

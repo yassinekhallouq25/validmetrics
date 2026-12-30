@@ -395,17 +395,16 @@ class Calibration(ModelCheck):
         keep = ctx.has_label() & ctx.predictions.with_proba()
         pick = np.random.default_rng(ctx.seed).permutation(len(yes))[:20000]
         frame = ctx.frames.of()[keep][names].iloc[pick]
-        yes, said, half = yes[pick], said[pick], len(pick) // 2
+        yes, said = yes[pick], said[pick]
         out = {}
         for side, sign in (("Too low", 1), ("Too high", -1)):
             found, _ = find_segments(frame, ctx.frames.kinds, sign * (yes - said), ctx.seed)
             groups = []
             for q in found:
-                inside = q.inside[half:]
                 if q.sure and q.value > 1.64 * q.error:
-                    came, told = float(yes[half:][inside].mean()), float(said[half:][inside].mean())
+                    came, told = (float(v[q.measured].mean()) for v in (yes, said))
                     # What chance alone does to a model that is right, also where all are positive.
-                    rows, sure = max(1, int(inside.sum())), said[half:][inside]
+                    rows, sure = max(1, q.rows), said[q.measured]
                     error = max(q.error, float((sure * (1 - sure)).sum()) ** 0.5 / rows)
                     groups.append(_Group(q.rule, came, told, q.rows, 1.64 * error))
             out[side] = groups

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 import numpy as np
@@ -13,7 +13,7 @@ from sklearn.tree import DecisionTreeRegressor
 from ..wording import fmt_ends
 from .encode import Unit, for_trees
 from .kinds import NUM
-from .values import categories, near_one, shown
+from .values import EXACT, categories, finite, near_one, shown
 
 FEW = 10  # categories at most that have enough rows each to go by their averages
 
@@ -28,12 +28,14 @@ class Segment:
     share: float
     sure: bool  # the difference from all other rows is larger than chance explains
     inside: np.ndarray  # mask over all rows, also those it was found on
+    measured: np.ndarray  # the same, but only the rows that the average rests on
     cuts: dict  # {number column: where the segment starts and ends in it}
 
 
 @dataclass
 class _Candidate:
-    low: float  # a cautious estimate of the average, on the rows it was found on
+    value: float  # average and standard error, on the rows it was found on
+    error: float
     rule: str
     columns: list
     inside: np.ndarray  # mask over all rows
@@ -51,10 +53,38 @@ def find_segments(
 ):
     """Segments with a high average ``value``, confirmed ones first, and the overall average.
 
-    Segments are found and chosen on one half of the rows, then measured on the
-    other half. Measuring on the same rows, or picking the worst of many on the
-    second half, makes random slices look bad.
+    Segments are found and chosen on one half of the rows, then measured on the other half.
+    Measuring on the same rows, or picking the worst of many on the second half, makes random slices
+    look bad. Then the halves change places. With a single search, it would depend on how the rows
+    were dealt out whether a problem is found.
     """
+    rows, half = np.arange(len(value)), len(value) // 2
+    found = []
+    for order in (rows, np.roll(rows, -half)):
+        ways = _one_way(frame.iloc[order], kinds, value[order], seed, min_share, max_features, keep)
+        for q in ways:
+            back = np.empty_like(rows)
+            back[order] = rows
+            found.append(replace(q, inside=q.inside[back], measured=q.measured[back]))
+    sure, others = ([q for q in found if q.sure is it] for it in (True, False))
+    found = [*_without_lucky_parts(sure, 1), *others]
+    found.sort(key=lambda q: (not q.sure, -q.value))
+    return _without_repeats(found, keep), float(value.mean())
+
+
+def _without_lucky_parts(found: list, errors: float) -> list:
+    """Without the segments that lie inside a wider one and are hardly worse than it, which is by
+    fewer standard errors. Then what their rule adds is only chance, and the wider one says more."""
+    kept: list = []
+    for q in sorted(found, key=lambda q: -q.inside.sum()):
+        around = (p for p in kept if (p.inside & q.inside).sum() >= 0.9 * q.inside.sum())
+        if all(q.value - p.value > errors * q.error for p in around):
+            kept.append(q)
+    return kept
+
+
+def _one_way(frame, kinds, value, seed, min_share, max_features, keep) -> list:
+    """The segments that the first half of the rows shows, measured on the second half."""
     half = len(value) // 2
     aim = Unit.of(value).put(value)[:half]
     table = _Table(frame.reset_index(drop=True), kinds, aim)
@@ -68,10 +98,11 @@ def find_segments(
             max_depth=len(group) + 1, min_samples_leaf=leaf, random_state=seed
         )
         tree.fit(table.coded[:half][:, group], aim)
-        found += _worst_leaf(tree, table, group, aim)
-    found.sort(key=lambda c: -c.low)
+        found += _worst_part(tree, table, group, aim)
+    found = _without_lucky_parts(found, 2.5)  # each is the best of many limits
+    found.sort(key=lambda c: 3 * c.error - c.value)
     chosen = _without_repeats(found, keep)
-    return _measure(chosen, value[half:], half), float(value[half:].mean())
+    return _measure(chosen, value[half:], half)
 
 
 class _Table:
@@ -84,6 +115,7 @@ class _Table:
         self.instead: dict = {}  # the same column: what those rows have instead of a number
         self.spread: dict = {}  # number column: how far apart its values are
         self.unit: dict = {}  # number column: how a tree gets its values
+        self.whole: set = set()  # number columns without decimals, such as years
         columns = [
             self._number(c, frame[c]) if kinds[c] == NUM else self._category(c, frame[c], value)
             for c in frame.columns
@@ -115,6 +147,9 @@ class _Table:
         known = v[np.isfinite(v)]
         if not len(known):
             return np.zeros(len(v))
+        real = finite(s)
+        if (real % 1 == 0).all() and np.abs(real).max() < EXACT:
+            self.whole.add(c)
         apart = np.subtract(*np.quantile(known, [0.75, 0.25])) or np.ptp(known)
         self.spread[c] = np.ldexp(apart, -self.unit[c].power)
         floor = known.min() - (np.ptp(known) or 1.0)
@@ -142,40 +177,41 @@ class _Table:
         return t.map(code).fillna(-1).to_numpy(dtype=float)
 
 
-def _worst_leaf(tree, table: _Table, group: tuple, value: np.ndarray) -> list:
-    """The leaf with the clearest problem, or nothing when it is no worse than average."""
-    leaves = tree.apply(table.coded[:, group])
-    seen = leaves[: len(value)]
+def _worst_part(tree, table: _Table, group: tuple, value: np.ndarray) -> list:
+    """The part of the tree with the clearest problem, or nothing when it is no worse than average.
 
-    def low(leaf):
-        # Prefer a clear problem in many rows over an extreme one in few: small groups rarely
-        # hold up on new rows.
-        v = value[seen == leaf]
-        return v.mean() - 3 * v.std(ddof=1) / np.sqrt(len(v)) if len(v) > 1 else -np.inf
+    A part that the tree has split again counts too. When both halves of it are as bad, the wider
+    one has the shorter rule and more rows."""
+    parts = tree.decision_path(table.coded[:, group].astype(np.float32)).toarray().astype(bool)
+    seen = parts[: len(value)]
 
-    worst = max(np.unique(seen), key=low)
+    there = [value[rows] for rows in seen.T[1:]]  # the first part is all rows
+    each = [(v.mean(), v.std(ddof=1) / np.sqrt(len(v))) for v in there]
+    # Prefer a clear problem in many rows over an extreme one in few: small groups rarely hold up
+    # on new rows.
+    worst = 1 + max(range(len(each)), key=lambda k: each[k][0] - 3 * each[k][1], default=-1)
+    if not worst or not each[worst - 1][0] > value.mean():
+        return []
     limits = _limits(tree.tree_, worst)
     columns = [table.names[group[i]] for i in limits]
     rule = " and ".join(
         _in_words(table.names[group[i]], a, b, table) for i, (a, b) in limits.items()
     )
-    if not rule or not tree.tree_.value.ravel()[worst] > value.mean():
-        return []
     cuts = {table.names[group[i]]: table.cuts(group[i], *ends) for i, ends in limits.items()}
-    return [_Candidate(low(worst), rule, columns, leaves == worst, cuts)]
+    return [_Candidate(*each[worst - 1], rule, columns, parts[:, worst], cuts)]
 
 
-def _limits(tree, leaf: int) -> dict:
-    """The path to a leaf as {feature number: (above, up to)}, in the order of the features."""
+def _limits(tree, part: int) -> dict:
+    """The path to a part as {feature number: (above, up to)}, in the order of the features."""
     parent = {}
     for n in range(tree.node_count):
         if tree.children_left[n] != -1:
             parent[tree.children_left[n]] = n, "left"
             parent[tree.children_right[n]] = n, "right"
     out: dict = {}
-    while leaf in parent:
-        leaf, side = parent[leaf]
-        feature, cut = int(tree.feature[leaf]), float(tree.threshold[leaf])
+    while part in parent:
+        part, side = parent[part]
+        feature, cut = int(tree.feature[part]), float(tree.threshold[part])
         a, b = out.get(feature, (-np.inf, np.inf))
         out[feature] = (a, min(b, cut)) if side == "left" else (max(a, cut), b)
     return dict(sorted(out.items()))
@@ -200,7 +236,12 @@ def _in_words(c, a: float, b: float, table: _Table) -> str:
             a = -np.inf
     low, high = np.isfinite((a, b))
     ends = [float(table.unit[c].back(v)) for v in (a, b) if np.isfinite(v)]
-    ends = fmt_ends(ends, table.spread[c])
+    if c in table.whole:  # at most 1977, and not 1977.5
+        ends = [float(np.floor(v)) for v in ends]
+        ends[0] += low and high  # a range has both of its ends
+    ends = fmt_ends(ends, 50.0 if c in table.whole else table.spread[c])
+    if low and high and ends[0] == ends[1]:
+        return f"{c} is {ends[0]}{end}"
     if low and high:
         return f"{c} is from {ends[0]} to {ends[1]}{end}"
     return f"{c} is {'above' if low else 'at most'} {ends[0]}{end}"
@@ -221,8 +262,8 @@ def _without_repeats(found: list, keep: int) -> list:
 def _measure(chosen: list, value: np.ndarray, half: int) -> list:
     """Average of each candidate on the rows that played no part in finding it."""
     out = []
-    # One-sided test for each segment, with the threshold split between them.
-    need = float(sps.norm.isf(0.05 / max(1, len(chosen))))
+    # One-sided test for each segment, with the threshold split between them and both halves.
+    need = float(sps.norm.isf(0.05 / max(1, 2 * len(chosen))))
     for c in chosen:
         mask = c.inside[half:]
         inside, outside = value[mask], value[~mask]
@@ -234,8 +275,7 @@ def _measure(chosen: list, value: np.ndarray, half: int) -> list:
         noise = np.sqrt(error**2 + others.var(ddof=1) / len(others))
         sure = bool(gap > need * noise and gap > 0)
         error, share = float(np.ldexp(error, power)), len(inside) / len(value)
-        out.append(
-            Segment(average, error, c.rule, c.columns, len(inside), share, sure, c.inside, c.cuts)
-        )
-    out.sort(key=lambda q: (not q.sure, -q.value))
+        rows = np.concatenate([np.zeros(half, dtype=bool), mask])
+        where = (c.inside, rows, c.cuts)
+        out.append(Segment(average, error, c.rule, c.columns, len(inside), share, sure, *where))
     return out

@@ -158,7 +158,7 @@ class UnlabelledSegments(DataCheck):
     labels = {
         "unlabelled_share": ("Share of rows without a label", "pct"),
         "worst_unlabelled_share": ("Unlabelled share in the worst group", "pct"),
-        "excess": ("Worst group against all rows measured", "pct"),
+        "excess": ("Worst group against all rows", "pct"),
     }
 
     def default_conditions(self, found):
@@ -177,19 +177,19 @@ class UnlabelledSegments(DataCheck):
             raise Unavailable("Needs at least 200 rows and one feature")
         order = np.random.default_rng(ctx.seed).permutation(size)[:20000]
         frame = ctx.frames.of()[cols].iloc[order]
-        groups, overall = find_segments(frame, ctx.frames.kinds, gone[order], ctx.seed)
+        groups, _ = find_segments(frame, ctx.frames.kinds, gone[order], ctx.seed)
         groups = [q for q in groups if q.sure]
         if not groups:
             return Measured(metrics, groups=[])
         worst = groups[0].value
-        metrics.update(worst_unlabelled_share=worst, excess=max(0.0, worst - overall))
+        metrics.update(worst_unlabelled_share=worst, excess=max(0.0, worst - share))
         here = np.zeros(size, dtype=bool)
         for q in groups:
             here[order[q.inside]] = True
         columns = dict.fromkeys(ctx.frames.base(c) for q in groups for c in q.columns)
         rows = Rows(here & (gone == 1), first=list(columns))
         looked_at = len(order) if len(order) < size else None
-        return Measured(metrics, rows, groups=groups, overall=overall, looked_at=looked_at)
+        return Measured(metrics, rows, groups=groups, looked_at=looked_at)
 
     def show(self, found):
         share = found.metrics["unlabelled_share"]
@@ -200,26 +200,25 @@ class UnlabelledSegments(DataCheck):
                 f"{fmt_value(share, 'pct')} of rows have no label, and no group stands out. "
                 "Small groups can go unnoticed."
             )
-        top, overall = found.groups[0], found.overall
-        worst, usual = fmt_value(top.value, "pct"), fmt_value(overall, "pct")
+        top = found.groups[0]
+        worst, usual = fmt_value(top.value, "pct"), fmt_value(share, "pct")
         items = [
             B.item(
                 q.rule,
                 q.value,
-                flag=q.value - overall >= 0.2,
+                flag=q.value - share >= 0.2,
                 low=max(0.0, q.value - 1.96 * q.error),
                 high=min(1.0, q.value + 1.96 * q.error),
             )
             for q in found.groups
         ]
         note = (
-            "Groups are found on half of the rows and measured on the other half, so that chance "
-            f"does not make them look worse. In all rows, {fmt_value(share, 'pct')} have no label."
+            "Each group is found on one half of the rows and measured on the other, so that chance "
+            "does not make it look worse."
         )
-        line = dict(line=overall, line_label="all rows measured", note=note)
+        line = dict(line=share, line_label="all rows", note=note)
         return Shown(
-            f"{worst} of rows have no label where {top.rule}, against {usual} of all rows "
-            "measured.",
+            f"{worst} of rows have no label where {top.rule}, against {usual} of all rows.",
             [B.bars("Unlabelled share by group", items, "pct", **line)],
             rows="Rows to label first",
             rows_note=f"Looked for in {found.looked_at:,} random rows." if found.looked_at else "",
