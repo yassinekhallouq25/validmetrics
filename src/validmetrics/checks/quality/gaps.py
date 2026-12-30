@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
-from ...calc.counts import rare_share
+from ...calc.counts import histogram, rare_share
 from ...calc.dates import calendar, day_numbers, holds_dates, stand_ins
 from ...calc.kinds import NUM
 from ...calc.placeholders import can_be_a_gap, can_be_a_name, codes, is_a_gap
@@ -167,12 +167,23 @@ class HiddenMissing(DataCheck):
         sure = sum(bool(c.gaps) for c in columns)
         what = "missing values behind other values"
         return Shown(
-            says_or_may(sure, len(columns) - sure, "column", "hide", what),
-            [self._table(columns, found.unsure)],
+            [says_or_may(sure, len(columns) - sure, "column", "hide", what), self._zero(found)],
+            [*self._chart(columns), self._table(columns, found.unsure)],
             {c.column: [(self._note(c), True)] for c in found.columns},
             rows="Rows with a disguised gap",
             fix=replacing({c: v for c, v in found.sure.items() if 0 < len(v) <= 20}, "np.nan"),
         )
+
+    @staticmethod
+    def _chart(columns: list) -> list:
+        items = [B.item(c.column, c.share) for c in columns[:20]]
+        title = "Share of rows with a disguised gap"
+        return [B.bars(title, items, "pct", features=True)] if len(items) > 1 else []
+
+    @staticmethod
+    def _zero(found) -> str:
+        names = [str(c) for c, values in found.unsure.items() if any(map(_is_zero, values))]
+        return f"No other value comes near the 0 in {some(names)}." if names else ""
 
     @staticmethod
     def _table(columns: list, unsure: dict) -> dict:
@@ -187,11 +198,17 @@ class HiddenMissing(DataCheck):
         if any(c.unsure for c in columns):
             cols.append(("Check first (rows)", "str"))
             rows = [[*r, listed(c.unsure)] for r, c in zip(rows, columns)]
-            some = list(dict.fromkeys(v for values in unsure.values() for v in values))[:5]
-            note = (
-                "What to check first can have a meaning of its own, so there is no code that "
-                f"replaces it. Where it is a gap, name it: HiddenMissing(also={source(some)})."
-            )
+            some = list(dict.fromkeys(v for values in unsure.values() for v in values))
+            some = [v for v in some if not _is_zero(v)][:5]
+            note = "What to check first can have a meaning of its own, so there is no code that "
+            note += "replaces it."
+            if some:
+                note += f" Where it is a gap, name it: HiddenMissing(also={source(some)})."
+            zero = [c for c, values in unsure.items() if any(_is_zero(v) for v in values)]
+            if zero:  # in other columns, 0 is a number like any other
+                one = f"df[{source(zero[0])}]"
+                note += f" No other value of the column comes near 0. If it is a gap: {one} = "
+                note += f"{one}.replace(0, np.nan)."
         return B.table("Disguised gaps", cols, rows, note)
 
     @staticmethod
@@ -344,6 +361,10 @@ class FilledGaps(DataCheck):
         }
         table = B.table("Values that stand out", head, rows)
         return Shown([many + after, real], [table], notes, rows="Rows with such a value")
+
+
+def _is_zero(value) -> bool:
+    return isinstance(value, Number) and value == 0
 
 
 def _holds_names(ctx: Context, column) -> bool:

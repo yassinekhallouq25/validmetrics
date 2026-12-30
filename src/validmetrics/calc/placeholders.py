@@ -89,4 +89,17 @@ def codes(v: np.ndarray) -> dict:
         if (odd or code < low or code > high) and (v == code).sum() >= 3:
             alone = odd or abs(code) >= 10 * np.abs(rest).max()
             found[code] = code < -1 and -code not in v and bool(alone)
+    if _cut_off_zero(rest):
+        found[0.0] = False
     return found
+
+
+def _cut_off_zero(v: np.ndarray) -> bool:
+    """Whether 0 lies far below all other values, such as a blood pressure of 0. In a column of
+    counts or amounts, others come close to it. When many rows have it, it says "none"."""
+    others = v[v != 0]
+    share = 1 - len(others) / len(v)
+    if not 0 < share <= 0.2 or len(v) < 100 or others.min() < 0 or len(np.unique(others)) < 20:
+        return False
+    q1, mid, q3 = np.quantile(others, [0.25, 0.5, 0.75])
+    return bool(others.min() > max(0.25 * mid, q3 - q1))

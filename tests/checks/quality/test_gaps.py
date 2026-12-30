@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import FORMS, days, ds, frame
+from samples import FORMS, block, days, ds, frame
 
 
 def test_missing_values():
@@ -49,8 +49,8 @@ def test_infinite_values_and_your_own_words_for_a_gap():
     assert res.blocks[0]["rows"][0][2] == "infinity (3), -infinity (1)"
     df.loc[:4, "city"], df.loc[10:11, "ratio"] = " TBD", 7777
     res = vm.HiddenMissing(also=["tbd", 7777]).run(vm.Dataset(df))
-    assert [row[0] for row in res.blocks[0]["rows"]] == ["ratio", "city"]
-    assert res.blocks[0]["rows"][0][2] == "infinity (3), 7,777 (2), -infinity (1)"
+    assert [row[0] for row in res.blocks[1]["rows"]] == ["ratio", "city"]
+    assert res.blocks[1]["rows"][0][2] == "infinity (3), 7,777 (2), -infinity (1)"
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -128,7 +128,7 @@ def test_what_can_have_a_meaning_is_for_you_to_check():
     df.loc[:9, "size"], df.loc[10:11, "size"], df.loc[20:24, "y"] = "none", "N/A", -1
     data = ds(df, task="classification")
     res = vm.HiddenMissing().run(data)
-    block = res.blocks[0]
+    block = res.blocks[1]
     assert [name for name, _ in block["columns"][2:]] == ["Values (rows)", "Check first (rows)"]
     assert [row[2:] for row in block["rows"]] == [["'N/A' (2)", "'none' (10)"], ["", "-1 (5)"]]
     assert 'HiddenMissing(also=["none", -1])' in block["note"]
@@ -221,3 +221,24 @@ def test_filled_gaps_say_what_they_did_not_judge():
     df.loc[:49, "a"] = 0.123
     res = vm.FilledGaps().run(vm.Dataset(df))
     assert res.metrics["filled_share"] == 0.1  # of the 500 values that are there
+def test_a_zero_far_below_all_other_values():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"pressure": rng.normal(120, 12, 800).round(), "visits": rng.poisson(2, 800)})
+    assert vm.HiddenMissing().run(df).status == "pass"  # 0 visits are nothing special
+    df.loc[:39, "pressure"] = 0
+    res = vm.HiddenMissing().run(df)
+    assert res.status == "warn" and "No other value comes near the 0 in pressure." in res.summary
+    assert not res.fix and np.asarray(res.rows).sum() == 40
+    note = block(res, "")["note"]
+    assert 'df["pressure"].replace(0, np.nan)' in note and "also=" not in note
+
+
+@pytest.mark.parametrize("share", [0.3, 0.05])
+def test_zeros_that_mean_none(share):
+    """Many people without income, or amounts that begin close to 0."""
+    rng = np.random.default_rng(0)
+    pay = rng.lognormal(3, 1, 2000) if share < 0.1 else rng.normal(3000, 200, 2000)
+    pay[rng.random(2000) < share] = 0
+    assert vm.HiddenMissing().run(pd.DataFrame({"pay": pay, "x": 1})).status == "pass"
+
+
