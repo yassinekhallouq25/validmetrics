@@ -14,7 +14,10 @@ FIGURES = {
     "ClassBalance": {"smallest_share": "of rows are in the smallest class"},
     "RowOverlap": {"overlap_share": "of rows are also in the reference"},
     "DateOverlap": {"earlier_share": "of rows are from before the reference ends"},
-    "FeatureDrift": {"drifted_share": "of features drifted"},
+    "FeatureDrift": {
+        "drifted_importance": "of what the model relies on drifted",
+        "drifted_share": "of features drifted",
+    },
     "MultivariateDrift": {"domain_auc": "AUC for telling the datasets apart"},
     "NewMissingValues": {"max_rise": "more missing values in the worst column"},
     "NewCategories": {"new_category_share": "of values are new in the worst column"},

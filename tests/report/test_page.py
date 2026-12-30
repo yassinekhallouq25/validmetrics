@@ -45,7 +45,8 @@ def test_overview_numbers():
     data = [ds(d, features=["a", "b"]) for d in (cur, ref)]
     rep = vm.full_suite().run(*data, model=model)
     shown = {c["id"]: c["figures"] for c in rep._payload()["checks"]}
-    assert shown["FeatureDrift"] == [["50%", "of features drifted", None, "Fails at or above 30%"]]
+    limit = "Fails at or above 30%"
+    assert shown["FeatureDrift"] == [["50%", "of features drifted", None, limit]]
     scores = rep["ClassificationQuality"].metrics
     now, before = f"{scores['f1']:.3f}", f"{scores['reference_f1']:.3f}"
     assert shown["ClassificationQuality"][0][:3] == [now, "F1 (macro)", before]
