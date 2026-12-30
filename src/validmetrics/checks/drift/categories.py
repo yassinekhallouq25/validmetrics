@@ -16,7 +16,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...snippets import replacing
-from ...wording import MAY_DIFFER, fmt_value, says
+from ...wording import MAY_DIFFER, clip, fmt_value, says, some
 from .base import SIDES, DriftCheck
 
 
@@ -153,11 +153,7 @@ class NewCategories(DriftCheck):
             str(c.column): [(f"{fmt_value(c.share, 'pct')} {what}", c.unexpected > 0)]
             for c in found.columns
         }
-        summary = "No unseen categories."
-        if found.columns:
-            pair = next((p for c in found.respelled for p in c.twins.items()), None)
-            such = ", such as '{}', which looks like '{}'".format(*pair) if pair else ""
-            summary = f"{says(len(found.columns), 'column', 'contain')} unseen categories{such}."
+        summary = self._said(found.columns) if found.columns else "No unseen categories."
         same = {c.column: c.same for c in found.respelled if c.same}
         return Shown(
             summary,
@@ -165,6 +161,21 @@ class NewCategories(DriftCheck):
             notes,
             rows="Rows with a new category",
             fix=replacing(same) if found.only_respelled else "",
+        )
+
+    @staticmethod
+    def _said(columns: list) -> str:
+        odd = [c for c in columns if c.unexpected]
+        if not odd:
+            return "Some rare categories are new, but no more than usual."
+        top = next((c for c in odd if c.twins), odd[0])
+        value, twin = next(iter(top.twins.items()), (top.common[0], None))
+        shown = value if len(value) <= 60 else clip(value, 60)  # its spaces can be what is new
+        looks = f", which looks like '{twin}'" if twin is not None else ""
+        many = f"{len(odd)} columns have categories the reference never had. "
+        return (
+            f"{many if len(odd) > 1 else ''}{fmt_value(top.unexpected, 'pct')} of rows have a new "
+            f"category in {top.column}, such as '{shown}'{looks}."
         )
 
     @staticmethod
@@ -245,8 +256,9 @@ class NewLabels(DriftCheck):
         if counts.empty:
             return Shown("No new classes.")
         items = [B.item(k, int(v)) for k, v in counts.head(20).items()]
+        many = says(len(counts), "new class", "appear", "new classes")
         return Shown(
-            f"{says(len(counts), 'new class', 'appear', 'new classes')}.",
+            f"{many}: {some([clip(k, 40) for k in counts.index], 3)}.",
             [B.bars("Rows per new class", items, "int")],
             rows="Rows with a new class",
         )

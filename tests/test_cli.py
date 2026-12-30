@@ -213,7 +213,7 @@ def test_cli_reads_codes_as_they_are_written(tmp_path):
     cur = written(tmp_path / "cur.csv", ["DE", "US"], ["75001", "99999"])  # no code tells here
     found = results(tmp_path, "run", "--current", cur, "--reference", ref)
     assert found["SchemaMatch"]["status"] == "pass"
-    assert "1 column contains" in found["NewCategories"]["summary"]  # only zip, with 99999
+    assert "in zip, such as '99999'." in found["NewCategories"]["summary"]
     found = results(tmp_path, "run", "--current", ref)
     assert found["MissingValues"]["status"] == "pass"
 

@@ -96,6 +96,11 @@ class SchemaMatch(DriftCheck):
         summary = [f"{says(len(rows), 'column', 'differ')} from the reference."]
         if found.lost:
             summary.append(f"Missing: {some(found.lost, 3)}.")
+        if found.new:
+            summary.append(f"Unexpected: {some(found.new, 3)}.")
+        if found.retyped:
+            c, before, now = found.retyped[0]
+            summary.append(f"{c} went from {before} to {now}.")
         if found.rewritten:
             c, before, now = found.rewritten[0]
             summary.append(f"{c} is written in another way: {now} instead of {before}.")

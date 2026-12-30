@@ -74,3 +74,20 @@ def test_a_new_category_that_is_a_typo():
     assert "Lisbon" in str(next(r for r in table["rows"] if r[0] == "city"))
     bars = block(res, "Share of rows with a new category")["items"]
     assert [i["label"] for i in bars] == ["g", "city"]
+
+
+def test_the_sentence_names_what_is_new():
+    """It is all that an alert in a chat says."""
+    old = pd.DataFrame({"shop": ["web", "app"] * 100, "city": ["Oslo", "Rome"] * 100})
+    old["y"] = ["a", "b"] * 100
+    new = old.copy()
+    new.loc[:9, "shop"] = "phone"
+    said = vm.NewCategories().run(ds(new), ds(old)).summary
+    assert said == "5% of rows have a new category in shop, such as 'phone'."
+    new.loc[:19, "city"] = "Oslo "
+    said = vm.NewCategories().run(ds(new), ds(old)).summary
+    assert said.startswith("2 columns") and "'Oslo ', which looks like 'Oslo'" in said
+    new.loc[:9, "y"] = "c"
+    assert vm.NewLabels().run(ds(new), ds(old)).summary == "1 new class appears: c."
+    said = vm.SchemaMatch().run(ds(old.assign(extra="x", city=1.5)), ds(old)).summary
+    assert "Unexpected: extra. city went from category to number." in said
