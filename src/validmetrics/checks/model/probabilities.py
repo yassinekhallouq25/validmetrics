@@ -291,7 +291,8 @@ class Calibration(ModelCheck):
             either = [(proba, classes), (proba[:, ::-1], classes[::-1])][: 2 if new else 1]
             gaps = [self._gap(names[1], p[:, 1], y == names[1], ctx.seed) for p, names in either]
             worst = max(range(len(gaps)), key=lambda k: gaps[k].beyond)
-            gap, score = gaps[worst], brier(y, *either[worst])
+            # Only the gap follows the worst class. Limits on Brier track the positive one.
+            gap, score = gaps[worst], brier(y, proba, classes)
         else:
             right = np.array(classes)[proba.argmax(axis=1)] == y
             gap = self._gap(None, proba.max(axis=1), right, ctx.seed)

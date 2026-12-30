@@ -59,7 +59,8 @@ def test_a_class_that_a_model_of_two_never_learned(positive):
     df = pd.DataFrame({"x": range(200), "y": ["a"] * 100 + ["c"] * 100, "pa": 1.0, "pb": 0.0})
     settings = dict(proba={"a": "pa", "b": "pb"}, features=["x"])
     res = vm.Calibration().run(ds(df, **settings), positive=positive)
-    assert res.status == "warn" and res.metrics["calibration_error"] == 0.5 == res.metrics["brier"]
+    assert res.status == "warn" and res.metrics["calibration_error"] == 0.5
+    assert res.metrics["brier"] == (0.5 if positive == "a" else 0.0)
     assert res.summary == (
         "The predicted probability of a is off by 50% on average. Chance alone would give 0%. "
         "100 rows have a label that the model never learned (c)."
@@ -138,3 +139,23 @@ def test_the_best_threshold_is_short_and_picks_the_same_rows():
         (0.2, 0.2001, 0.2001),
     ):
         assert _shortest(low, high) == short
+
+
+@pytest.mark.parametrize("positive,expected", [("A", 0.136), ("B", 0.16)])
+def test_brier_follows_positive_class_even_when_the_other_gap_is_worse(positive, expected):
+    class Model:
+        classes_ = np.array(["A", "B"])
+
+        def predict(self, X):
+            return np.repeat("B", len(X))
+
+        def predict_proba(self, X):
+            return np.tile([0.2, 0.8], (len(X), 1))
+
+    labels = ["A"] * 320 + ["B"] * 1600 + ["C"] * 80
+    data = ds(pd.DataFrame({"x": range(len(labels)), "y": labels}), task="classification")
+    check = vm.Calibration().expect("brier", vm.lt(0.15))
+    result = check.run(data, model=Model(), positive=positive)
+    assert result.metrics["brier"] == pytest.approx(expected)
+    assert result.metrics["calibration_error"] == pytest.approx(0.04)
+    assert result.status == ("fail" if expected > 0.15 else "pass")
