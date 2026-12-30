@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from ..calc.dates import on_one_clock
-from ..calc.kinds import CAT, DATE, NUM
+from ..calc.kinds import DATE
 from ..calc.rows import mixed_up, most_by_chance, near_copies, row_keys
 from ..calc.values import as_str, is_number, with_places
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, no_more_than_chance
@@ -106,6 +106,10 @@ class RowOverlap(SplitCheck):
         near, looked_at = self._near(ctx, cols, marked(shared, size))
         close = int((near >= 0).sum())
         metrics.update({"near_overlap_share": close / looked_at, "near_overlap_rows": close})
+        if close:
+            other = mixed_up(ctx.current.df[cols], ctx.seed)
+            other = self._near(ctx, cols, marked(shared, size), other)[0] >= 0
+            metrics["chance.near_overlap_share"] = most_by_chance(other, size)
         if not n and not close:
             return Measured(metrics)
         if n:
@@ -115,18 +119,20 @@ class RowOverlap(SplitCheck):
         def twin(at):
             return row_names(names, [first.get(now[i], near[i]) for i in np.atleast_1d(at)])
 
-        rows = Rows(marked(shared, size) | (near >= 0), beside={"Same as reference row": twin})
-        return Measured(metrics, rows)
+        # Rows to remove are only those that are equal. The others are for you to look at.
+        hit = marked(shared, size) if n else near >= 0
+        beside = {("Same as" if n else "Close to") + " reference row": twin}
+        return Measured(metrics, Rows(hit, beside=beside))
 
-    def _near(self, ctx, cols: list, shared: np.ndarray) -> tuple:
+    def _near(self, ctx, cols: list, shared: np.ndarray, table=None) -> tuple:
         """(for each row, the place of a nearly equal one in the reference or -1, how many rows
         were looked at). Those that are equal are not among them."""
         size, out = len(shared), np.full(len(shared), -1)
         rows = np.random.default_rng(ctx.seed).permutation(size)[: self.MOST]
-        cols = [c for c in cols if ctx.kinds[c] in (NUM, CAT)]
         look = rows[~shared[rows]]
-        if len(cols) and len(look):
-            now, before = ctx.current.df[cols].iloc[look], ctx.reference.df[cols]
+        if len(look):
+            table = ctx.current.df if table is None else table
+            now, before = table[cols].iloc[look], ctx.reference.df[cols]
             out[look] = near_copies(now, before, ctx.kinds)
         return out, len(rows)
 
@@ -157,7 +163,11 @@ class RowOverlap(SplitCheck):
             if not close:
                 return Shown("No shared rows.")
             near = f"{plural(close, 'row')} {are} nearly the same as one of the reference."
-            return Shown(near, rows="Nearly equal rows", fix="df = df[~{rows}]")
+            chance = metrics["near_overlap_share"] <= metrics["chance.near_overlap_share"]
+            if chance:
+                return Shown([near, "With this many rows, that can happen by chance."])
+            near += " Look at them side by side first. They can be two cases that are much alike."
+            return Shown(near, rows="Nearly equal rows")
         many = says(metrics["overlap_rows"], "row", "appear")
         chance = metrics["overlap_share"] <= metrics["chance.overlap_share"]
         return Shown(
@@ -167,7 +177,7 @@ class RowOverlap(SplitCheck):
                 f"{plural(close, 'more row')} {are} nearly the same." if close else "",
             ],
             rows="Rows that are on both sides",
-            fix="df = df[~{rows}]",
+            fix="" if chance else "df = df[~{rows}]",
         )
 
 

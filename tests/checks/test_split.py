@@ -170,3 +170,41 @@ def test_rows_that_are_nearly_equal():
     assert "40 rows are nearly the same" in res.summary
     now.loc[now.index[400:], "g"] = "z"  # another category is another row
     assert vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(ref)).status == "pass"
+
+
+@pytest.mark.parametrize("far", [0, 1e6, 1e9, 1e12, 1e15, -1e12])
+def test_large_numbers_are_no_copies(far):
+    """What counts is how far numbers are apart, wherever they lie."""
+    rng = np.random.default_rng(0)
+    cur, ref = (pd.DataFrame(rng.normal(size=(1000, 3)) + far, columns=list("abc")) for _ in "ab")
+    res = vm.RowOverlap().run(vm.Dataset(cur), vm.Dataset(ref))
+    assert res.status == "pass" and res.metrics["near_overlap_rows"] == 0 and not res.fix
+
+
+def test_long_ids_are_no_copies():
+    """A float can't tell 2**60 from 2**60 + 1."""
+    rng = np.random.default_rng(0)
+    now, old = (pd.DataFrame({"a": rng.normal(size=500).round(3)}) for _ in "ab")
+    now["a"], one, other = old["a"], 2**60 + 2 * np.arange(500), 2**60 + 2 * np.arange(500) + 1
+    now, old = now.assign(b=old["a"] * 2, n=one), old.assign(b=old["a"] * 2, n=other)
+    res = vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(old))
+    assert res.metrics["near_overlap_rows"] == res.metrics["overlap_rows"] == 0
+
+
+@pytest.mark.parametrize("apart, near", [("2000D", 0), ("1h", 0), ("1ms", 300)])
+def test_nearly_equal_rows_are_of_the_same_time(apart, near):
+    rng = np.random.default_rng(0)
+    old = pd.DataFrame(rng.normal(size=(300, 3)), columns=list("abc"))
+    old["on"] = pd.date_range("2015-01-01", periods=300)
+    now = old.assign(a=old["a"] + 1e-7, on=old["on"] + pd.Timedelta(apart))
+    res = vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(old))
+    assert res.metrics["near_overlap_rows"] == near and not res.fix  # never remove these unseen
+    assert vm.RowOverlap().run(vm.Dataset(old), vm.Dataset(old)).fix
+
+
+def test_two_columns_and_many_rows_have_near_twins_by_chance():
+    rng = np.random.default_rng(0)
+    now, old = (pd.DataFrame(rng.random((n, 2)), columns=list("ab")) for n in (2000, 200_000))
+    res = vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(old))
+    assert res.metrics["near_overlap_share"] > 0.01 and res.status == "pass"
+    assert "by chance" in res.summary

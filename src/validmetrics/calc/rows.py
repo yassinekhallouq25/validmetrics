@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
 from .dates import seconds, timestamps
-from .kinds import NUM
+from .kinds import DATE, NUM
 from .values import EXACT, categories, is_number, names_of_numbers, numbers
 
 
@@ -46,28 +46,45 @@ def row_keys(df: pd.DataFrame, dates: Sequence = (), numbers: Sequence = ()) -> 
 
 
 def near_copies(now: pd.DataFrame, before: pd.DataFrame, kinds: dict) -> np.ndarray:
-    """For each row of ``now``, the position of a row in ``before`` that is nearly the same, or -1:
-    all categories are equal, and no number is off by more than a thousandth of its spread."""
-    none, near = np.full(len(now), -1), []
-    many = 0
+    """For each row of ``now``, the position of a row in ``before`` that is nearly the same, or -1.
+
+    No number is off by more than a thousandth of its spread, and no date by more than a second.
+    Everything else is equal.
+    """
+    near, many = [], 0
     for c in now:
-        if kinds[c] != NUM:
-            code = pd.factorize(pd.concat([categories(before[c]), categories(now[c])]))[0]
-            near.append(code * 10.0)
+        both = pd.concat([before[c], now[c]], ignore_index=True)
+        if kinds[c] == DATE:
+            when = pd.concat([timestamps(d[c]).dt.tz_convert("UTC") for d in (before, now)])
+            v = (when - when.min()).dt.total_seconds().to_numpy(dtype=float)
+            spread = 1000.0  # seconds, so that a thousandth is one
+        elif kinds[c] == NUM and (v := _from_the_middle(both)) is not None:
+            known = v[np.isfinite(v)]
+            spread = np.subtract(*np.quantile(known, [0.84, 0.16])) / 2 or known.std() or 1.0
+            many += len(np.unique(known[:2000])) > 50
+        else:
+            whole = pd.concat([categories(before[c]), categories(now[c])])
+            near.append(pd.factorize(whole)[0] * 10.0)
             continue
-        v = np.concatenate([numbers(before[c]), numbers(now[c])])
         there = np.isfinite(v)
-        spread = np.subtract(*np.quantile(v[there], [0.84, 0.16])) / 2 if there.any() else 0
-        spread = spread or (v[there].std() if there.any() else 0) or 1.0
-        many += len(np.unique(v[there][:2000])) > 50
-        v = np.clip(np.where(there, v, 0) / spread, -1e9, 1e9)
-        near += [v, np.where(there, 0.0, 10.0)] if not there.all() else [v]
+        near += [np.where(there, v, 0) / spread, np.where(there, 0.0, 10.0)]
     if many < 2:
-        return none  # too few different rows to call any of them a copy
+        return np.full(len(now), -1)  # too few different rows to call any of them a copy
     table = np.column_stack(near)
     tree = cKDTree(table[: len(before)])
     far, at = tree.query(table[len(before) :], distance_upper_bound=1e-3, p=np.inf)
     return np.where(np.isfinite(far), at, -1)
+
+
+def _from_the_middle(s: pd.Series) -> Optional[np.ndarray]:
+    """How far each number is from the middle one, so that large ones keep their differences. None
+    when a float can't hold them, or when there is no number."""
+    v = numbers(s)
+    known = v[np.isfinite(v)]
+    if not len(known) or np.abs(known).max() >= 2.0**53 and s.dtype.kind != "f":
+        return None
+    out = v - np.median(known)
+    return out if np.isfinite(out[np.isfinite(v)]).all() else None
 
 
 def _lost_by_float(s: pd.Series, rounded: np.ndarray) -> np.ndarray:
