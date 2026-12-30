@@ -269,8 +269,8 @@ class PredictionSpeed(ModelCheck):
     aka = "model inference time, latency"
     question = "How long does the model take to answer?"
     advice = (
-        "If single answers are slow but batches are fast, the time goes into overhead: group "
-        "requests or export the model."
+        "Group requests or export the model. If single answers are slow but batches are "
+        "fast, the time goes into overhead."
     )
     requires = ("model",)
     labels = {

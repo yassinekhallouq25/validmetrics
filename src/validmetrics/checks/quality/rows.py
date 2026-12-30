@@ -91,8 +91,8 @@ class UnusualRows(DataCheck):
     aka = "outlier sample detection, anomalies"
     question = "Are there rows that don't fit with the rest, even if each value looks fine alone?"
     advice = (
-        "Look at these rows. They are often test records, unit mix-ups or joins that matched the "
-        "wrong entity."
+        "Look at these rows. They are often test records, damaged exports or a small group that "
+        "needs a model of its own. Leave them out when they are no real cases."
     )
     finds_rows = True
     labels = {

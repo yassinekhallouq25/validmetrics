@@ -206,10 +206,7 @@ class NewLabels(DriftCheck):
     weight = 8
     certain = True
     question = "Are there classes the reference never had?"
-    advice = (
-        "The model cannot predict a class it has not seen. Retrain with examples of it, or route "
-        "those rows elsewhere."
-    )
+    advice = "Retrain with examples of this class, or route these rows elsewhere."
     requires = ("label", "reference_label", "classification")
     finds_rows = True
     labels = {

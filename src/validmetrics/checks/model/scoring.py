@@ -84,8 +84,8 @@ class QualityCheck(ModelCheck):
     weight = 9
     question = "How good are the predictions, and do they hold up against the reference?"
     advice = (
-        "A large drop since the training set points to overfitting: simplify or regularise the "
-        "model. For a drop since an earlier batch, look at the drift checks for the cause."
+        "If quality dropped, look at the drift checks for what changed. If the reference is the "
+        "training data, the model may be overfitting: simplify or regularise it."
     )
     headline: tuple = ()  # the metrics shown first
     by_proba: tuple = ()  # the scores that need probabilities

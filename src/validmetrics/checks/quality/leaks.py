@@ -119,8 +119,8 @@ class IdentifierLeakage(DataCheck):
     weight = 9
     question = "Can the row's ID, date or position predict the label?"
     advice = (
-        "The label depends on how or when rows were collected. Shuffle or split by that column, "
-        "and keep it out of the features."
+        "Keep this column out of the features, and shuffle the rows or split by it. The "
+        "label depends on how or when rows were collected."
     )
     requires = ("label",)
     labels = {"max_id_power": ("Strongest power of an ID, date or position", "pct")}

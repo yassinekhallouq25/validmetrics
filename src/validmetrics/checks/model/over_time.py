@@ -26,10 +26,7 @@ class QualityOverTime(ModelCheck):
     aka = "performance over time"
     weight = 6
     question = "Does quality hold up from the first rows to the last?"
-    advice = (
-        "A steady decline means the model is ageing. Retrain on recent data, and set up regular "
-        "retraining if it keeps happening."
-    )
+    advice = "Retrain on recent data. If quality keeps falling, set up regular retraining."
     requires = ("datetime", "label", "predictions")
     labels = {
         "decline": ("Fitted loss of quality, relative to the average", "pct"),

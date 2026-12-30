@@ -41,8 +41,8 @@ class BaselineComparison(ModelCheck):
     weight = 7
     question = "Does the model beat something trivial?"
     advice = (
-        "If a constant guess or a tiny tree does as well, the features carry little signal or the "
-        "pipeline has a bug."
+        "Check the pipeline for a bug first, such as labels that don't belong to their "
+        "rows. If there is none, the features carry little signal, so look for better ones."
     )
     requires = ("reference_label", "label", "predictions")
     labels = {

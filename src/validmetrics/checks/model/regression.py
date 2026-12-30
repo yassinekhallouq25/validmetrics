@@ -130,7 +130,8 @@ class RegressionErrors(ModelCheck):
     aka = "regression error distribution, systematic error, residuals, residual plot, bias"
     question = "Are the errors centred on zero, or does the model lean one way?"
     advice = (
-        "A lean means the model misses something systematic. Compare it with the weak segments."
+        "Compare with the weak segments to see where the model leans. A trend that it "
+        "doesn't know, such as rising prices, is a common reason."
     )
     requires = _NEEDS
     labels = {

@@ -41,8 +41,8 @@ class CorrelationChange(DriftCheck):
     aka = "correlation drift"
     question = "Do features still move together the way they did?"
     advice = (
-        "When a correlation breaks, one of the two columns is often computed or joined differently "
-        "now."
+        "Check how both columns are made. When a correlation breaks, one of them is often "
+        "computed or joined differently now."
     )
     labels = {
         "max_link_change": ("Largest change in a correlation", "num"),
@@ -206,8 +206,8 @@ class PowerChange(DriftCheck):
     aka = "feature label correlation change, predictive power score, PPS"
     question = "Does each feature tell as much about the label as it did before?"
     advice = (
-        "A feature that was strong on the reference and is weak now may have leaked the label or "
-        "changed meaning. Look at how it is produced."
+        "Look at how this feature is produced. If it was strong on the reference and is "
+        "weak now, it may have leaked the label or changed its meaning."
     )
     requires = ("label", "reference_label")
     labels = {"max_change": ("Largest change in single-feature power", "pct")}

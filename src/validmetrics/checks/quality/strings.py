@@ -234,8 +234,8 @@ class JunkText(_StringCheck):
     aka = "special characters"
     question = "Do any text values contain nothing but symbols?"
     advice = (
-        "Values such as '!!!' or '###' usually come from broken forms or encodings. Treat them as "
-        "missing, unless they mean something here."
+        "Treat them as missing, unless they mean something here. Values such as '!!!' or "
+        "'###' usually come from broken forms or encodings."
     )
     labels = {
         "max_junk_share": ("Highest share of symbol-only values", "pct"),
@@ -285,8 +285,8 @@ class StringLengths(_StringCheck):
     aka = "string length out of bounds"
     question = "Are any values much longer or shorter than the rest of their column?"
     advice = (
-        "Very short values are often cut off and very long ones often hold two fields merged into "
-        "one."
+        "Look at the shortest and the longest values. Very short ones are often cut off, "
+        "and very long ones often hold two fields merged into one."
     )
     labels = {
         "max_odd_share": ("Highest share of unusual lengths", "pct"),

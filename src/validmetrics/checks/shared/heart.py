@@ -17,9 +17,8 @@ from ...errors import Unavailable
 FEW = 100  # rows of the reference are too few to learn from one half and test on the other
 MOST = 20_000  # rows of each side to look at
 BY_HEART = (
-    "The model probably knows its reference rows by heart: a small tree, learned from half of "
-    "them, finds the current rows no harder than the other half. For a fair comparison, use rows "
-    "that the model never saw."
+    "Part of this gap is expected, because the model probably knows its reference rows by heart. "
+    "For a fair comparison, use rows that it never saw."
 )
 
 

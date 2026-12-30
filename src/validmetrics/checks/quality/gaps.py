@@ -29,8 +29,8 @@ class MissingValues(DataCheck):
     weight = 7
     question = "How complete is each column?"
     advice = (
-        "Find out why the values are missing before imputing. A column that is mostly empty is "
-        "often better left out."
+        "Find out why the values are missing before you fill them in. A column that is "
+        "mostly empty is often better left out."
     )
     finds_rows = True
     labels = {

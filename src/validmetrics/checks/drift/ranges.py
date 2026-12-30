@@ -19,10 +19,7 @@ from .base import DriftCheck
 class OutOfRange(DriftCheck):
     name = "Out-of-range values"
     question = "Do numbers fall outside the range the reference had?"
-    advice = (
-        "The model has never seen such values, so its answers there are guesses. Check units and "
-        "typing errors first, then decide whether to cap, reject or retrain."
-    )
+    advice = "Check units and typing errors first, then decide whether to cap, reject or retrain."
     finds_rows = True
     labels = {
         "far_values": ("Values far outside the known range", "int"),
