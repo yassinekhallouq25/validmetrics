@@ -394,3 +394,11 @@ def test_size_keeps_its_key_when_another_check_is_absent(tmp_path, explicit):
     full = monitor.check(data, at="2026-01-02")
     assert not full.unresolved and full.cleared == ["Batch size"]
     assert not monitor.check(data, at="2026-01-03").unresolved
+
+
+def test_an_old_file_does_not_make_the_next_one_look_new(tmp_path):
+    """The same batch comes again, right after one that is older still."""
+    monitor = vm.Monitor(vm.Dataset(weekly(0, 3000), "y", datetime="when"), history=tmp_path)
+    for week, day, stale in ((3, 1, False), (1, 2, True), (3, 3, True), (4, 4, False)):
+        result = monitor.check(weekly(week), at=f"2026-03-{day:02d}")
+        assert ("BatchDates" in names(result)) == stale, day

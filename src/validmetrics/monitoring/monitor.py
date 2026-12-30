@@ -300,5 +300,6 @@ def _sizes(runs: List[dict]) -> List[int]:
 
 
 def _last_date(runs: List[dict]):
+    """The newest date so far. An old file that was sent again doesn't turn it back."""
     dates = [(r.get("meta") or {}).get("newest") for r in runs]
-    return next((d for d in reversed(dates) if d), None)
+    return max((d for d in dates if d), key=utc, default=None)
