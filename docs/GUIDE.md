@@ -132,6 +132,8 @@ vm.full_suite().run(test, train, model=Booster())
 
 The top of the report says what it took as your task, such as "Predicts churned (2 classes)". A label with a few different whole numbers, such as 1 to 5 stars, could be classes or amounts. It counts as classes, and you get a warning. To settle it, say so: `vm.Dataset(df, label="stars", task="regression")`.
 
+With one probability per class, each row has to add up to 1, apart from what rounding explains. That is judged for each row by its own number of decimals, so 20 classes with one decimal are fine, and a forgotten class or the outputs of separate models are not. Rounded rows are made to add up to 1 again, so that all scores rest on the same numbers: what a row lacks goes to the classes that were rounded to 0, and the rest is divided by the sum. With two classes, the probability of the positive one stays as you gave it, because a threshold is about that.
+
 Of two classes, the last one in order is the positive one, such as "yes" after "no" or 1 after 0. That is the class a single `proba` column belongs to. If yours is another one, name it: `suite.run(batch, reference, positive="fraud")`.
 
 ## Pick a suite

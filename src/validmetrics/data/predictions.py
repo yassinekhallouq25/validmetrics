@@ -219,14 +219,14 @@ class Predictions:
             wanted = f"{len(table):,} rows and one column for each of {own}"
             raise ValueError(f"predict_proba returned the shape {p.shape}, not {wanted}")
         p = mixups.as_probabilities(p, "What predict_proba returned")
-        return p[:, [own.index(c) for c in classes]]
+        return mixups.add_up(p[:, [own.index(c) for c in classes]])
 
     def _from_columns(self, ds: Dataset) -> np.ndarray:
         by_class = self._by_class(ds)
         if len(by_class) == 1:
             p = self._read(ds, [*by_class.values()])[:, 0]
             return np.column_stack([1 - p, p])
-        return self._read(ds, [by_class[c] for c in self._target.classes])
+        return mixups.add_up(self._read(ds, [by_class[c] for c in self._target.classes]))
 
     def _by_class(self, ds: Dataset) -> dict:
         """{class: its column}. A single column is that of the positive one of two."""

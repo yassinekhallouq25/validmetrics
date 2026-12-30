@@ -8,6 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01, with_scores
+from validmetrics.data.mixups import add_up, as_probabilities
 
 
 def test_stored_predictions_match_the_model(model):
@@ -293,3 +294,72 @@ def test_rounded_probabilities_need_not_add_up_exactly():
         assert vm.ClassificationQuality().run(rounded).status != "error"
     with pytest.raises(ValueError, match="don't add up to 1"):
         vm.ClassificationQuality().run(vm.Dataset(df.assign(pa=0.0).round(1), "y", proba=proba))
+
+
+@pytest.mark.parametrize(
+    "values", [[0.0] * 20, [0.1] * 20, [1.0, 1.0] + [0.0] * 18, [0.6, 0.6, 0.0, 0.0]]
+)
+def test_impossible_probability_totals(values):
+    columns = {str(i): f"p{i}" for i in range(len(values))}
+    df = pd.DataFrame(
+        {"x": range(120), "y": np.resize(list(columns), 120), **dict(zip(columns.values(), values))}
+    )
+    with pytest.raises(ValueError, match="don't add up to 1"):
+        vm.ClassificationQuality().run(vm.Dataset(df, "y", proba=columns))
+
+
+@pytest.mark.parametrize("classes, places", [(5, 1), (20, 1), (60, 1), (100, 2), (300, 2)])
+def test_many_classes_can_be_rounded(classes, places):
+    """With 20 classes, one decimal takes a third of the rows further than 0.1 from 1."""
+    rng = np.random.default_rng(0)
+    p = rng.dirichlet(np.full(classes, 0.3), 600)
+    y = [rng.choice(classes, p=row) for row in p]
+    names = {f"c{i}": f"p{i}" for i in range(classes)}
+    df = pd.DataFrame(p.round(places), columns=[*names.values()]).assign(x=range(600, 0, -1))
+    data = vm.Dataset(df.assign(y=[f"c{i}" for i in y]), "y", proba=names, features=["x"])
+    if len({*y}) == classes:
+        assert vm.ClassificationQuality().run(data).metrics["roc_auc"] > 0.5
+    lost = data.df.assign(p0=0.0)  # sums far below 1 in most rows are no rounding
+    lost[[*names.values()][: classes // 2]] = 0.5
+    with pytest.raises(ValueError, match="don't add up to 1"):
+        vm.ClassificationQuality().run(vm.Dataset(lost, "y", proba=names, features=["x"]))
+
+
+def test_rows_with_a_gap_have_no_sum():
+    p = np.array([[np.nan, 0.4], [0.3, np.nan]])
+    assert np.array_equal(add_up(as_probabilities(p, "p")), p, equal_nan=True)
+
+
+def test_what_rounding_took_goes_back_where_it_was():
+    """Dividing by the sum alone would make the 0.2 of the second row a 1."""
+    p = np.zeros((3, 21))
+    p[0, :2], p[1, 0], p[2, :3] = 0.5, 0.2, 0.4
+    one, two, three = add_up(p)
+    assert (one == p[0]).all() and three[:3] == pytest.approx(1 / 3)
+    assert two == pytest.approx([0.2, *[0.04] * 20])
+
+
+def test_a_threshold_is_about_the_probability_you_gave():
+    """0.7 and 0.31 are rounded. The positive class has 0.31, and not 0.307."""
+    df = pd.DataFrame(
+        {"x": range(60, 0, -1), "y": ["no", "yes"] * 30, "n": 0.7, "p": [0.2, 0.31] * 30}
+    )
+    df["n"] = np.where(df["y"] == "yes", 0.7, 0.8)
+    data = vm.Dataset(df, "y", proba={"no": "n", "yes": "p"})
+    res = vm.ClassificationQuality().run(data, threshold=0.31, positive="yes")
+    assert res.metrics["accuracy"] == 1
+
+
+def test_precision_is_local_to_each_probability_row():
+    df = pd.DataFrame({"x": range(120), "y": list("abc") * 40, "pa": 0.3, "pb": 0.3, "pc": 0.3})
+    df.loc[0, ["pa", "pb", "pc"]] = [0.33, 0.33, 0.34]
+    data = vm.Dataset(df, "y", proba={"a": "pa", "b": "pb", "c": "pc"})
+    assert vm.ClassificationQuality().run(data).metrics["log_loss"] > 0
+
+
+def test_rounded_probabilities_are_consistent_across_scores():
+    df = pd.DataFrame({"x": range(120), "y": list("abc") * 40, "pa": 0.3, "pb": 0.3, "pc": 0.3})
+    data = vm.Dataset(df, "y", proba={"a": "pa", "b": "pb", "c": "pc"})
+    assert vm.ClassificationQuality().run(data).metrics["log_loss"] == pytest.approx(np.log(3))
+    assert vm.Calibration().run(data).metrics["brier"] == pytest.approx(2 / 3)
+    assert (df["pa"] == 0.3).all()

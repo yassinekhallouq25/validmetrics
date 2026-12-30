@@ -328,8 +328,8 @@ def about_odd_amounts(sides: dict) -> list:
 def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
     """The same numbers, when they can be probabilities. A gap in a row stays a gap.
 
-    They have to lie between 0 and 1. With one column per class, each row has to add up to 1, where
-    numbers that were rounded are fine, also to one decimal. ``name`` starts the message otherwise.
+    They have to lie between 0 and 1. With one column per class, each row has to add up to 1, apart
+    from what rounding explains. ``name`` starts the message otherwise.
     """
     if not len(p) or np.isnan(p).all():
         return p
@@ -342,15 +342,61 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
             f"{name}: values go from {low:.3g} to {high:.3g}, and a probability lies between 0 and "
             f"1. {hint}"
         )
-    total, classes = p.sum(axis=1), p.shape[1]
-    one_decimal = np.nanmax(np.abs(p * 10 - np.round(p * 10))) < 1e-6
-    off = np.abs(total - 1) > 0.01 + (0.05 if one_decimal else 0.005) * classes
-    if classes > 1 and off.any():
-        raise ValueError(
-            f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
-            f"{total[off][0]:.3g}. Give one column for every class, or divide each row by its sum."
-        )
+    if p.shape[1] > 1:
+        total = p.sum(axis=1)
+        off = _beyond_rounding(p, total)
+        if not (total > 0).any():  # a few rows can be rounded to nothing but 0, and not all of them
+            off |= total == 0
+        if off.any():
+            raise ValueError(
+                f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
+                f"{total[off][0]:.3g}. Give one column for every class, or divide each row by its "
+                "sum."
+            )
     return np.clip(p, 0, 1)
+
+
+def add_up(p: np.ndarray) -> np.ndarray:
+    """Rounded probabilities that add up to 1 again, so that all scores rest on the same ones.
+
+    What a row lacks belongs to the classes that were rounded to 0 first. With 40 classes, dividing
+    a lone 0.2 by its sum would make it 1. With two classes, that of the positive one stays as it
+    is, because a threshold is about that.
+    """
+    total = p.sum(axis=1)
+    uneven = np.abs(total - 1) > 1e-9  # less is noise, and would make a difference of equal ones
+    if not uneven.any():
+        return p
+    p, rows = p.copy(), p[uneven]
+    if p.shape[1] == 2:
+        p[uneven, 0] = 1 - p[uneven, 1]
+        return p
+    none = rows == 0
+    lack = np.maximum(1 - total[uneven], 0) / np.maximum(none.sum(axis=1), 1)
+    rows = np.where(none, np.minimum(lack, _half_a_step(rows))[:, None], rows)
+    p[uneven] = rows / rows.sum(axis=1, keepdims=True)
+    return p
+
+
+def _beyond_rounding(p: np.ndarray, total: np.ndarray) -> np.ndarray:
+    """True for each row whose sum is further from 1 than rounded numbers get by chance.
+
+    Each number is off by up to half a step, up or down, and most of that cancels out. But with many
+    classes, a row can add up to much less than 1: whatever was rounded to 0 was above it.
+    """
+    half, some = _half_a_step(p), (p > 0).sum(axis=1)
+    by_chance = half * np.minimum(some, 4 * np.sqrt(some / 3))
+    return (total > 1.01 + by_chance) | (total < 0.99 - half * p.shape[1])
+
+
+def _half_a_step(p: np.ndarray) -> np.ndarray:
+    """How far rounding can move the numbers of each row, or 0 for numbers that were not rounded.
+    Rows can come from places that round differently."""
+    half = np.zeros(len(p))
+    for places in (4, 3, 2, 1):
+        steps = p * 10**places
+        half[(np.abs(steps - np.round(steps)) < 1e-3).all(axis=1)] = 0.5 / 10**places
+    return half
 
 
 def of_another_class(p: np.ndarray, own: np.ndarray) -> bool:
