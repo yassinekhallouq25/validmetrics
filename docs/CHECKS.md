@@ -458,8 +458,18 @@ I tested the full suite on 108 random datasets with nothing wrong in them, from 
 
 I also cut 264 real tables that come with R packages in two at random, so that nothing can have changed. The checks for drift of features, labels, correlations and predictive power warned on 0 to 2 of them. `PredictionDrift` warned on 19, because those models knew their training half by heart.
 
+For the limits of 0.14.3, I took 226 real tables that come with R packages, trained a forest or a boosted model on each, and compared it with new rows of the same table. Nothing was wrong with these models, and still:
+
+| | Before | Now |
+|---|---|---|
+| Quality checks that failed, with its training rows as the reference | 103 of 226 | 36 |
+| Quality checks that failed, with other rows as the reference | 0 | 0 |
+| `PredictionDrift` that failed, with its training rows as the reference | 19 | 6 |
 | `BaselineComparison` that failed | 48 | 34 |
+| `WeakSegments` that warned, for amounts | 37 of 66 | 22 |
 | `Outliers` that warned | 40 of 226 | 18 |
+
+Of the 36, 17 are models that also lose against a small tree. What was broken on purpose is still found. In simulated tables, a feature that turned around, a broken feature and wrong labels still made the quality checks fail in 68 of 70 cases when the reference was new to the model. When the model itself was broken, by swapping 40% of its answers, one failure in six became a warning. With 3% of a column in another unit, `Outliers` found nothing before, and now it finds all of them in columns without a long tail. A segment with twice the usual error still stands out in nine tables of ten or more, one with 1.5 times the usual error mostly doesn't.
 
 Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 500 or 1,000 rows and a class of 2%, 5% or 20%, and compared them with 5,000 rows. First with nothing changed in them, then with one thing changed.
 
