@@ -247,6 +247,17 @@ def test_early_stopping_with_the_real_xgboost():
     assert res.blocks[0]["series"][0]["points"][-1][1] == pytest.approx(f1)
 
 
+def test_what_lightgbm_train_gives():
+    """The booster itself, without the shell that looks like a model of scikit-learn."""
+    lightgbm = pytest.importorskip("lightgbm")
+    train, test = (frame(400, seed).assign(y=lambda d: d["a"] * 3) for seed in range(2))
+    learn, x = {"verbose": -1, "num_threads": 1}, ["a", "b"]
+    model = lightgbm.train(learn, lightgbm.Dataset(train[x], train["y"]), 30)
+    sides = [ds(df, features=x, task="regression") for df in (test, train)]
+    res = vm.TrainingCurve().run(*sides, model=model)
+    assert res.metrics["rounds"] == 30 and res.status != "error"
+
+
 def test_rounds_of_a_model_that_answers_in_a_column():
     """As CatBoost does with more than two classes."""
 

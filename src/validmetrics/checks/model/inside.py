@@ -241,11 +241,15 @@ class TrainingCurve(ModelCheck):
         """How many rounds are behind an answer. After early stopping, these are fewer than there
         are trees."""
         if library == "lightgbm":
-            return model.booster_.current_iteration()
+            booster = getattr(model, "booster_", model)  # lightgbm.train gives the booster itself
+            best = getattr(booster, "best_iteration", 0) or 0
+            return best if best > 0 else booster.current_iteration()
         if library == "catboost":
             return model.tree_count_
         best = getattr(model, "best_iteration", None)
-        return model.get_booster().num_boosted_rounds() if best is None else best + 1
+        if best is not None:
+            return best + 1
+        return getattr(model, "get_booster", lambda: model)().num_boosted_rounds()
 
     def show(self, found):
         lost, (best, end) = found.metrics["decline"], found.ends

@@ -110,6 +110,24 @@ reference = vm.Dataset(old_df, label="churned", prediction="pred", proba="p_yes"
 vm.monitoring_suite().run(batch, reference)
 ```
 
+### A model of another kind
+
+The model needs a `predict` that takes a table with your features, as those of scikit-learn, LightGBM, XGBoost and CatBoost do. For probabilities it needs `predict_proba` too, with one column for each class. Anything else gets a small shell, such as the booster that `xgboost.train` returns:
+
+```python
+class Booster:
+    classes_ = ["no", "yes"]
+
+    def predict_proba(self, X):
+        chance = booster.predict(xgboost.DMatrix(X, enable_categorical=True))
+        return np.column_stack([1 - chance, chance])
+
+    def predict(self, X):
+        return np.where(self.predict_proba(X)[:, 1] >= 0.5, "yes", "no")
+
+vm.full_suite().run(test, train, model=Booster())
+```
+
 ### Classes or amounts?
 
 The top of the report says what it took as your task, such as "Predicts churned (2 classes)". A label with a few different whole numbers, such as 1 to 5 stars, could be classes or amounts. It counts as classes, and you get a warning. To settle it, say so: `vm.Dataset(df, label="stars", task="regression")`.
