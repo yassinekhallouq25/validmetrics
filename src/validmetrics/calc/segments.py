@@ -15,6 +15,8 @@ from .encode import Unit, for_trees
 from .kinds import NUM
 from .values import categories, near_one, shown
 
+FEW = 10  # categories at most that have enough rows each to go by their averages
+
 
 @dataclass
 class Segment:
@@ -58,7 +60,7 @@ def find_segments(
     table = _Table(frame.reset_index(drop=True), kinds, aim)
     leaf = max(20, int(min_share * half))
     ranker = DecisionTreeRegressor(max_depth=5, min_samples_leaf=leaf, random_state=seed)
-    weights = ranker.fit(table.coded[:half], aim).feature_importances_
+    weights = ranker.fit(table.to_rank(aim), aim).feature_importances_
     top = [int(i) for i in np.argsort(-weights, kind="stable")[:max_features]]
     found = []
     for group in [(i,) for i in top] + list(combinations(top, 2)):
@@ -87,6 +89,25 @@ class _Table:
             for c in frame.columns
         ]
         self.coded = np.column_stack(columns)
+
+    def to_rank(self, value: np.ndarray) -> np.ndarray:
+        """The first rows, to tell which columns matter most.
+
+        In the order of its averages, a column of names or postal codes seems to explain
+        everything, because each average is that of a few rows. So there, a row gets the average of
+        the other rows with its category, from the half that it is not in.
+        """
+        out, half = self.coded[: len(value)].copy(), np.arange(len(value)) % 2 == 0
+        for i, c in enumerate(self.names):
+            if len(self.levels.get(c, ())) <= FEW:
+                continue
+            code, honest = out[:, i], np.empty(len(value))
+            for here, other in ((half, ~half), (~half, half)):
+                groups = pd.Series(value[other]).groupby(code[other])
+                mean = (groups.sum() + 10 * value[other].mean()) / (groups.size() + 10)
+                honest[here] = pd.Series(code[here]).map(mean).fillna(value[other].mean())
+            out[:, i] = honest
+        return out
 
     def _number(self, c, s: pd.Series) -> np.ndarray:
         """Missing values get a place below all others, so 'is missing' can be a segment too."""

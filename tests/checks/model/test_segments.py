@@ -142,3 +142,13 @@ def test_larger_errors_on_larger_amounts_are_usual():
     bad = df.assign(p=df["p"].where(df["g"] != "x", df["y"] + 3 * (df["p"] - df["y"])))
     res = found(bad)
     assert res.status == "warn" and "g" in res.features
+
+
+def test_a_column_of_names_hides_nothing():
+    """Each name has one row, so its average error seemed to explain all of them."""
+    df = frame01(4000).assign(name=[f"Person {i}" for i in range(4000)])
+    bad = (df["c"] == "x") & (np.random.default_rng(3).random(4000) < 0.4)
+    df["p"] = np.where(bad, 1 - df["y"], df["y"])
+    for data in (df.drop(columns="name"), df):
+        res = vm.WeakSegments().run(ds(data, prediction="p", task="classification"))
+        assert res.status in ("warn", "fail") and "c is x" in res.summary
