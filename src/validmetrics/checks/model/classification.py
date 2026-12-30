@@ -11,6 +11,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, gte, no_worse_than_r
 from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...wording import capital, fmt_value, not_counted, plural, rows_of
+from ..shared.heart import knows_by_heart
 from .base import PROBA, SCORERS, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
@@ -67,6 +68,7 @@ class ClassificationQuality(QualityCheck):
             Condition("f1", no_worse_than_reference(0.05), WARN),
             Condition("f1", no_worse_than_reference(0.15, errors=3.5), FAIL),
         ]
+        limits = self._no_fail_by_heart(found, limits)
         return limits + self._on_most_rows(found, limits)
 
     def _rows(self, ctx, which):
@@ -119,6 +121,7 @@ class ClassificationQuality(QualityCheck):
             rows_of=rows,
             classes=[*classes, *others(classes, s.y, s.pred)],
             compared=old is not None,
+            by_heart=old is not None and knows_by_heart(ctx),
             gaps={side: self._gaps(ctx, side) for side in both},
             new={c: int((s.y == c).sum()) for c in new},
             curves=curves,

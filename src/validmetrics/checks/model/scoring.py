@@ -6,11 +6,12 @@ from typing import Any, Callable, Optional
 
 import numpy as np
 
-from ...core import finite_or_none
+from ...core import FAIL, finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
 from ...wording import says
+from ..shared.heart import BY_HEART
 from .base import PROBA, ROWS, ModelCheck, rows_behind
 
 LIKE_NOW = 20  # rows (see ``of_few_rows``)
@@ -108,6 +109,11 @@ class QualityCheck(ModelCheck):
             ):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
+    def _no_fail_by_heart(self, found, limits: list) -> list:
+        """The limits without the one that fails, when the reference only looks better because the
+        model learned from it. It still warns."""
+        return [c for c in limits if c.severity != FAIL] if found.data.get("by_heart") else limits
+
     def _rests_on(self, metric):
         if metric in self.scorers:
             return self.yours_rest_on
@@ -129,6 +135,8 @@ class QualityCheck(ModelCheck):
         if found.metrics.get("reference_prediction_coverage") == 0:
             why = "no rows have both a label and a prediction"  # as in ``MultilabelQuality``
             return [f"The reference has nothing to compare with: {why}."]
+        if found.by_heart:
+            return [BY_HEART, *self._about_gaps(found, "reference_")]
         return self._about_gaps(found, "reference_") if found.compared else []
 
     def _no_value(self, scores: dict) -> dict:

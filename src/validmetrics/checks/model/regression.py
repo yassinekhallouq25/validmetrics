@@ -15,6 +15,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, gte, lt, lte, no_wor
 from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
+from ..shared.heart import knows_by_heart
 from .base import ModelCheck
 from .scoring import QualityCheck, if_there, of_few_rows, rows_used, true_and_predicted
 
@@ -42,6 +43,7 @@ class RegressionQuality(QualityCheck):
         warn = no_worse_than_reference(0.1, higher_is_better=False)
         fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
+        limits = self._no_fail_by_heart(found, limits)
         for side in self._sides_of_mape(found):
             limits.append(Condition(f"{side}mape_coverage", gte(1), WARN))
         return limits + self._on_most_rows(found, limits)
@@ -75,6 +77,7 @@ class RegressionQuality(QualityCheck):
             basis=plural(len(s.y), "row"),
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             compared=old is not None,
+            by_heart=old is not None and knows_by_heart(ctx),
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
             average=[[float(v[g].mean() + s.start) for v in (s.y, s.pred)] for g in groups],
             dots=dots,
