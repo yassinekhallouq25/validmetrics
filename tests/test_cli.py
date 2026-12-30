@@ -163,6 +163,17 @@ def test_cli_says_when_two_columns_have_one_name(ending, tmp_path, capsys):
     assert run("x", "label", "Label", "p") == run("", "label", "", "p") == (0, "")
 
 
+@pytest.mark.parametrize(
+    "ending, text", [("csv", ""), ("csv", "a,y\n"), ("csv", "a,y\n1,2\n1,2,3\n"), ("json", "{")]
+)
+def test_cli_says_which_file_it_cannot_read(ending, text, tmp_path, capsys):
+    fine, other = tmp_path / "fine.csv", tmp_path / f"other.{ending}"
+    frame01().to_csv(fine, index=False)
+    other.write_text(text)
+    assert main(["run", "--current", str(fine), "--reference", str(other)]) == 2
+    assert str(other) in capsys.readouterr().err
+
+
 def test_cli_keeps_all_digits_of_long_ids(tmp_path, capsys):
     """With one gap, pandas reads whole numbers as floats, and 2**53 + 1 became 2**53."""
     paths = [tmp_path / name for name in ("cur.csv", "ref.csv")]

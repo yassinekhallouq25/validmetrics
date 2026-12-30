@@ -349,7 +349,12 @@ class _File:
 
     def __init__(self, path: str, known=()):
         """known: columns to keep, whatever they are"""
-        self.df, self.texts = _read(path), None
+        try:
+            self.df, self.texts = _read(path), None
+        except ValueError as e:  # with two files, people have to know which one
+            raise e if path in str(e) else ValueError(f"Can't read {path}: {e}") from None
+        if not len(self.df):
+            raise ValueError(f"{path} has no rows")
         if _ending(path) in SEPARATED:
             self.texts = pd.read_csv(path, **_layout(path), dtype=str, keep_default_na=False)
             # pandas writes its index into a CSV file as a first column without a name.
