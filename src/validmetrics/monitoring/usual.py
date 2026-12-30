@@ -9,6 +9,7 @@ numbers go by themselves, and a limit that comes before that gives way.
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 import re
 import warnings
@@ -45,8 +46,12 @@ def _written(setting) -> Union[str, dict]:
     """The same text in every session. By itself, Python tells where an object is in memory."""
     if isinstance(setting, Check):  # such as the one that is repeated for each group
         return {"check": setting.id, **settings_of(setting)}
-    text = repr(getattr(setting, "__qualname__", setting))
-    return re.sub(r" at 0x[0-9a-fA-F]+", "", text)
+    text = re.sub(r" at 0x[0-9a-fA-F]+", "", repr(getattr(setting, "__qualname__", setting)))
+    parts = setting.values() if isinstance(setting, dict) else [setting]
+    if any(hasattr(part, "predict") for part in parts):
+        # A model can write out its settings, such as a password, and this goes into a file.
+        return f"models {hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]}"
+    return text
 
 
 def usual_moves(reference, every, checks: List[Check]) -> dict:

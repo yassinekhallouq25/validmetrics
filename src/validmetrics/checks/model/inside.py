@@ -12,6 +12,7 @@ import pandas as pd
 from ...calc.kinds import CAT, NUM
 from ...calc.relations import associations
 from ...calc.scores import f1, rmse
+from ...calc.settings import described
 from ...calc.values import near_one
 from ...core import WARN, Condition, Measured, Shown, finite_or_none, lt
 from ...data.target import classes_of
@@ -327,7 +328,7 @@ class ModelInfo(ModelCheck):
         steps = getattr(ctx.model, "steps", None)
         parts = steps if isinstance(steps, list) else [("model", ctx.model)]
         settings = [
-            _Setting(str(name), key, repr(value)[:120], self._changed(part, key, value))
+            _Setting(str(name), key, described(key, value), self._changed(part, key, value))
             for name, part in parts
             for key, value in self._settings(part)
         ]

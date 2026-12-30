@@ -122,7 +122,9 @@ ROC AUC, log loss, the Brier score and calibration use the rows with probabiliti
 
 The mean absolute percentage error leaves out rows whose true value is 0, because nothing is a percentage of that. The report says how many, and `mape_coverage` is the share of rows that are left. Once you set a limit on `mape`, the check warns about any such row, also in the reference when your limit compares with it. A limit of yours on `mape_coverage` takes the place of that warning.
 
-`RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name.
+`ModelInfo` hides settings that look like a password, a key or a token, and writes `(hidden)` in their place. Of an object inside a setting, such as another model or a table, it only shows the type. It goes by names and by common forms of keys, so look at the page before you share it when a model holds secrets under other names.
+
+`RegressionErrors` compares the average error with the typical one. `relative_bias` is that share as it was measured. `confirmed_relative_bias` is the same, but 0 as long as chance could explain it, and the default limit is on this one. It goes when you set a limit on `relative_bias`. `bias_p_value` is the chance of such an error without a real lean, and `lean_is_real` is its older name. With a single row, these three have no value, because one error doesn't tell how much errors vary.
 
 ### Batch
 
