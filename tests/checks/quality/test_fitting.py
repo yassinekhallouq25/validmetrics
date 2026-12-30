@@ -48,7 +48,7 @@ def test_no_rule_where_there_is_none():
     df["b again"] = df["b"]
     one, other = (pd.Timestamp("2024-01-01") + pd.to_timedelta(d, unit="D") for d in (df.a, df.b))
     res = vm.BrokenRules().run(vm.Dataset(df.assign(one=one, other=other)))
-    assert res.status == "pass" and res.summary == "No rule between columns is broken."
+    assert res.status == "info" and "nothing was tested" in res.summary
 
 
 def test_it_needs_columns_and_rows():
@@ -57,3 +57,28 @@ def test_it_needs_columns_and_rows():
     assert vm.BrokenRules().run(vm.Dataset(df[:50])).status == "skip"
     gaps = df.assign(tax=df["tax"].where(df.index % 3 > 0))
     assert vm.BrokenRules().run(vm.Dataset(gaps)).status == "pass"
+
+
+@pytest.mark.parametrize("before", [0, 25, 60, 97])
+def test_the_place_of_the_columns_does_not_matter(before):
+    df, rng = orders()[["net", "tax", "gross"]], np.random.default_rng(1)
+    df.loc[:9, "gross"] += 5
+    others = pd.DataFrame({f"other{i}": rng.normal(size=len(df)) for i in range(before)})
+    res = vm.BrokenRules().run(vm.Dataset(pd.concat([others, df], axis=1)))
+    assert res.status == "warn" and "gross = net + tax" in res.summary and not res.left_out
+
+
+def test_columns_that_it_did_not_look_at():
+    rng = np.random.default_rng(1)
+    many = pd.DataFrame({f"c{i}": rng.normal(size=200) for i in range(103)})
+    res = vm.BrokenRules().run(vm.Dataset(many))
+    assert set(res.left_out) == {"c100", "c101", "c102"} and "Not checked" in res.summary
+    assert res.metrics["coverage"] == pytest.approx(100 / 103)
+
+
+def test_a_rule_where_most_rows_have_a_gap():
+    df = orders(3000)[["net", "tax", "gross"]]
+    df.loc[:9, "gross"] += 5
+    df.loc[df.index % 12 > 0, "tax"] = np.nan
+    res = vm.BrokenRules().run(vm.Dataset(df))
+    assert res.status == "warn" and res.metrics["broken_rules"] == 1

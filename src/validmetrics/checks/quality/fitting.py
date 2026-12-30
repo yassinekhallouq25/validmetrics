@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from itertools import combinations
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
 from ...calc.dates import seconds
 from ...calc.kinds import DATE, NUM
 from ...calc.values import numbers
-from ...core import WARN, Condition, Measured, Shown, eq
+from ...core import WARN, Condition, Coverage, Measured, Shown, eq
 from ...display import blocks as B
 from ...display.examples import Rows
 from ...errors import Unavailable
@@ -47,18 +47,29 @@ class BrokenRules(DataCheck):
     labels = {
         "broken_rules": ("Rules that some rows break", "int"),
         "broken_share": ("Highest share of rows that break one", "pct"),
+        "rules_found": ("Rules that most rows follow", "int"),
     }
     MOST = 0.2  # of the rows can break a rule. With more, it is none
-    COLUMNS = 25  # of numbers to look at
+    COLUMNS = 100  # of numbers to look at
 
     def default_conditions(self, found):
-        return [Condition("broken_rules", eq(0), WARN)]
+        # Without a rule, there is nothing to break, and that is no reason to pass.
+        return [Condition("broken_rules", eq(0), WARN)] if found.followed else []
 
     def measure(self, ctx):
         ds = ctx.current
         amounts = {c: numbers(ds.df[c]) for c in ds.features if ctx.kinds[c] == NUM}
-        amounts = {c: v for c, v in amounts.items() if len(np.unique(v[np.isfinite(v)])) > 5}
-        amounts = dict(list(amounts.items())[: self.COLUMNS])
+        left_out = {}
+        for c, v in list(amounts.items()):
+            known = v[np.isfinite(v)]
+            why = "few different values" if len(np.unique(known)) <= 5 else ""
+            why = "fewer than 100 values" if len(known) < 100 else why
+            if why:
+                left_out[str(c)] = why
+                del amounts[c]
+        for c in list(amounts)[self.COLUMNS :]:
+            left_out[str(c)] = f"more than {self.COLUMNS} columns of numbers"
+            del amounts[c]
         days = [c for c in ds.features if ctx.kinds[c] == DATE]
         days = list(dict.fromkeys([*days, *with_role(self, ds, "datetime")]))
         when = {c: seconds(ds.df[c]).to_numpy(dtype=float) for c in days}
@@ -73,36 +84,53 @@ class BrokenRules(DataCheck):
             for c in r.columns:
                 cells[c] = cells.get(c, False) | r.broken
         return Measured(
-            {"broken_rules": len(broken), "broken_share": broken[0].share if broken else 0.0},
+            {
+                "broken_rules": len(broken),
+                "broken_share": broken[0].share if broken else 0.0,
+                "rules_found": followed,
+            },
             Rows.with_cells(len(ds), cells) if broken else None,
+            Coverage("column of numbers or dates", len(amounts) + len(when), left_out),
             rules=broken,
             followed=followed,
         )
 
     def _sums(self, amounts: dict, order: np.ndarray) -> list:
         """The rules c = a + b and c = a * b."""
-        some, rules = order[:300], []
-        for c, z in amounts.items():
-            off = _tolerance(z)
-            for a, b in combinations([k for k in amounts if k != c], 2):
-                x, y = amounts[a], amounts[b]
-                for sign, does in (("+", np.add), ("*", np.multiply)):
-                    if self._fits(does(x[some], y[some]), z[some], off[some]) < 0.7:
-                        continue
-                    made = does(x, y)
-                    if self._fits(made, z, off) < 1 - self.MOST:
-                        continue
-                    # With other rows of one part it must not fit, or that one hardly matters.
-                    if any(
-                        self._fits(does(*parts), z, off) > 0.5
-                        for parts in ((x[order], y), (x, y[order]))
-                    ):
-                        continue
-                    known = np.isfinite(made) & np.isfinite(z)
-                    wrong = known & (np.abs(made - z) > off)
-                    text = f"{c} = {a} {sign} {b}"
-                    rules.append(_Rule(text, [c, a, b], wrong, int(known.sum())))
+        rules = []
+        if len(amounts) < 3:
+            return rules
+        off, some = {c: _tolerance(z) for c, z in amounts.items()}, order[:300]
+        names = list(amounts)
+        few = np.column_stack([amounts[c][some] for c in names])
+        near = np.column_stack([off[c][some] for c in names])
+        for i, j in combinations(range(len(names)), 2):
+            a, b = names[i], names[j]
+            for sign, does in (("+", np.add), ("*", np.multiply)):
+                gap = np.abs(does(few[:, i], few[:, j])[:, None] - few)
+                known = np.isfinite(gap).sum(axis=0)
+                fits = (gap <= near).sum(axis=0)
+                # Where few of these rows have all three values, only all rows can tell.
+                for k in np.flatnonzero((fits >= 0.7 * known) & (known > 0)):
+                    if k not in (i, j):
+                        c = names[k]
+                        rule = self._rule(c, a, b, sign, does, amounts, off[c], order)
+                        rules += [rule] if rule else []
         return rules
+
+    def _rule(self, c, a, b, sign, does, amounts: dict, off, order) -> Optional[_Rule]:
+        """The rule c = a + b or c = a * b, if nearly all rows follow it."""
+        x, y, z = amounts[a], amounts[b], amounts[c]
+        made = does(x, y)
+        if self._fits(made, z, off) < 1 - self.MOST:
+            return None
+        # With other rows of one part it must not fit, or that one hardly matters.
+        mixed = (x[order], y), (x, y[order])
+        if any(self._fits(does(*parts), z, off) > 0.5 for parts in mixed):
+            return None
+        known = np.isfinite(made) & np.isfinite(z)
+        wrong = known & (np.abs(made - z) > off)
+        return _Rule(f"{c} = {a} {sign} {b}", [c, a, b], wrong, int(known.sum()))
 
     @staticmethod
     def _fits(made: np.ndarray, z: np.ndarray, off: np.ndarray) -> float:
@@ -138,7 +166,7 @@ class BrokenRules(DataCheck):
     def show(self, found):
         rules = found.rules
         if not rules:
-            said = "No rule between columns is broken."
+            said = "These columns follow no rule that this check knows, so nothing was tested."
             if found.followed:
                 said = f"All rows follow {plural(found.followed, 'rule')} between columns."
             return Shown(said)

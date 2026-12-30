@@ -75,7 +75,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When a date is missing, nobody can tell, and the check warns about that too. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged. For a key that has to be unique, whatever the date: `vm.RepeatedIds(strict=True)`. It fails for any repeated or missing ID. There is code to remove rows only when they are equal to the earlier one in every column.
 
-`BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. A rule that you know is safer in `RowRules`. It looks at the first 25 columns of numbers.
+`BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. When no columns follow such a rule, nothing was tested, so the result is for information and no pass. It looks at the first 100 columns of numbers and says which ones it left out. A rule that you know is safer in `RowRules`.
 
 `DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. When you know how often a row has to come, say it: `vm.DateGaps(every="1D")`. Then every pause of more than one and a half times that counts. Days are those of the time zone of your dates.
 
@@ -192,6 +192,7 @@ These checks go through several things, and can't always check all of them. The 
 | `NewCategories` | category features | columns without a value in the current data |
 | `OutOfRange` | number features | the same, and columns with fewer than 20 values in the reference |
 | `PowerChange` | features | columns without a value on one side |
+| `BrokenRules` | columns of numbers or dates | columns of numbers with fewer than 100 values or up to 5 different ones, and all beyond the first 100 |
 | `ValueSpikes` | features with numbers | columns with up to 50 different numbers in the reference, and those with fewer than 50 values on one side |
 | `CorrelatedFeatures` | pairs of features | all beyond the first 60 columns (`max_columns`), and pairs with fewer than 20 rows that have both |
 | `CorrelationChange` | pairs of features | the same with 40 columns, and columns that hardly vary on one side |
