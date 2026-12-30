@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from numbers import Real
 from typing import Any, Callable, List, Optional, Sequence, Union
@@ -236,6 +236,14 @@ class Condition:
     metric: str
     op: Op
     severity: str = FAIL
+    softened: str = ""  # why it only warns, where it would fail otherwise
+
+    def only_warns(self, why: str) -> Condition:
+        """The same limit, which no longer fails. The result tells that it would have.
+
+        why: goes on after "because", such as 'the model probably knows the reference by heart'
+        """
+        return replace(self, softened=why) if self.severity == FAIL else self
 
 
 @dataclass
@@ -251,6 +259,7 @@ class ConditionResult:
     fmt: str = "num"
     why: str = ""  # it could not be tested, or why there is no value
     weak: bool = False  # it held, but with so few rows that a real change could hide
+    softened: str = ""  # why it only warned, where its limit would fail
 
 
 # ---- does a result keep to its limits? ----
@@ -268,10 +277,13 @@ def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "")
     empty = ends is not None and not _has_an_end(ends)
     ends = None if empty else ends
     gone = value is None or isinstance(value, float) and math.isnan(value)
-    result = ConditionResult(SKIP, c.metric, label, finite_or_none(value), "", c.severity, fmt=fmt)
+    severity = WARN if c.softened else c.severity
+    result = ConditionResult(SKIP, c.metric, label, finite_or_none(value), "", severity, fmt=fmt)
+    result.softened = c.softened
     if ends is not None:
         verb = "Fails" if c.severity == FAIL else "Warns"
         result.text = f"{verb} {c.op.breach(fmt, metrics, c.metric)}"
+        result.text += ", but only warns here" if c.softened else ""
     if gone or ends is None:
         why = "the limit has no number" if empty else "the reference has no value for it"
         result.why = (no_value or "it has no value here") if gone else why
@@ -280,9 +292,9 @@ def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "")
     held = c.op.test(value, metrics, c.metric)
     if finite_or_none(value) is None:
         result.why = no_value or "it is infinite"
-        result.status = SKIP if held else c.severity
+        result.status = SKIP if held else severity
         return result
-    result.status = PASS if held else c.severity
+    result.status = PASS if held else severity
     result.weak = held and c.op.weak(metrics, c.metric)
     return result
 

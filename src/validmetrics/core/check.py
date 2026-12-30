@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import traceback
+from dataclasses import replace
 from typing import Any, List, Optional, Sequence
 
 import numpy as np
@@ -245,6 +246,8 @@ class Check:
         judged = self._judge(found)
         res.conditions = [r for _, r in judged]
         res.status = verdict(res.conditions)
+        gave_way = [c.softened for c in res.conditions if c.softened and c.status == WARN]
+        res.original_status = FAIL if gave_way and res.status != FAIL else ""
         only_you_know = res.status == INFO and self.goal
         res.accept = self._first_limit(found.metrics) if only_you_know else self._accept(judged)
 
@@ -261,6 +264,9 @@ class Check:
             said.append(covered.said)
         if res.status == PASS:
             res.weak = found.weak or why_weak(res.conditions, found.basis)
+        if res.original_status:
+            why = " and ".join(dict.fromkeys(gave_way))
+            said.append(f"By its usual limit this fails. It only warns, because {why}.")
         said += [res.weak, *self._chosen(), *_untested(res.conditions)]
         res.summary = " ".join(filter(None, said))
 
@@ -327,13 +333,14 @@ class Check:
         """A default limit that gives way to what is usual."""
         if c.metric not in self.usual:
             return c
-        return Condition(c.metric, or_usual(c.op, *self.usual[c.metric]), c.severity)
+        return replace(c, op=or_usual(c.op, *self.usual[c.metric]))
 
     def _is_yours(self, condition: Condition) -> bool:
         return any(condition is own for own in self._custom)
 
     def _accept(self, judged: List[tuple]) -> str:
         """Code that moves the limits which were broken to where this result passes."""
+        judged = [(c, r) for c, r in judged if not r.softened]  # that one gave way already
         lines = []
         for metric in dict.fromkeys(r.metric for _, r in judged if r.status in (FAIL, WARN)):
             for c, op in moved_limits([j for j in judged if j[0].metric == metric]):

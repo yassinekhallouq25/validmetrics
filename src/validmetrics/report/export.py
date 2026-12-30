@@ -23,6 +23,7 @@ def as_data(report) -> dict:
             "name": r.name,
             "group": r.group,
             "status": r.status,
+            "original_status": r.original_status,
             "summary": r.summary,
             "weak": r.weak,
             "metrics": r.metrics,

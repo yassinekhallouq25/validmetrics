@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import warnings
 from datetime import date
 from pathlib import Path
 from typing import Any, Optional
@@ -29,6 +30,12 @@ SCHEMA = 1
 ROWS = 10_000
 PREDICTION, PROBA = "prediction", "proba"  # the columns for what the model said
 ROLES = ("label", "datetime", "index", "prediction", "proba", "task", "name", "trained_on")
+ASK = (
+    "Did the model learn from these rows? Say so with vm.Dataset(..., trained_on=True), or with "
+    "--trained-on yes on the command line, and False or no if it never saw them. Without an "
+    "answer, the checks have to guess, and a drop in quality can be a warning where it should be "
+    "an alert"
+)
 KINDS = ("cat_features", "text_features")
 
 
@@ -83,12 +90,21 @@ class Reference:
                 self.positive = context.classes[1]  # the class that ``proba`` is about
             if data.prediction is None and data.proba is None:
                 self.dataset = _with_answers(context)
+        # Later nobody is there to answer, and a drop would only be a warning.
+        if self._can_be_known_by_heart():
+            warnings.warn(ASK, stacklevel=2)
         self.usual: dict = {}
         self.learned: dict = {}
         if every is not None:
             checks = (suite or monitoring_suite()).checks
             self.usual = usual_moves(self, every, checks)
             self.learned = _settings(checks) if self.usual else {}
+
+    def _can_be_known_by_heart(self) -> bool:
+        """Whether quality will be compared with these rows, and nobody said if they are fair."""
+        ds = self.dataset
+        answered = ds.prediction is not None or ds.proba is not None
+        return ds.trained_on is None and ds.label is not None and answered
 
     def __repr__(self) -> str:
         return f"Reference({len(self.dataset):,} of {self.rows:,} rows, {self.dataset!r})"

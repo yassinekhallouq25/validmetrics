@@ -222,6 +222,12 @@ class Watched:
         return [v[0] for k, v in self.unresolved.items() if k not in active_keys]
 
     @property
+    def softened(self) -> List[str]:
+        """The checks that fail by their usual limit and only warn, because of a guess such as that
+        the model knows the reference by heart. None of them is an alert."""
+        return [r.name for r in self.report.results if r.original_status]
+
+    @property
     def is_news(self) -> bool:
         """Whether something changed since the batch before, so that a message says something."""
         return not self.late and (bool(self.cleared) or any(a.is_new for a in self.alerts))
@@ -238,6 +244,8 @@ class Watched:
         if self.pending:
             lines.append(f"Still unresolved: {some(self.pending)}")
         lines += [f"Fine again: {some(self.cleared)}"] if self.cleared else []
+        if self.softened:
+            lines.append(f"Fails by its usual limit, and only warns: {some(self.softened)}")
         return "\n".join([*lines, *([link] if link else [])])
 
     def raise_if_alert(self, *, include_pending: bool = False) -> Watched:

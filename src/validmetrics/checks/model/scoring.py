@@ -6,12 +6,12 @@ from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
 
-from ...core import FAIL, finite_or_none
+from ...core import finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
 from ...wording import plural, says
-from ..shared.heart import BY_HEART, NOT_SAID
+from ..shared.heart import BY_HEART, GUESS, NOT_SAID
 from .base import PROBA, REBUILT, ROWS, ModelCheck, rows_behind
 
 LIKE_NOW = 20  # rows (see ``of_few_rows``)
@@ -131,9 +131,9 @@ class QualityCheck(ModelCheck):
                 raise ValueError(f"Reserved metric name {name!r}. Choose a different scorer name.")
 
     def _no_fail_by_heart(self, found, limits: list) -> list:
-        """The limits without the one that fails, when the reference only looks better because the
-        model learned from it. It still warns."""
-        return [c for c in limits if c.severity != FAIL] if found.data.get("by_heart") else limits
+        """The same limits, and none of them fails when the reference only looks better because the
+        model learned from it. They still warn, and tell that they would have failed."""
+        return [c.only_warns(GUESS) for c in limits] if found.data.get("by_heart") else limits
 
     def _rests_on(self, metric):
         if metric in self.scorers:

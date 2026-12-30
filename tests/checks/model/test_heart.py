@@ -1,5 +1,7 @@
 """A model that knows the reference by heart is not a model that got worse."""
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -142,3 +144,54 @@ def test_the_seed_does_not_decide_whether_it_fails():
         for seed in range(6)
     }
     assert said == {"warn"}
+
+
+@pytest.fixture
+def forest():
+    """(new rows, the training rows, held-out rows) with what a forest says about them"""
+    train, X = table(0, False), list("abcde")
+    model = RandomForestClassifier(60, random_state=0).fit(train[X], train["y"])
+    tables = (table(1, False), train, table(2, False))
+    return [ds(d.assign(p=model.predict(d[X])), prediction="p") for d in tables]
+
+
+def test_a_softened_failure_tells_what_it_was(forest):
+    """A warning that would have been a failure must not look like any other."""
+    now, train, held_out = forest
+    res = vm.ClassificationQuality().run(now, train)
+    assert (res.status, res.original_status) == ("warn", "fail")
+    assert "By its usual limit this fails. It only warns, because the model probably" in res.summary
+    gave_way = [c for c in res.conditions if c.softened]
+    assert gave_way and all("but only warns here" in c.text for c in gave_way)
+    assert gave_way[0].status == gave_way[0].severity == "warn"
+    assert "fail" not in res.accept and res.accept.count('"f1"') <= 1
+    fair = vm.ClassificationQuality().run(now, held_out)
+    assert fair.original_status == "" and "usual limit" not in fair.summary
+
+
+def test_a_limit_of_yours_never_gives_way(forest):
+    now, train, _ = forest
+    strict = vm.ClassificationQuality().expect("f1", vm.gte(0.99))
+    beside = vm.ClassificationQuality().expect("f1", vm.no_worse_than_reference(0.05))
+    for check in (strict, beside):
+        res = check.run(now, train)
+        assert res.status == "fail" and res.original_status == ""
+
+
+def test_a_monitor_names_what_was_softened(forest, tmp_path):
+    now, train, _ = forest
+    suite = vm.Suite("quality", [vm.ClassificationQuality()])
+    with pytest.warns(UserWarning, match="Did the model learn from these rows"):
+        monitor = vm.Monitor(train, history=tmp_path / "a", suite=suite)
+    for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
+        result = monitor.check(now, at=day)
+        assert result.softened == ["Prediction quality"] and not result.alerts
+        assert "Fails by its usual limit, and only warns: Prediction quality" in result.message()
+    stored = monitor.history.runs()[-1]["checks"][0]
+    assert (stored["status"], stored["original_status"]) == ("warn", "fail")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        train.trained_on = False  # they are not new to it, but you said so
+        sure = vm.Monitor(train, history=tmp_path / "b", suite=suite)
+    first, second = (sure.check(now, at=day) for day in ("2026-01-01", "2026-01-02"))
+    assert not first.alerts and second.alerts and not second.softened

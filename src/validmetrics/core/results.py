@@ -128,7 +128,9 @@ class CheckResult:
     empty otherwise. ``key`` is the name you gave the check, or else its id. In a report, no two
     results have the same. ``certain`` says that a failure is never chance. ``lacks`` tells what an
     error was about: a "column" that isn't there, or the "answers" of the model. It is empty when
-    the check itself went wrong.
+    the check itself went wrong. ``original_status`` is "fail" when a limit of the check says so and
+    gave way, because the check has a reason to doubt it. The summary tells which, and the status is
+    a warning. It is empty otherwise. A limit of yours never gives way.
     """
 
     id: str
@@ -156,6 +158,7 @@ class CheckResult:
     key: str = ""
     certain: bool = False
     lacks: str = ""
+    original_status: str = ""
     names: Names = field(default_factory=Names, repr=False)  # what the texts call the datasets
 
     def __post_init__(self):
@@ -173,6 +176,7 @@ class CheckResult:
         self.labels = {k: (names(label), fmt) for k, (label, fmt) in self.labels.items()}
         for c in self.conditions:
             c.label, c.text, c.why = names(c.label), names(c.text), names(c.why)
+            c.softened = names(c.softened)
         self.left_out = {name: names(why) for name, why in self.left_out.items()}
         self.features = {
             feature: [(names(text), bad) for text, bad in notes]

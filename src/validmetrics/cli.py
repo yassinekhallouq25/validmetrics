@@ -80,6 +80,7 @@ def _options_of_monitoring(commands):
         "--every",
         help="how often a batch comes, such as 7D, to learn how much a normal one differs",
     )
+    _seen(made, "--data")
     made.add_argument("--rows", type=int, default=10_000, help="how many random rows to keep")
     made.add_argument("--out", required=True, help="the file to write, such as reference.json.gz")
 
@@ -138,6 +139,15 @@ def _without_rows(parser):
     )
 
 
+def _seen(parser, which: str):
+    parser.add_argument(
+        "--trained-on",
+        choices=["yes", "no"],
+        help=f"whether the model learned from the rows of {which}. With no, a drop in quality "
+        "always fails",
+    )
+
+
 def _roles(parser):
     """Which column is what."""
     parser.add_argument("--label")
@@ -163,6 +173,7 @@ def _options_of_run(run: argparse.ArgumentParser):
     data = run.add_argument_group("data")
     data.add_argument("--current", required=True, help="data to judge")
     data.add_argument("--reference", help="data to compare with")
+    _seen(data, "--reference")
     _roles(data)
 
     verdict = run.add_argument_group("verdict")
@@ -197,7 +208,7 @@ def _history(a) -> int:
 
 def _reference(a) -> int:
     df = _File(a.data).table(_answers(a))
-    data = Dataset(df, a.label, name=Path(a.data).name, **_given(a))
+    data = Dataset(df, a.label, name=Path(a.data).name, trained_on=_trained_on(a), **_given(a))
     settings = dict(every=a.every, rows=a.rows, positive=a.positive, threshold=a.threshold)
     print(f"Saved {Reference(data, **settings).save(a.out)}")
     return 0
@@ -302,7 +313,12 @@ def _datasets(a) -> tuple:
     for role in ("prediction", "proba"):
         if roles[role] not in df.columns:
             roles[role] = None
-    return current, Dataset(df, a.label, name=Path(a.reference).name, **roles)
+    name = Path(a.reference).name
+    return current, Dataset(df, a.label, name=name, trained_on=_trained_on(a), **roles)
+
+
+def _trained_on(a) -> Optional[bool]:
+    return None if a.trained_on is None else a.trained_on == "yes"
 
 
 def _answers(a) -> list:

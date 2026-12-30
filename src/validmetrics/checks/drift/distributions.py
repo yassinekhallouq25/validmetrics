@@ -18,7 +18,7 @@ from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...errors import Unavailable
 from ...wording import fmt_value, not_counted, plural, small
-from ..shared.heart import BY_HEART, NOT_SAID, knows_by_heart
+from ..shared.heart import BY_HEART, GUESS, NOT_SAID, knows_by_heart
 from ..shared.statistics import StatisticsCheck
 from .base import SIDES, DriftCheck
 
@@ -244,7 +244,7 @@ class PredictionDrift(_SingleDrift):
         few = [k for k in shares if found.metrics[k] < NEARLY_ALL]  # which don't speak for all rows
         limits = super().default_conditions(found)
         if found.by_heart:  # it is surer about rows it learned from, and that is no fault
-            limits = [c for c in limits if c.severity != FAIL]
+            limits = [c.only_warns(GUESS) for c in limits]
         return limits + [Condition(k, gte(NEARLY_ALL), WARN) for k in few]
 
     def measure(self, ctx):

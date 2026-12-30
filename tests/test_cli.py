@@ -259,3 +259,28 @@ def test_cli_monitors_codes(tmp_path):
     run = vm.History(tmp_path / "runs").runs()[-1]
     status = {c["id"]: c["status"] for c in run["checks"]}
     assert status["SchemaMatch"] == status["NewCategories"] == status["NewMissingValues"] == "pass"
+
+
+def test_the_command_line_can_say_what_the_model_learned_from(tmp_path, capsys):
+    """The model is right about all rows of the reference, and about 84% later."""
+    rng, sides = np.random.default_rng(0), []
+    for k, right in enumerate((1, 0.84)):
+        df = frame01(n=600, seed=k)
+        df["p"] = np.where(rng.random(600) < right, df["y"], 1 - df["y"])
+        sides.append(str(tmp_path / f"{k}.csv"))
+        df.to_csv(sides[-1], index=False)
+    old, now = sides
+    ref = ["reference", "--data", old, "--label", "y", "--prediction", "p", "--out"]
+    for answer in ("yes", "no"):
+        path = str(tmp_path / f"{answer}.json.gz")
+        assert main([*ref, path, "--trained-on", answer]) == 0
+        assert "Did the model learn" not in capsys.readouterr().err
+        assert vm.Reference.load(path).dataset.trained_on is (answer == "yes")
+        run = ["run", "--current", now, "--reference", old, "--label", "y", "--prediction", "p"]
+        out = tmp_path / f"{answer}.json"
+        main([*run, "--suite", "performance", "--trained-on", answer, "--json", str(out)])
+        found = {c["id"]: c for c in json.loads(out.read_text())["checks"]}["ClassificationQuality"]
+        said = found["status"], found["original_status"]
+        assert said == (("warn", "fail") if answer == "yes" else ("fail", ""))
+    assert main([*ref, str(tmp_path / "x.json.gz")]) == 0
+    assert "Did the model learn from these rows" in capsys.readouterr().err

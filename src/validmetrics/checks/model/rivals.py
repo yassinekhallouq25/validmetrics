@@ -63,8 +63,12 @@ class BaselineComparison(ModelCheck):
 
     def default_conditions(self, found):
         limits = [Condition("certainty", gte(0.9), WARN)]
-        if not self._ranks_better(found.metrics) and not self._nearly_as_good(found.metrics):
-            limits.append(Condition("certainty", gte(0.1), FAIL))
+        fails = Condition("certainty", gte(0.1), FAIL)
+        if self._ranks_better(found.metrics):
+            fails = fails.only_warns("its probabilities rank the rows better than a small tree")
+        elif self._nearly_as_good(found.metrics):
+            fails = fails.only_warns("it is less than 5% behind a small tree")
+        limits.append(fails)
         return limits + self._on_most_rows(found, limits)
 
     @staticmethod
