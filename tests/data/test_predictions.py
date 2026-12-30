@@ -370,6 +370,49 @@ def test_rows_with_a_gap_have_no_sum():
     assert np.isnan(fixed[0]).all() and (fixed[1] == p[1]).all() and not off.any()
 
 
+def test_of_two_classes_one_tells_the_other():
+    p = np.array([[np.nan, 0.4], [0.3, np.nan], [np.nan, np.nan], [0.6, 0.4]])
+    fixed, off = corrected(as_probabilities(p, "p"))
+    assert fixed[[0, 1, 3]] == pytest.approx(np.array([[0.6, 0.4], [0.3, 0.7], [0.6, 0.4]]))
+    assert np.isnan(fixed[2]).all() and off.tolist() == [True, True, False, False]
+
+
+@pytest.mark.parametrize("threshold", [None, 0.5])
+def test_a_gap_beside_the_positive_probability_hides_no_error(threshold):
+    """Without the three wrong rows, F1 was 1."""
+    y = np.tile(["no", "yes"], 60)
+    df = pd.DataFrame({"x": range(120), "y": y, "yes": np.where(y == "yes", 0.9, 0.1)})
+    wrong = [0, 2, 5]
+    df.loc[wrong, "yes"] = 1 - df.loc[wrong, "yes"]
+    df["no"] = (1 - df["yes"]).mask(df.index.isin(wrong))
+    check = vm.ClassificationQuality().expect("f1", vm.gte(0.99))
+    one, two = (
+        check.run(vm.Dataset(df, "y", proba=proba), threshold=threshold, positive="yes")
+        for proba in ("yes", {"no": "no", "yes": "yes"})
+    )
+    assert one.status == two.status == "fail"
+    assert two.metrics.pop("rebuilt_probas") == 3 and one.metrics.pop("rebuilt_probas") == 0
+    assert one.metrics == pytest.approx(two.metrics) and one.metrics["f1"] < 0.98
+    assert "In 3 of 120 rows, the two probabilities don't add up to 1, or one" in two.summary
+
+
+def test_a_model_with_a_gap_beside_the_positive_probability():
+    """What it says at a threshold rests on the same probabilities as the scores."""
+
+    class Model:
+        classes_ = np.array(["no", "yes"])
+
+        def predict_proba(self, X):
+            p = X["x"].to_numpy(float)
+            return np.column_stack([np.where(p > 0.8, np.nan, 1 - p), p])
+
+    df = pd.DataFrame({"x": np.linspace(0, 1, 120)}).assign(y=["no"] * 60 + ["yes"] * 60)
+    ctx = vm.Context(vm.Dataset(df, "y"), None, Model(), threshold=0.5, positive="yes")
+    said, there = ctx.predictions.answers(df[["x"]])
+    assert there.all() and ctx.predictions.there().all()
+    assert (said == df["y"]).all() and (ctx.predictions.raw()[0] == df["y"]).all()
+
+
 def test_what_rounding_took_is_shared_by_all():
     """0.3, 0.3, 0.3 and 0 can't be 0.3, 0.3, 0.3 and 0.1, because that is no 0 after rounding. And
     dividing by the sum would make a 1 of the lone 0.2."""
@@ -478,7 +521,7 @@ def test_of_two_classes_the_positive_one_counts_as_you_gave_it():
         a, b = (make().run(d, threshold=0.6) for d in (one, two))
         assert a.metrics.pop("rebuilt_probas") == 0 and b.metrics.pop("rebuilt_probas") == odd > 0
         assert a.metrics == pytest.approx(b.metrics)
-        assert "that of yes, exactly as you gave it" in b.summary
+        assert "that of yes exactly as you gave it" in b.summary
 
 
 def test_a_threshold_is_about_the_probability_you_gave():

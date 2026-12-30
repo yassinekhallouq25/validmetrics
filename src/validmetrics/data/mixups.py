@@ -364,11 +364,15 @@ def corrected(p: np.ndarray) -> tuple:
     0.3 stays between 0.25 and 0.35, and the order in a row stays too. A row that is off by the
     noise of its numbers stays as it is. One with a gap has none.
 
-    With two classes, that of the positive one counts as it came, because a threshold is about that.
+    With two classes, one of them is what the other leaves over. That of the positive class counts
+    as it came, because a threshold is about that. That of the other only steps in for a gap.
     """
-    p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
     if p.shape[1] == 2:
-        return np.column_stack([1 - p[:, 1], p[:, 1]]), np.abs(p.sum(axis=1) - 1) > NOISE
+        no, yes = p.T
+        yes = np.where(np.isnan(yes), 1 - no, yes)
+        off = ~(np.abs(no + yes - 1) <= NOISE) | np.isnan(p).any(axis=1)
+        return np.column_stack([1 - yes, yes]), off & ~np.isnan(yes)
+    p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
     lack = 1 - p.sum(axis=1)
     off = np.abs(lack) > NOISE
     if off.any():

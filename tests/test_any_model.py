@@ -125,9 +125,11 @@ def report(suite, *sides, **settings):
 
 
 def answered(model, kind, by_proba):
-    """True for each answer that is one. An amount has to be a finite number."""
+    """True for each answer that is one. An amount has to be a finite number. Of two probabilities,
+    one tells the other."""
     if by_proba:
-        return ~pd.isna(model.proba).any(axis=1)
+        there = ~pd.isna(model.proba)
+        return there.any(axis=1) if there.shape[1] == 2 else there.all(axis=1)
     if kind == "regression":
         return np.isfinite(pd.to_numeric(pd.Series(model.said), errors="coerce").to_numpy(float))
     return ~pd.isna(model.said)

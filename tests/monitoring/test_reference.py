@@ -55,7 +55,9 @@ def test_a_row_without_an_answer_stays_one(threshold, lost):
     old, new, model = ds(frame(1000, seed=1)), ds(frame(400, seed=2)), Partly(lost)
     kept = vm.Reference(old, model, threshold=threshold).dataset
     said = kept.df[kept.prediction]
-    assert {*said.dropna()} == {"no", "yes"} and said.isna().equals(old.df["g"] == "x")
+    # Of two probabilities, one tells the other. But this model has no class of its own there.
+    gone = (old.df["g"] == "x") & (threshold is None or lost == slice(None))
+    assert {*said.dropna()} == {"no", "yes"} and said.isna().equals(gone)
     suite = vm.Suite("Now and then", [vm.ClassificationQuality(), vm.PredictionDrift()])
     direct, saved = (suite.run(new, r, model, threshold=threshold) for r in (old, kept))
     assert [r.metrics for r in direct.results] == [r.metrics for r in saved.results]

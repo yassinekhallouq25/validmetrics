@@ -49,11 +49,16 @@ def about_rebuilt(metrics: dict, classes: Sequence, scores: str, side: str = "")
     if not odd:
         return ""
     where = " of the reference" if side else ""
-    start = f"In {odd:,} of {plural(rows, 'row')}{where}, the rounded probabilities don't add up "
+    start = f"In {odd:,} of {plural(rows, 'row')}{where}, the"
     if len(classes) == 2:
-        return f"{start}to 1. {scores} go by that of {classes[1]}, exactly as you gave it."
+        return (
+            f"{start} two probabilities don't add up to 1, or one is missing. {scores} go by that "
+            f"of {classes[1]} exactly as you gave it, and by what the other leaves over where it "
+            "is missing."
+        )
     return (
-        f"{start}to 1. {scores} use corrected ones, each moved by no more than rounding explains."
+        f"{start} rounded probabilities don't add up to 1. {scores} use corrected ones, each moved "
+        "by no more than rounding explains."
     )
 
 
