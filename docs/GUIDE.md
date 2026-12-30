@@ -196,7 +196,7 @@ suite["FeatureDrift"].expect("drifted_share", vm.lt(0.5))
 
 An expectation replaces the defaults on that metric. The *All conditions* table of a report has the defaults and the names of their metrics, and `check.run(...).metrics` has every metric. Comparisons: `lt`, `lte`, `gt`, `gte`, `eq`, `between`, `near_reference`, `no_worse_than_reference`, `no_more_than_chance`.
 
-A method that you name, such as `psi`, decides by size alone. Small batches differ by chance, and PSI counts that as drift: of 120 batches of 150 rows in which nothing had changed, 71 got a warning, against 4 with the default method. Below about 1,000 rows, leave out `method`. The default also asks whether chance explains the change.
+A distance that you name, such as `psi`, has its usual threshold, and the change also has to be more than chance explains. Without that, small batches raise false alarms: of 120 batches of 150 rows in which nothing had changed, PSI alone flagged 71. When you give a `threshold`, it decides alone: `vm.FeatureDrift("psi", 0.2)`.
 
 ## Adjust a check
 
@@ -435,5 +435,5 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 - Reports contain column names, category values, distributions, some example rows, and up to 400 random rows of each dataset as dots in plots. Treat them like the data they describe. `examples=False` leaves out the rows and the dots, not the rest.
 - 300,000 rows with 39 features take under a minute for the full suite on two CPU cores.
 - It is for tables only. There are no checks for whole texts, images or rankings.
-- `FeatureDrift` decides by size and evidence together. If you name a method, that method decides alone, at its usual threshold.
+- `FeatureDrift` decides by size and evidence together. That goes for a distance that you name too, unless you give a threshold. A test that you name, such as `ks`, decides by evidence alone.
 - [CHANGELOG.md](../CHANGELOG.md) lists what is new in each version.

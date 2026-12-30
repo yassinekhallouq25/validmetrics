@@ -73,6 +73,20 @@ def beyond_chance(differ: Callable, size: int, deals: Iterator, comparisons: int
 # ---- for counts ----
 
 
+def largest_by_chance(distance: Callable, a, b, rare: float = 0.01, rounds: int = 200) -> float:
+    """The largest distance to expect between two rows of counts when nothing changed. Chance gets
+    beyond it about as often as ``rare`` says.
+
+    The rows of both are drawn again and again from what the two have in common.
+    """
+    rng, n, m = np.random.default_rng(0), int(np.sum(a)), int(np.sum(b))
+    share = (np.asarray(a) + np.asarray(b)) / (n + m)
+    draws = zip(rng.multinomial(n, share, rounds), rng.multinomial(m, share, rounds))
+    found = np.array([distance(p, q) for p, q in draws])
+    # So few rounds hold no value that is rare enough, so go on from their spread.
+    return float(found.mean() + sps.norm.isf(rare) * found.std())
+
+
 def on_counts(test: Callable, pairs_only: str = "") -> Callable:
     """Give a test the table of counts. ``pairs_only`` names a test that takes two categories."""
 

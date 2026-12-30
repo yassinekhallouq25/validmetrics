@@ -135,8 +135,9 @@ def measure_drift(
     1%, divided by ``comparisons``)? A distance alone raises false alarms on small
     samples, and a test alone flags trivial changes on large ones.
 
-    A method you name decides on its own, at its usual threshold. A column that is exactly at the
-    threshold has drifted, whichever way it is measured.
+    A test you name decides on its own, at its usual threshold. So does a distance with a threshold
+    of yours. At its usual one, a distance also has to be larger than chance explains. A column that
+    is exactly at the threshold has drifted, whichever way it is measured.
     """
     if isinstance(method, dict):
         method = method.get(kind, "auto")
@@ -157,10 +158,9 @@ def measure_drift(
         return _by_size_and_evidence(ref, cur, kind, None, comparisons)
     if kind == NUM:
         a, b = from_the_smallest(ref, cur)  # which is all the same to each of them
-    limit = how.threshold if threshold is None else threshold
     if not how.is_test:
-        limit = _checked_distance(limit)
-        return _by_size(how.measure(*_as_wanted(how, kind, a, b)), method, limit)
+        return _by_distance(how, method, kind, a, b, threshold, comparisons)
+    limit = how.threshold if threshold is None else threshold
     limit = _checked_p_value(limit, how.title) / max(1, comparisons)
     if S.least_p(len(a), len(b)) >= limit:
         raise Unavailable("too few rows to tell")
@@ -215,9 +215,31 @@ def _by_size(score: float, method: str, limit: float) -> Drift:
     return Drift(score, strength >= 1, method, limit, None, strength)
 
 
+def _by_distance(how, method: str, kind: str, a, b, threshold, comparisons: int) -> Drift:
+    """At its usual threshold, a distance only counts when chance does not explain it: in 150 rows,
+    a PSI of 0.2 is nothing unusual. A threshold of yours decides alone."""
+    limit = _checked_distance(how.threshold if threshold is None else threshold)
+    sides = _as_wanted(how, kind, a, b)
+    found = _by_size(how.measure(*sides), method, limit)
+    if threshold is not None or not found.drifted:
+        return found
+    rare = 0.01 / max(1, comparisons)
+    if S.least_p(len(a), len(b)) >= rare:
+        raise Unavailable("too few rows to tell")
+    if how.counts and kind == NUM:
+        sure = _times(found.score, S.largest_by_chance(how.measure, *sides, rare))
+    else:
+        test = METHODS["ks" if kind == NUM else "chi2"]
+        p = test.measure(*_as_wanted(test, kind, a, b), comparisons)[1]
+        sure = math.log(max(p, 1e-300)) / math.log(rare)
+    strength = min(found.strength, sure)
+    return replace(found, strength=strength, drifted=strength >= 1)
+
+
 def _by_size_and_evidence(ref, cur, kind, threshold, comparisons) -> Drift:
     distance, test = {NUM: ("wasserstein", "ks"), CAT: ("js", "chi2")}[kind]
-    size = measure_drift(ref, cur, kind, distance, threshold)
+    limit = METHODS[distance].threshold if threshold is None else threshold
+    size = measure_drift(ref, cur, kind, distance, limit)
     sure = measure_drift(ref, cur, kind, test, 0.01, comparisons)
     strength = min(size.strength, sure.strength)
     return Drift(size.score, strength >= 1, size.method, size.threshold, sure.p_value, strength)

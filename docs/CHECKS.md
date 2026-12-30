@@ -432,6 +432,7 @@ Some of these may be fixed in later versions.
 Most false alarms in this kind of tool come from small samples. These rules keep them down:
 
 - **Drift** has to be large enough to matter and larger than chance explains. The same goes for a class that became more or less common.
+- **A distance that you name**, such as PSI, also has to be larger than chance explains, unless you give a threshold of your own. In small batches, chance alone moves it beyond the usual one.
 - **Wide tables** give no more false alarms than narrow ones, because the evidence that a feature needs grows with their number. Each test can still flag a feature in a table with a thousand of them.
 - **A drift test that you name** raises a false alarm as rarely as its limit says, also with a small batch, many equal values, or 40 columns. The package's own tests simulate that for each of them. Welch's t test is the exception: with few rows and a long tail, it is wrong more often.
 - **Quality** drops have to exceed both your tolerance and the uncertainty of the score. In a small batch, a rare class can go unnoticed by chance, so that uncertainty also comes from the reference. And a few rows of the reference can all be right by chance, so there it also comes from the batch.

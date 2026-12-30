@@ -264,10 +264,11 @@ def test_every_test_can_flag_a_wide_table(method):
 def test_a_few_rows_can_not_tell():
     few, many = pd.Series([1.0, 2.0, 3.0]), pd.Series(np.arange(3.0) + 100)
     assert least_p(3, 3) == pytest.approx(0.1)  # 2 of the 20 ways to split six rows
-    for method in ("ks", "auto", "anderson"):
+    for method in ("ks", "auto", "anderson", "wasserstein", "energy"):
         with pytest.raises(vm.Unavailable, match="too few rows to tell"):
             measure_drift(few, many, "num", method)
-    assert measure_drift(few, many, "num", "wasserstein").drifted  # a distance asks for no proof
+    # With a threshold of yours, a distance asks for no proof.
+    assert measure_drift(few, many, "num", "wasserstein", 0.1).drifted
 
 
 @pytest.mark.parametrize("method", ["t_test", "cramer_von_mises", "mmd"])
@@ -310,3 +311,31 @@ def test_a_small_batch_counts_next_to_a_large_reference(method, changed):
     assert measure_drift(cur, ref, "num", method).drifted
     one = pd.Series(np.where(np.arange(100) < 1, 1e9, 0.0))  # one absurd value still says nothing
     assert not measure_drift(ref, one, "num", method).drifted
+
+
+DISTANCES = [name for name, how in METHODS.items() if not how.is_test]
+
+
+@pytest.mark.parametrize("method", DISTANCES)
+def test_a_distance_leaves_small_batches_alone(method):
+    """At its usual threshold, PSI called 59% of such batches drifted. Nothing had changed."""
+
+    names, common = [f"c{k}" for k in range(40)], np.r_[0.5, np.full(39, 0.5 / 39)]
+    kind = "num" if METHODS[method].kinds == ("num",) or method in ("js", "hellinger") else "cat"
+
+    def draw(rng, rows, more=0.0):
+        if kind == "num":
+            return pd.Series(rng.normal(size=rows) + 3 * more)
+        return pd.Series(np.where(rng.random(rows) < more, "c1", rng.choice(names, rows, p=common)))
+
+    rngs = [np.random.default_rng(seed) for seed in range(60)]
+    found = [measure_drift(draw(g, 5000), draw(g, 150), kind, method, comparisons=8) for g in rngs]
+    assert sum(d.drifted for d in found) <= 1
+    if method != "cramers_v":  # which chance hardly ever moves that far
+        assert sum(d.within_chance for d in found) >= 5
+    clear = [measure_drift(draw(g, 5000), draw(g, 150, 0.6), kind, method) for g in rngs[:20]]
+    assert all(d.drifted for d in clear)
+    # Your own threshold decides alone.
+    limit = 0.001
+    yours = [measure_drift(draw(g, 5000), draw(g, 150), kind, method, limit) for g in rngs]
+    assert all(d.drifted == (d.score >= limit) for d in yours) and yours[0].threshold == limit
