@@ -77,3 +77,23 @@ def test_a_zero_with_a_sign_is_the_same_zero():
 def test_a_gap_is_no_empty_text():
     df = pd.DataFrame({"a": np.arange(200) // 2, "b": ["", None] * 100})
     assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0
+
+
+def test_an_id_with_two_rows():
+    df = pd.DataFrame({"id": np.arange(200), "a": np.random.default_rng(0).normal(size=200)})
+    df["when"] = pd.date_range("2024-01-01", periods=200)
+    plain, dated = {"index": "id"}, {"index": "id", "datetime": "when"}
+    assert vm.RepeatedIds().run(vm.Dataset(df, **plain)).status == "pass"
+    assert vm.RepeatedIds().run(vm.Dataset(df)).status == "skip"
+    df.loc[[50, 60], "id"] = [3, 4]
+    res = vm.RepeatedIds().run(vm.Dataset(df, **plain))
+    assert res.status == "warn" and list(np.flatnonzero(res.rows)) == [50, 60]
+    back = vm.RepeatedIds().run(vm.Dataset(df, **dated))  # a customer who came back
+    assert back.status == "pass" and "with another date" in back.summary
+    df.loc[50, "when"] = df.loc[3, "when"]
+    same = vm.RepeatedIds().run(vm.Dataset(df, **dated))
+    assert same.status == "warn" and list(np.flatnonzero(same.rows)) == [50]
+    several = vm.RepeatedIds().run(vm.Dataset(df.assign(id=df["id"] // 4), **plain))
+    assert several.status == "info" and "don't have to be unique" in several.summary
+    gaps = df.assign(id=df["id"].where(df.index >= 70))  # a missing ID repeats nothing
+    assert vm.RepeatedIds().run(vm.Dataset(gaps, **plain)).metrics["repeated_id_rows"] == 0

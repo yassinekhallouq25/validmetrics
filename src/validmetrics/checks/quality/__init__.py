@@ -6,7 +6,7 @@ from .gaps import FilledGaps, HiddenMissing, MissingValues
 from .labels import ClassBalance, ConflictingLabels, UnlabelledSegments
 from .leaks import IdentifierLeakage, LabelLeakage
 from .links import CorrelatedFeatures, DuplicateColumns
-from .rows import DuplicateRows, UnusualRows
+from .rows import DuplicateRows, RepeatedIds, UnusualRows
 from .strings import BrokenText, JunkText, MixedTypes, SpellingVariants, StringLengths
 
 # In the order in which a suite runs them.
@@ -16,6 +16,7 @@ CHECKS = [
     HiddenMissing,
     FilledGaps,
     DuplicateRows,
+    RepeatedIds,
     DuplicateColumns,
     ConflictingLabels,
     ConstantColumns,

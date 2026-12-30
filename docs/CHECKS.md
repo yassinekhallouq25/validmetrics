@@ -28,6 +28,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `HiddenMissing` | Are gaps hidden behind values such as 'N/A', -999, 1900-01-01 or infinity? | Columns affected: warns if it is not 0 |
 | `FilledGaps` | Does one value stand out in a column where all others are nearly unique? | Columns with a value that looks filled in: warns if it is not 0 |
 | `DuplicateRows` | Are the same rows counted more than once? | Share of duplicate rows: warns above 0.5%, fails above 10% |
+| `RepeatedIds` | Does an ID stand for more than one row? | Rows that repeat an earlier ID: warns if it is not 0 |
 | `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
 | `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
 | `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
@@ -67,6 +68,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 `Outliers` counts a value as far beyond the rest in two cases. Nothing in the tail of the column leads there, such as to a single age of 999. Or up to 10% of the values lie five times as far from the middle as all others, such as 3% of the amounts in cents, or 99 for "not asked".
 
 `FilledGaps` only judges columns where hardly any two rows are equal. One value has to be in 1% of the rows, and eight times as common as the next one. Zero, the lowest and the highest value are left alone, because many rows can really have those, such as an income of 0. So it misses gaps that were filled with these. `ValueSpikes` sees them when they are new.
+
+`RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged.
 
 ### Split
 
@@ -256,6 +259,7 @@ What each package calls its check. *Old* means Evidently's older tests and metri
 | Hidden gaps, such as 'N/A' | MixedNulls | TestNumberOfDifferentMissingValues (old) | `HiddenMissing` |
 | Gaps filled with one value | – | – | `FilledGaps` |
 | Repeated rows | DataDuplicates | DuplicatedRowCount | `DuplicateRows` |
+| Repeated IDs | – | TestColumnAllUniqueValues (old) | `RepeatedIds` |
 | Repeated columns | – | DuplicatedColumnsCount, AlmostDuplicatedColumnsCount | `DuplicateColumns` |
 | Same input, different label | ConflictingLabels | TestConflictTarget, TestConflictPrediction (old) | `ConflictingLabels` |
 | Columns with one value | IsSingleValue | ConstantColumnsCount, AlmostConstantColumnsCount | `ConstantColumns` |
