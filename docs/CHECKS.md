@@ -45,6 +45,8 @@ These look at one dataset on its own, such as your raw data before you split it.
 
 `HiddenMissing`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths` and `Outliers` look at the label too. To leave it out: `vm.Outliers().ignore("price")`.
 
+`StringLengths` only judges columns with at least 20 different values. With fewer, a long name is just a long name. When there is no such column, the check is skipped.
+
 Three of them offer code that changes values. It only touches what is wrong for sure:
 
 - `HiddenMissing` replaces what can only be a gap, such as 'N/A', '?', 0000-00-00 or an age of -999. Under "Check first" is what can have a meaning of its own: a word such as 'none', 'NA' or 'missing', a '-', a -1 that comes right after 0, a 999, or a date such as 1900-01-01. Where it is a gap, name it: `vm.HiddenMissing(also=["none", 999, "1900-01-01"])`.

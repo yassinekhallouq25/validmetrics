@@ -165,3 +165,12 @@ def test_code_for_long_numbers_that_stay_whole():
     scope = dict(df=df.copy(), pd=pd)
     exec(vm.MixedTypes().run(df).fix, scope)
     assert scope["df"]["x"].tolist() == [2**53 + 1, 5, 2, 3] * 100
+
+
+def test_no_pass_when_no_column_has_lengths_to_judge():
+    """With few different values, a long one is just a long name."""
+    few = pd.DataFrame({"text": ["short"] * 350 + ["x" * 800] * 50})
+    res = vm.StringLengths().run(vm.Dataset(few, text_features=["text"]))
+    assert res.status == "skip" and "at least 20 different values" in res.summary
+    more = few.assign(name=[f"Customer {k}" for k in range(400)])
+    assert vm.StringLengths().run(vm.Dataset(more)).status == "pass"

@@ -22,7 +22,7 @@ from ...calc.values import (
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display import blocks as B
 from ...display.examples import Rows, marked
-from ...errors import NotApplicable
+from ...errors import NotApplicable, Unavailable
 from ...snippets import replacing, source
 from ...wording import MAY_DIFFER, fmt_value, says, says_or_may
 from .base import FEW, DataCheck, with_role
@@ -297,10 +297,11 @@ class StringLengths(_StringCheck):
         return [Condition("max_odd_share", lte(0.01), WARN)]
 
     def measure(self, ctx):
-        columns, cells = [], {}
+        columns, cells, judged = [], {}, 0
         for c, t in self._columns(ctx, skip_categories=True):
             if t.nunique() < 20:  # with few categories, a long name is just a long name
                 continue
+            judged += 1
             size = np.log1p(t.str.len().to_numpy(dtype=float))  # lengths vary by ratio
             q1, q3 = np.quantile(size, [0.25, 0.75])
             reach = max(3 * (q3 - q1), np.log(2))
@@ -309,6 +310,8 @@ class StringLengths(_StringCheck):
                 usual = float(np.expm1(max(0, q1 - reach))), float(np.expm1(q3 + reach))
                 columns.append(_Lengths(str(c), float(odd.mean()), *usual, list(t[odd].iloc[:3])))
                 cells[c] = marked(t.index[odd], len(ctx.current))
+        if not judged:
+            raise Unavailable("Needs a column of strings with at least 20 different values")
         columns.sort(key=lambda c: -c.share)
         most = columns[0].share if columns else 0.0
         metrics = {"max_odd_share": most, "affected_columns": len(columns)}
