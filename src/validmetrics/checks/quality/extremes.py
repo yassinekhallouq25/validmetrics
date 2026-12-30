@@ -13,7 +13,7 @@ from ...calc.ranges import plausible_range
 from ...calc.values import numbers
 from ...core import WARN, Condition, Coverage, Measured, Shown, eq, lt
 from ...display.examples import Rows
-from ...wording import fmt_value, plural, says
+from ...wording import fmt_ends, plural, says
 from ..shared.outside import Outside, far_values, outside_charts
 from .base import DataCheck, with_role
 
@@ -154,7 +154,7 @@ class Outliers(DataCheck):
         if r.far:
             such = ":" if r.far == 1 else ", such as"
             return f"{plural(r.far, 'value')} far beyond the rest{such} {r.furthest}"
-        span = f"{fmt_value(r.low)} to {fmt_value(r.high)}"
+        span = " to ".join(fmt_ends([r.low, r.high], r.high - r.low))
         return f"{plural(r.values, 'extreme value')} outside {span}"
 
 

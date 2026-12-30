@@ -26,6 +26,15 @@ def test_out_of_range():
     assert res.status == "fail" and list(res.features) == ["a"]
 
 
+def test_a_narrow_range_has_two_different_ends():
+    """Within one city, all latitudes are 48.9 in three digits."""
+    rng = np.random.default_rng(0)
+    old = pd.DataFrame({"lat": rng.uniform(48.86, 48.94, 500)})
+    new = old.assign(lat=old["lat"].where(old.index > 99, 48.99))
+    res = vm.OutOfRange().run(vm.Dataset(new), vm.Dataset(old))
+    assert "known range of 48.86 to 48.94" in res.features["lat"][0][0]
+
+
 def test_only_values_that_are_far_off_are_certainly_broken():
     """A hot summer leaves the range of a winter, and cents for euros leave it far behind."""
     rng = np.random.default_rng(0)

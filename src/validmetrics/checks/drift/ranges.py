@@ -11,7 +11,7 @@ from ...calc.values import counted_from, float_type, long_start, rounding
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display.examples import Rows
 from ...errors import Unavailable
-from ...wording import fmt_value, says
+from ...wording import fmt_ends, fmt_value, says
 from ..shared.outside import Outside, far_values, outside_charts
 from .base import DriftCheck
 
@@ -112,4 +112,5 @@ class OutOfRange(DriftCheck):
         many = says(r.far, "value", "lie") + " far"
         if not r.far:
             many = f"{fmt_value(r.share, 'pct')} of values lie"
-        return f"{many} outside the known range of {fmt_value(r.low)} to {fmt_value(r.high)}"
+        span = " to ".join(fmt_ends([r.low, r.high], r.high - r.low))
+        return f"{many} outside the known range of {span}"
