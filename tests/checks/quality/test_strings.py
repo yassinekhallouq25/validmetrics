@@ -246,3 +246,44 @@ def test_the_chart_of_lengths():
     codes = [f"AB{i:04d}" for i in range(400)]
     res = vm.StringLengths().run(pd.DataFrame({"code": [*codes, *["AB12 and much more text"] * 2]}))
     assert np.asarray(res.rows).sum() == 2 and block(res, "Letters in each value of code")
+
+
+def _european(v: float) -> str:
+    return f"{v:,.2f}".translate(str.maketrans(",.", ".,"))
+
+
+@pytest.mark.parametrize(
+    "written, can_be_parsed",
+    [
+        (lambda i, v: f"${v:,.2f}", True),
+        (lambda i, v: f"-${v:,.2f}" if i % 9 == 0 else f"${v:,.2f}", True),
+        (lambda i, v: f"{v:,.2f}", True),
+        (lambda i, v: f"{v:.2f}%", True),
+        (lambda i, v: f"{_european(v)} €", True),
+        (lambda i, v: f"EUR {_european(v)}", True),
+        (lambda i, v: "unknown" if i % 50 == 0 else f"£{v:.2f}", True),
+        (lambda i, v: f"{v:.2f}%" if i % 2 else f"{v:.2f}", False),  # is it 0.12 or 12?
+        (lambda i, v: f"{_european(v)} €" if i % 2 else f"{v:.2f}", False),
+        (lambda i, v: f"${v:.2f}" if i % 2 else f"£{v:.2f}", False),
+        (lambda i, v: f"${v:.2f}" if i % 2 else f"USD {v:.2f}", True),
+        (lambda i, v: f"{v:.2f}%" if i % 2 else f"{v:,.2f}", False),
+        (lambda i, v: f"{i}%x", None),
+        (lambda i, v: f"{i % 5}0%", None),  # a few levels are categories
+    ],
+)
+def test_money_and_percentages(written, can_be_parsed):
+    """Read as text, each amount is a category of its own."""
+    v = np.random.default_rng(0).gamma(2, 900, 300).round(2)
+    df = pd.DataFrame({"price": [written(i, x) for i, x in enumerate(v)]})
+    res = vm.MixedTypes().run(ds(df, label=None))
+    if can_be_parsed is None:
+        assert res.status == "pass"
+        return
+    assert res.status == "warn" and "numbers in a way such as" in res.summary
+    assert bool(res.fix) == can_be_parsed
+    if res.fix:
+        scope = {"df": df.copy(), "pd": pd}
+        exec(res.fix, scope)
+        got = scope["df"]["price"]
+        assert np.allclose(got.abs()[got.notna()], v[got.notna()])
+        assert got.isna().sum() == df["price"].eq("unknown").sum()

@@ -278,7 +278,7 @@ Among numbers, `integrity_suite()` finds the few that are far beyond the rest of
 
 Among dates, it finds those that stand for a gap, such as 1900-01-01 or 0000-00-00, and slips such as the year 2204. Dates that a CSV file left as strings count as dates, and so do numbers such as 20240301, which data warehouses like.
 
-Among strings, it finds gaps written as 'N/A', one category spelled several ways, numbers mixed with words or stored as text in some rows only, values made only of symbols, broken characters and odd lengths.
+Among strings, it finds gaps written as 'N/A', one category spelled several ways, numbers mixed with words or stored as text in some rows only, amounts such as $1,234.50 that are only text, values made only of symbols, broken characters and odd lengths.
 
 All of this goes for the label too. A value such as 'none' can be a gap in one column and a category in another, beside 'mild' and 'severe'. The result tells you, and no code replaces it unless you name it: `vm.HiddenMissing(also=["none"])`.
 

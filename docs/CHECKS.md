@@ -75,6 +75,8 @@ In the label of a classification, and in a feature with up to 10 different value
 
 `LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away. A text is judged by numbers that describe it, such as its length. When at least 8 rows have the same text, it is also judged by which text it is.
 
+`MixedTypes` finds amounts with signs as well, such as $1,234.50, 12% or 1.234,50 €. Read as text, each of them is a category of its own. The code makes numbers of them, unless only some have a %, there are several currencies, or it isn't clear what a comma stands for.
+
 With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%. It goes by shares alone. Whether a class has enough rows to learn from is another question, and `smallest_count` tells how many the rarest one has.
 
 `ConflictingLabels` compares rows that have a label. With stored predictions, it also tells how many of them got another one than an equal row, among those that have a prediction.

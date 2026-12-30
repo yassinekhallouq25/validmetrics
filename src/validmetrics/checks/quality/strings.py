@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -67,13 +67,22 @@ def _repeats_header(df: pd.DataFrame) -> np.ndarray:
 # A number such as 12,50 or 1.234,50 or 1 234,50.
 COMMA = r"[-+]?(?:\d{1,3}(?:[\s.]\d{3})+|\d+),\d+"
 WITH_COMMA = "text, because of the comma"
+# A number such as $1,234.50, 12% or 1.234,50 €.
+_MONEY = r"(?:[$€£¥₹]|USD|EUR|GBP|CHF)"
+_SIGNED = rf"[-+]?(?:{_MONEY}\s*)?[-+]?%s(?:\s*(?:{_MONEY}|%%))?"
+POINT = _SIGNED % r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+SIGNED_COMMA = _SIGNED % COMMA.replace("[-+]?", "")
+SIGNS = r"[$€£¥₹%%\s%s]|USD|EUR|GBP|CHF"  # what to take out of them
+UNITS = (r"\$|USD", "€|EUR", "£|GBP", "¥", "₹", "CHF", "%")
+WITH_SIGN, WITH_BOTH = "text, because of the signs", "text, because of the signs and the comma"
+DRESSED = (WITH_COMMA, WITH_SIGN, WITH_BOTH)
 
 
 class _Mixed(NamedTuple):
     column: Any
     numbers: float  # share of the values that are numbers
     stored: str  # how the rarer values are stored when all are numbers: as 'text' or 'numbers'.
-    # Or WITH_COMMA
+    # Or one of DRESSED
     rarer: list  # the most common values of the rarer type
     lost: list  # the most common ones that would not survive if all became numbers
 
@@ -118,6 +127,12 @@ class MixedTypes(_StringCheck):
                     columns.append(_Mixed(c, share, WITH_COMMA, *common))
                     cells[c] = marked(odd.index, len(ctx.current))
                     continue
+            if t.nunique() > FEW and (way := self._signed(t, is_number)):
+                stored, odd, lost = way
+                common = (list(some.value_counts().index[:4]) for some in (odd, lost))
+                columns.append(_Mixed(c, share, stored, *common))
+                cells[c] = marked(odd.index, size)
+                continue
             if 0 < share < 1 and t.nunique() > FEW:  # with few, they are codes
                 odd = t[~is_number] if share >= 0.5 else t[is_number]
             elif as_number.any() and as_text.any():
@@ -132,6 +147,27 @@ class MixedTypes(_StringCheck):
         rows = Rows.with_cells(size, cells) if cells else None
         metrics = {"mixed_columns": len(columns), "header_rows": int(header.sum())}
         return Measured(metrics, rows, columns=columns, numeric=numeric)
+
+    @staticmethod
+    def _signed(t: pd.Series, is_number: pd.Series) -> Optional[tuple]:
+        """(how they are stored, those values, those that can't become numbers with the others) when
+        nearly all values are numbers and some have signs such as $, % or a comma for thousands."""
+        for stored, form in ((WITH_SIGN, POINT), (WITH_BOTH, SIGNED_COMMA)):
+            odd = t.str.fullmatch(form) & ~is_number
+            if not odd.any() or (odd | is_number).mean() < 0.95:
+                continue
+            # 12% is not 12 when others have no sign, and 1.5 is not 15 without its point.
+            part, point = t.str.contains("%", regex=False), t.str.contains(".", regex=False)
+            lost = ~odd & ~is_number & lost_as_numbers(t)
+            lost |= is_number & (part.any() | (stored == WITH_BOTH) & point)
+            if part[odd].any() and not part[odd].all():
+                lost |= odd
+            if sum(t[odd].str.contains(unit, regex=True).any() for unit in UNITS) > 1:
+                lost |= odd  # $5 is not £5
+            if not t[odd].str.contains(r"[^-+\d,]|,.*,", regex=True).any():
+                lost |= odd  # 1,200 alone can be 1200, and also 1.2
+            return stored, t[odd], t[lost]
+        return None
 
     @staticmethod
     def _changed(s: pd.Series, t: pd.Series) -> pd.Series:
@@ -163,11 +199,10 @@ class MixedTypes(_StringCheck):
         ]
         cols = [("Column", "feature"), ("Numeric share", "pct"), ("Unusual values", "str")]
         comma = sum(c.stored == WITH_COMMA for c in found.columns)
-        twice = sum(bool(c.stored) for c in found.columns) - comma
-        words = len(found.columns) - twice - comma
-        lossy = [
-            c for c in found.columns if (c.numbers >= 0.5 or c.stored == WITH_COMMA) and c.lost
-        ]
+        signed = [c for c in found.columns if c.stored in (WITH_SIGN, WITH_BOTH)]
+        twice = sum(bool(c.stored) for c in found.columns) - comma - len(signed)
+        words = len(found.columns) - twice - comma - len(signed)
+        lossy = [c for c in found.columns if (c.numbers >= 0.5 or c.stored in DRESSED) and c.lost]
         such = ", ".join(f"{c.column} ({c.lost[0]!r})" for c in lossy)
         note = f"There is no code for what would lose values as numbers: {such}."
         return Shown(
@@ -177,6 +212,10 @@ class MixedTypes(_StringCheck):
                 f"{says(twice, 'column', 'store')} some numbers as text." if twice else "",
                 f"{says(comma, 'column', 'write')} numbers with a comma, so they are only text."
                 if comma
+                else "",
+                f"{says(len(signed), 'column', 'write')} numbers in a way such as "
+                f"{signed[0].rarer[0]}, so they are only text."
+                if signed
                 else "",
             ],
             [B.table("Mixed columns", cols, rows, note if lossy else "")],
@@ -192,6 +231,8 @@ class MixedTypes(_StringCheck):
     def _note(c: _Mixed, values: str) -> str:
         if c.stored == WITH_COMMA:
             return f"Numbers with a comma are only text, such as {', '.join(c.rarer)}"
+        if c.stored in DRESSED:
+            return f"Numbers with signs are only text, such as {', '.join(c.rarer)}"
         what = "Stores some numbers as text" if c.stored else "Mixes numbers and words"
         return f"{what}, such as {values}"
 
@@ -199,8 +240,13 @@ class MixedTypes(_StringCheck):
     def _parsed(c: _Mixed) -> str:
         """Code that makes the column all numbers, when nothing gets lost."""
         one = f"df[{source(c.column)}]"
-        if c.stored == WITH_COMMA and not c.lost:
-            plain = f'{one}.astype(str).str.replace(r"[\\s.]", "", regex=True)'
+        if c.stored == WITH_SIGN and not c.lost:
+            signs = SIGNS % ","
+            plain = f'{one}.astype(str).str.replace(r"{signs}", "", regex=True)'
+            return f'{one} = pd.to_numeric({plain}, errors="coerce")'
+        if c.stored in (WITH_COMMA, WITH_BOTH) and not c.lost:
+            signs = r"[\s.]" if c.stored == WITH_COMMA else SIGNS % "."
+            plain = f'{one}.astype(str).str.replace(r"{signs}", "", regex=True)'
             return f'{one} = pd.to_numeric({plain}.str.replace(",", "."), errors="coerce")'
         return "" if c.lost else f'{one} = pd.to_numeric({one}, errors="coerce")'
 
