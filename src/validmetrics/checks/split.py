@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 
 from ..calc.dates import on_one_clock
-from ..calc.kinds import DATE
-from ..calc.rows import mixed_up, most_by_chance, row_keys
+from ..calc.kinds import CAT, DATE, NUM
+from ..calc.rows import mixed_up, most_by_chance, near_copies, row_keys
 from ..calc.values import as_str, is_number, with_places
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, no_more_than_chance
 from ..display import blocks as B
@@ -77,7 +77,10 @@ class RowOverlap(SplitCheck):
     labels = {
         "overlap_share": ("Share of current rows also in the reference", "pct"),
         "overlap_rows": ("Shared rows", "int"),
+        "near_overlap_share": ("Share of current rows nearly equal to one there", "pct"),
+        "near_overlap_rows": ("Nearly equal rows", "int"),
     }
+    MOST = 20000  # rows to look for nearly equal ones in
 
     def default_conditions(self, found):
         # What chance explains is only known roughly, so where some rows are equal anyway, a few
@@ -86,6 +89,7 @@ class RowOverlap(SplitCheck):
         return [
             Condition("overlap_share", no_more_than_chance(spare), WARN),
             Condition("overlap_share", no_more_than_chance(0.05), FAIL),
+            Condition("near_overlap_share", no_more_than_chance(0.01), WARN),
         ]
 
     def measure(self, ctx):
@@ -99,12 +103,32 @@ class RowOverlap(SplitCheck):
         shared = np.flatnonzero([key in first for key in now])
         n, size = len(shared), len(now)
         metrics = {"overlap_share": n / size, "overlap_rows": n}
-        if not n:
+        near, looked_at = self._near(ctx, cols, marked(shared, size))
+        close = int((near >= 0).sum())
+        metrics.update({"near_overlap_share": close / looked_at, "near_overlap_rows": close})
+        if not n and not close:
             return Measured(metrics)
-        metrics["chance.overlap_share"] = self._chance(ctx, cols, before)
+        if n:
+            metrics["chance.overlap_share"] = self._chance(ctx, cols, before)
         names = ctx.reference.df.index
-        twins = {"Same as reference row": lambda at: row_names(names, [first[k] for k in now[at]])}
-        return Measured(metrics, Rows(marked(shared, size), beside=twins))
+
+        def twin(at):
+            return row_names(names, [first.get(now[i], near[i]) for i in np.atleast_1d(at)])
+
+        rows = Rows(marked(shared, size) | (near >= 0), beside={"Same as reference row": twin})
+        return Measured(metrics, rows)
+
+    def _near(self, ctx, cols: list, shared: np.ndarray) -> tuple:
+        """(for each row, the place of a nearly equal one in the reference or -1, how many rows
+        were looked at). Those that are equal are not among them."""
+        size, out = len(shared), np.full(len(shared), -1)
+        rows = np.random.default_rng(ctx.seed).permutation(size)[: self.MOST]
+        cols = [c for c in cols if ctx.kinds[c] in (NUM, CAT)]
+        look = rows[~shared[rows]]
+        if len(cols) and len(look):
+            now, before = ctx.current.df[cols].iloc[look], ctx.reference.df[cols]
+            out[look] = near_copies(now, before, ctx.kinds)
+        return out, len(rows)
 
     @staticmethod
     def _chance(ctx, cols: list, before: np.ndarray) -> float:
@@ -127,12 +151,21 @@ class RowOverlap(SplitCheck):
 
     def show(self, found):
         metrics = found.metrics
+        close = metrics["near_overlap_rows"]
+        are = "is" if close == 1 else "are"
         if not metrics["overlap_rows"]:
-            return Shown("No shared rows.")
+            if not close:
+                return Shown("No shared rows.")
+            near = f"{plural(close, 'row')} {are} nearly the same as one of the reference."
+            return Shown(near, rows="Nearly equal rows", fix="df = df[~{rows}]")
         many = says(metrics["overlap_rows"], "row", "appear")
         chance = metrics["overlap_share"] <= metrics["chance.overlap_share"]
         return Shown(
-            [f"{many} on both sides, comparing features only.", BY_CHANCE if chance else ""],
+            [
+                f"{many} on both sides, comparing features only.",
+                BY_CHANCE if chance else "",
+                f"{plural(close, 'more row')} {are} nearly the same." if close else "",
+            ],
             rows="Rows that are on both sides",
             fix="df = df[~{rows}]",
         )

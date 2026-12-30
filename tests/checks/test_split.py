@@ -40,7 +40,7 @@ def test_rows_on_both_sides_by_chance():
 def test_a_few_more_equal_rows_than_chance_explains():
     """Of 20 real tables cut in two at random, 5 were blamed for up to a point more than that."""
     found = vm.core.Measured({"overlap_share": 0.049, "chance.overlap_share": 0.043})
-    warn, fail = vm.RowOverlap().default_conditions(found)
+    warn, fail, _ = vm.RowOverlap().default_conditions(found)
     assert warn.op.bounds(found.metrics, "overlap_share") == (None, pytest.approx(0.053))
     assert fail.op.bounds(found.metrics, "overlap_share") == (None, pytest.approx(0.093))
     none = vm.core.Measured({"overlap_share": 0.001})
@@ -152,3 +152,21 @@ def test_numeric_text_overlap_preserves_exact_values(value, text, same):
         assert result.metrics["overlap_rows"] == (200 if same else 0)
         if not same:
             assert result.status == "pass" and not result.fix
+
+
+def test_rows_that_are_nearly_equal():
+    """Such as after rounding, or after a trip through another file format."""
+    rng = np.random.default_rng(0)
+    ref = pd.DataFrame(rng.normal(50, 9, (800, 3)), columns=list("abc"))
+    ref["g"] = rng.choice(["x", "y"], 800)
+    cur = pd.DataFrame(rng.normal(50, 9, (400, 3)), columns=list("abc")).assign(g="x")
+    assert vm.RowOverlap().run(vm.Dataset(cur), vm.Dataset(ref)).status == "pass"
+    copies = ref[:40].copy()
+    copies[["a", "b", "c"]] = copies[["a", "b", "c"]].round(3)
+    now = pd.concat([cur, copies], ignore_index=True)
+    res = vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(ref))
+    assert res.status == "warn" and res.metrics["overlap_rows"] == 0
+    assert list(np.flatnonzero(res.rows)) == list(range(400, 440))
+    assert "40 rows are nearly the same" in res.summary
+    now.loc[now.index[400:], "g"] = "z"  # another category is another row
+    assert vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(ref)).status == "pass"

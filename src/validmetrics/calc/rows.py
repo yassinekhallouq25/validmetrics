@@ -6,9 +6,11 @@ from typing import Sequence
 
 import numpy as np
 import pandas as pd
+from scipy.spatial import cKDTree
 
 from .dates import seconds, timestamps
-from .values import EXACT, categories, is_number, names_of_numbers
+from .kinds import NUM
+from .values import EXACT, categories, is_number, names_of_numbers, numbers
 
 
 def row_keys(df: pd.DataFrame, dates: Sequence = (), numbers: Sequence = ()) -> pd.Series:
@@ -41,6 +43,31 @@ def row_keys(df: pd.DataFrame, dates: Sequence = (), numbers: Sequence = ()) -> 
         more = pd.util.hash_pandas_object(pd.DataFrame({0: lost, 1: i}), index=False).to_numpy()
         keys = keys.where(lost == 0, keys ^ more)
     return keys
+
+
+def near_copies(now: pd.DataFrame, before: pd.DataFrame, kinds: dict) -> np.ndarray:
+    """For each row of ``now``, the position of a row in ``before`` that is nearly the same, or -1:
+    all categories are equal, and no number is off by more than a thousandth of its spread."""
+    none, near = np.full(len(now), -1), []
+    many = 0
+    for c in now:
+        if kinds[c] != NUM:
+            code = pd.factorize(pd.concat([categories(before[c]), categories(now[c])]))[0]
+            near.append(code * 10.0)
+            continue
+        v = np.concatenate([numbers(before[c]), numbers(now[c])])
+        there = np.isfinite(v)
+        spread = np.subtract(*np.quantile(v[there], [0.84, 0.16])) / 2 if there.any() else 0
+        spread = spread or (v[there].std() if there.any() else 0) or 1.0
+        many += len(np.unique(v[there][:2000])) > 50
+        v = np.clip(np.where(there, v, 0) / spread, -1e9, 1e9)
+        near += [v, np.where(there, 0.0, 10.0)] if not there.all() else [v]
+    if many < 2:
+        return none  # too few different rows to call any of them a copy
+    table = np.column_stack(near)
+    tree = cKDTree(table[: len(before)])
+    far, at = tree.query(table[len(before) :], distance_upper_bound=1e-3, p=np.inf)
+    return np.where(np.isfinite(far), at, -1)
 
 
 def _lost_by_float(s: pd.Series, rounded: np.ndarray) -> np.ndarray:
