@@ -28,7 +28,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `HiddenMissing` | Are gaps hidden behind values such as 'N/A', -999, 1900-01-01 or infinity? | Columns affected: warns if it is not 0 |
 | `FilledGaps` | Does one value stand out in a column where all others are nearly unique? | Columns with a value that looks filled in: warns if it is not 0 |
 | `DuplicateRows` | Are the same rows counted more than once? | Share of duplicate rows: warns above 0.5%, fails above 10% |
-| `RepeatedIds` | Does an ID stand for more than one row? | Rows that repeat an earlier ID: warns if it is not 0 |
+| `RepeatedIds` | Does an ID stand for more than one row? | Rows that repeat an earlier ID: warns if it is not 0; Rows with a repeated ID where a date is missing: warns if it is not 0 |
 | `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
 | `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
 | `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
@@ -73,7 +73,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `FilledGaps` only judges columns where hardly any two rows are equal. One value has to be in 1% of the rows, and eight times as common as the next one. Zero, the lowest and the highest value are left alone, because many rows can really have those, such as an income of 0. So it misses gaps that were filled with these. `ValueSpikes` sees them when they are new.
 
-`RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged.
+`RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When a date is missing, nobody can tell, and the check warns about that too. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged. For a key that has to be unique, whatever the date: `vm.RepeatedIds(strict=True)`. It fails for any repeated or missing ID. There is code to remove rows only when they are equal to the earlier one in every column.
 
 `BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. A rule that you know is safer in `RowRules`. It looks at the first 25 columns of numbers.
 

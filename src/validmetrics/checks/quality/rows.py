@@ -7,7 +7,7 @@ import pandas as pd
 from scipy import stats as sps
 from sklearn.ensemble import IsolationForest
 
-from ...calc.dates import seconds
+from ...calc.dates import timestamps
 from ...calc.encode import encode
 from ...calc.rows import mixed_up, most_by_chance, row_keys
 from ...calc.values import as_str, with_places
@@ -85,10 +85,15 @@ class DuplicateRows(DataCheck):
             note="Number of distinct rows at each repeat count.",
         )
         fix = "df = df.drop_duplicates()" if found.whole else "df = df[~{rows}]"
+        if metrics["duplicate_share"] <= metrics["chance.duplicate_share"]:
+            fix = ""  # they are most likely different cases
         return Shown(said, [chart], rows="Rows that repeat an earlier one", fix=fix)
 
 
 class RepeatedIds(DataCheck):
+    """With a date column, a customer can come back on another day, and when most IDs have several
+    rows, they are meant to. ``strict=True`` allows one row for each ID, whatever its date."""
+
     name = "Repeated IDs"
     aka = "duplicate keys, primary key, unique index"
     question = "Does an ID stand for more than one row?"
@@ -101,11 +106,21 @@ class RepeatedIds(DataCheck):
     labels = {
         "repeated_id_rows": ("Rows that repeat an earlier ID", "int"),
         "repeated_id_share": ("Share of rows that repeat an earlier ID", "pct"),
+        "undated_id_rows": ("Rows with a repeated ID where a date is missing", "int"),
+        "all_id_rows": ("Rows that repeat an earlier ID, on any date", "int"),
+        "missing_ids": ("Rows without an ID", "int"),
     }
     MANY = 0.3  # of the rows. With more, an ID is meant to have several
 
+    def __init__(self, strict: bool = False):
+        super().__init__()
+        self.strict = strict
+
     def default_conditions(self, found):
-        return [] if found.usual else [Condition("repeated_id_rows", eq(0), WARN)]
+        if self.strict:
+            return [Condition(k, eq(0), FAIL) for k in ("repeated_id_rows", "missing_ids")]
+        both = "repeated_id_rows", "undated_id_rows"
+        return [] if found.usual else [Condition(k, eq(0), WARN) for k in both]
 
     def measure(self, ctx):
         ds = ctx.current
@@ -113,39 +128,65 @@ class RepeatedIds(DataCheck):
         if ids.empty:
             raise Unavailable("No row has an ID")
         key = pd.DataFrame({"id": as_str(ids.astype(object))}, index=ids.index)
-        if ds.datetime is not None:  # a customer can come back on another day
-            key["when"] = seconds(ds.df[ds.datetime]).to_numpy()[ids.index]
-        again, any_id = key.duplicated(), key["id"].duplicated()
+        any_id, dated = key["id"].duplicated(), ds.datetime is not None and not self.strict
+        undated = pd.Series(False, key.index)
+        if dated:
+            when = timestamps(ds.df[ds.datetime]).dt.tz_convert("UTC")
+            key["when"] = when.set_axis(np.arange(len(ds)))[ids.index]
+            # A date that is missing is not the same as another one that is missing.
+            undated = key["when"].isna() & key["id"].duplicated(keep=False)
+        again = key.duplicated() & ~undated
         first = pd.Series(key.index, key.index).groupby([key[c] for c in key], dropna=False)
         place = np.zeros(len(ds), dtype=int)
         place[key.index] = first.transform("first")
-        n, usual = int(again.sum()), bool(any_id.mean() > self.MANY)
+        n, usual = int(again.sum()), not self.strict and bool(any_id.mean() > self.MANY)
         beside = {"Same ID as row": lambda at: row_names(ds.df.index, place[at])}
-        rows = Rows(marked(key.index[again], len(ds)), first=[ds.index], beside=beside)
+        hit = key.index[again] if n else key.index[undated]
+        rows = Rows(marked(hit, len(ds)), first=[ds.index], beside=beside if n else {})
+        metrics = {
+            "repeated_id_rows": n,
+            "repeated_id_share": n / len(ids),
+            "undated_id_rows": int(undated.sum()),
+            "all_id_rows": int(any_id.sum()),
+            "missing_ids": len(ds) - len(ids),
+        }
         return Measured(
-            {"repeated_id_rows": n, "repeated_id_share": n / len(ids)},
-            rows if n and not usual else None,
+            metrics,
+            rows if len(hit) and not usual else None,
             usual=usual,
-            dated=ds.datetime is not None,
-            later=int(any_id.sum()) - n,
+            dated=dated,
+            later=int((any_id & ~again & ~undated).sum()),
             no_id=len(ds) - len(ids),
+            copies=n > 0 and self._are_copies(ds, key.index[again], place),
         )
+
+    @staticmethod
+    def _are_copies(ds, again, place: np.ndarray) -> bool:
+        """Whether each of them is equal to the earlier row in all columns."""
+        whole = row_keys(ds.df).to_numpy()
+        return bool((whole[again] == whole[place[again]]).all())
 
     def show(self, found):
         n, lost = found.metrics["repeated_id_rows"], not_counted(found.no_id, "ID")
         if found.usual:
             share = "Most IDs have several rows, so they don't have to be unique here."
             return Shown([share, lost])
-        same = " with the same date" if found.dated else ""
-        summary = "Every ID has one row."
+        same, undated = " with the same date" if found.dated else "", ""
+        summary = "" if found.metrics["undated_id_rows"] else "Every ID has one row."
         if n:
             summary = f"{says(n, 'row', 'repeat')} an earlier ID{same}."
+            if not found.copies:
+                summary += " Their other columns differ, so look which one is right."
         elif found.later:
             back = says(found.later, "row", "have")
             summary = f"{back} the ID of an earlier one, with another date. That is fine for a "
             summary += "customer who came back, and wrong for the number of an order."
-        fix = "df = df[~{rows}]" if n else ""
-        return Shown([summary, lost], rows="Rows that repeat an earlier ID", fix=fix)
+        if found.metrics["undated_id_rows"]:
+            many = says(found.metrics["undated_id_rows"], "row", "have")
+            undated = f"{many} a repeated ID and no date, so nobody can tell if they are the same."
+        fix = "df = df[~{rows}]" if found.copies else ""  # only then nothing gets lost
+        title = "Rows that repeat an earlier ID" if n else "Rows with a repeated ID and no date"
+        return Shown([summary, undated, lost], rows=title, fix=fix)
 
 
 class UnusualRows(DataCheck):

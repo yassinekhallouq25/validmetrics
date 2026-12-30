@@ -97,3 +97,46 @@ def test_an_id_with_two_rows():
     assert several.status == "info" and "don't have to be unique" in several.summary
     gaps = df.assign(id=df["id"].where(df.index >= 70))  # a missing ID repeats nothing
     assert vm.RepeatedIds().run(vm.Dataset(gaps, **plain)).metrics["repeated_id_rows"] == 0
+
+
+def test_the_same_id_at_nearly_the_same_time():
+    """A float of seconds can't tell two such times apart."""
+    first = pd.Timestamp("2024-01-01 00:00:00.000000100")
+    when = pd.Series([first, first + pd.Timedelta(1, "ns")] * 10)
+    df = pd.DataFrame({"id": np.repeat(np.arange(10), 2), "when": when, "a": range(20)})
+    df = pd.concat([df, df.assign(id=df.index + 100)] * 1, ignore_index=True)
+    df = pd.concat([df, df[20:].assign(id=lambda d: d["id"] + 100)], ignore_index=True)
+    res = vm.RepeatedIds().run(vm.Dataset(df, index="id", datetime="when"))
+    assert res.status == "pass" and res.metrics["repeated_id_rows"] == 0
+    assert res.metrics["all_id_rows"] == 10
+
+
+def test_two_missing_dates_are_not_the_same_date():
+    df = pd.DataFrame({"id": np.arange(100), "a": np.arange(100)})
+    df["when"] = pd.date_range("2024-01-01", periods=100)
+    df.loc[1, "id"], df.loc[:1, "when"] = 0, pd.NaT
+    res = vm.RepeatedIds().run(vm.Dataset(df, index="id", datetime="when"))
+    assert res.metrics["repeated_id_rows"] == 0 and res.metrics["undated_id_rows"] == 2
+    assert res.status == "warn" and not res.fix and "nobody can tell" in res.summary
+
+
+def test_only_copies_can_go():
+    """Two rows with one ID and other values: nobody knows which one is right."""
+    df = pd.DataFrame({"id": np.arange(100), "a": np.arange(100)})
+    df.loc[1] = df.loc[0]
+    assert vm.RepeatedIds().run(vm.Dataset(df, index="id")).fix
+    df.loc[1, "a"] = 77
+    res = vm.RepeatedIds().run(vm.Dataset(df, index="id"))
+    assert res.status == "warn" and not res.fix and "look which one is right" in res.summary
+
+
+def test_a_strict_key():
+    df = pd.DataFrame({"id": np.arange(100) // 2, "when": pd.date_range("2024", periods=100)})
+    roles = {"index": "id", "datetime": "when"}
+    df["a"] = 1.0
+    assert vm.RepeatedIds().run(vm.Dataset(df, **roles)).status == "info"
+    res = vm.RepeatedIds(strict=True).run(vm.Dataset(df, **roles))
+    assert res.status == "fail" and res.metrics["repeated_id_rows"] == 50
+    gap = df.assign(id=pd.Series(np.arange(100.0)).where(df.index > 0))
+    res = vm.RepeatedIds(strict=True).run(vm.Dataset(gap, **roles))
+    assert res.status == "fail" and res.metrics["missing_ids"] == 1
