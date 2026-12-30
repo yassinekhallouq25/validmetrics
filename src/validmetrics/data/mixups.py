@@ -163,6 +163,17 @@ def about_swapped_sides(sides: dict) -> list:
     ]
 
 
+def counts_rows(s: pd.Series, name) -> bool:
+    """Whether a column holds the numbers of the rows. When pandas made up its name, they can be in
+    any order."""
+    if not pt.is_integer_dtype(s) or s.isna().any():
+        return False
+    if str(name).startswith("Unnamed: "):
+        return bool(s.is_unique)
+    v = s.to_numpy(dtype=float)
+    return bool(v[0] in (0, 1) and (np.diff(v) == 1).all())
+
+
 def about_one_class_twice(values: pd.Series) -> str:
     """What to say when a label has two values with the same name, such as 1 and '1'."""
     try:

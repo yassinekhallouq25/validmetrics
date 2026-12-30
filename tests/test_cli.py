@@ -117,20 +117,33 @@ def test_cli_makes_the_folders_it_writes_to(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    "ending,sep,said",
+    "name,how",
     [
-        ("csv", ";", "a semicolon between its columns. Save it with a comma"),
-        ("csv", "\t", "a tab between its columns. Save it with a comma"),
-        ("tsv", ",", "a comma between its columns. Save it with a tab"),
+        ("data.csv", {"sep": ";", "decimal": ","}),  # from Excel in most of Europe
+        ("data.csv", {"sep": ";", "decimal": ",", "encoding": "cp1252"}),
+        ("data.csv", {"sep": ";"}),
+        ("data.csv", {"sep": "\t"}),
+        ("data.tsv", {"sep": ","}),
+        ("data.csv.gz", {}),
+        ("data.tsv.zip", {"sep": "\t"}),
+        ("data.txt", {"sep": "\t", "encoding": "utf-16"}),  # "Unicode text" from Excel
+        ("data.csv", {"index": True}),  # with the index of pandas, which only counts the rows
     ],
 )
-def test_cli_says_when_a_file_has_another_separator(ending, sep, said, tmp_path, capsys):
-    path = tmp_path / f"data.{ending}"
-    frame01().to_csv(path, index=False, sep=sep, decimal="," if sep == ";" else ".")
-    assert main(["run", "--current", str(path), "--label", "y"]) == 2
-    assert said in capsys.readouterr().err
-    frame01()[["a"]].to_csv(path, index=False)  # one column alone is fine
-    assert main(["run", "--current", str(path), "--suite", "integrity"]) == 0
+def test_cli_reads_a_file_however_it_was_saved(name, how, tmp_path, capsys):
+    def found(path):
+        assert main(["run", "--current", str(path), "--label", "y", "--json", out]) == 0
+        said = json.loads(Path(out).read_text(encoding="utf-8"))["checks"]
+        return [(c["id"], c["status"], c["summary"]) for c in said if c["id"] != "PredictionSpeed"]
+
+    out, plain, other = str(tmp_path / "out.json"), tmp_path / "plain.csv", tmp_path / name
+    table = frame01(1200).rename(columns={"c": "café"})
+    table.to_csv(plain, index=False)
+    table.to_csv(other, **{"index": False, **how})
+    assert found(other) == found(plain)
+    assert ("read as Windows-1252" in capsys.readouterr().err) == (how.get("encoding") == "cp1252")
+    frame01()[["a"]].to_csv(plain, index=False)  # one column alone is fine
+    assert main(["run", "--current", str(plain), "--suite", "integrity"]) == 0
 
 
 @pytest.mark.parametrize("ending", ["csv", "tsv"])

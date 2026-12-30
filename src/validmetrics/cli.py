@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 import warnings
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -17,14 +18,16 @@ import pandas as pd
 from .calc.storage import with_columns
 from .calc.values import EXACT
 from .data import Dataset
+from .data.mixups import counts_rows
 from .monitoring import Dashboard, Monitor, Reference
 from .monitoring.monitor import overdue
 from .report import History, ValidationFailed
 from .suites import SUITES
 from .version import __version__
 
-SEPARATORS = {",": "a comma", ";": "a semicolon", "\t": "a tab", "|": "a vertical bar"}
+SEPARATORS = (",", ";", "\t", "|")
 SEPARATED = {".csv": ",", ".tsv": "\t", ".txt": ","}
+PACKED = (".gz", ".bz2", ".xz", ".zip")  # what pandas unpacks by itself
 # What pandas takes for a gap in a file.
 GAPS = {
     *("", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN"),
@@ -206,7 +209,7 @@ def _monitor(a) -> int:
     # As in the reference, because every batch has to be read the same way.
     known = monitor.reference.dataset
     answers = [known.label, known.prediction, *known.proba_columns, known.datetime]
-    batch = _File(a.current).table(answers, known.df)
+    batch = _File(a.current, known.df.columns).table(answers, known.df)
     result = monitor.check(batch, at=a.at, about=_remembered(a.about))
     print(result.message())
     if a.html:
@@ -344,11 +347,16 @@ def _written(s: pd.Series) -> tuple:
 class _File:
     """A file with data, and how its cells are written when it is one of texts."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, known=()):
+        """known: columns to keep, whatever they are"""
         self.df, self.texts = _read(path), None
-        ext = Path(path).suffix.lower()
-        if ext in SEPARATED:
-            self.texts = pd.read_csv(path, sep=SEPARATED[ext], dtype=str, keep_default_na=False)
+        if _ending(path) in SEPARATED:
+            self.texts = pd.read_csv(path, **_layout(path), dtype=str, keep_default_na=False)
+            # pandas writes its index into a CSV file as a first column without a name.
+            first = self.df.columns[0]
+            made_up = str(first).startswith("Unnamed: ") and first not in known
+            if made_up and counts_rows(self.df[first], first):
+                self.df = self.df.drop(columns=first)
 
     def codes(self, but: list) -> _Codes:
         return _Codes.of(self.df if self.texts is None else self.texts, but)
@@ -378,10 +386,16 @@ class _File:
         return with_columns(self.df, new)
 
 
+def _ending(path: str) -> str:
+    """Such as .csv, also for data.csv.gz."""
+    name = Path(path)
+    return Path(name.stem if name.suffix.lower() in PACKED else name).suffix.lower()
+
+
 def _read(path: str) -> pd.DataFrame:
-    ext = Path(path).suffix.lower()
+    ext = _ending(path)
     if ext in SEPARATED:
-        return _read_text(path, SEPARATED[ext])
+        return _read_text(path)
     if ext in (".parquet", ".pq"):
         try:
             return pd.read_parquet(path)
@@ -392,20 +406,58 @@ def _read(path: str) -> pd.DataFrame:
     raise ValueError(f"Can't read {path}: use CSV, TSV, Parquet, JSON or JSONL")
 
 
-def _read_text(path: str, sep: str) -> pd.DataFrame:
-    first = dict(sep=sep, header=None, nrows=1, dtype=str, keep_default_na=False)
-    names = [*pd.read_csv(path, **first).iloc[0]]
+@lru_cache(maxsize=8)
+def _known_layout(path: str, changed: int) -> dict:
+    """How a file of text is written, as ``pd.read_csv`` wants to know it. ``changed`` is when the
+    file was, so that a new one is looked at again."""
+    how = {"encoding": "utf-8", "sep": SEPARATED[_ending(path)]}
+    try:
+        _split_by(path, how)
+        for _ in pd.read_csv(path, **how, dtype=str, chunksize=100_000):
+            pass
+    except UnicodeError:  # Excel writes this on Windows in Western Europe
+        how["encoding"] = "cp1252"
+        if str(_names(path, how)[0]).startswith(("ÿþ", "þÿ")):  # and this as "Unicode text"
+            how["encoding"] = "utf-16"
+        else:
+            _say(f"{path} is not in UTF-8, so it was read as Windows-1252")
+        _split_by(path, how)
+    if how["sep"] == ";":
+        cells = pd.read_csv(path, **how, dtype=str, nrows=10_000).stack()
+        if cells.str.fullmatch(r"-?\d+,\d+").sum() > cells.str.fullmatch(r"-?\d+\.\d+").sum():
+            how["decimal"] = ","
+    return how
+
+
+def _layout(path: str) -> dict:
+    return _known_layout(path, Path(path).stat().st_mtime_ns)
+
+
+def _split_by(path: str, how: dict):
+    """Another sign between the columns, when the first line has only that. Excel writes a semicolon
+    where 1.5 is 1,5."""
+    names = _names(path, how)
     other = next((char for char in SEPARATORS if char in names[0]), None)
-    if len(names) == 1 and other:  # Excel writes a semicolon where 1.5 is 1,5
-        found, wanted = SEPARATORS[other], SEPARATORS[sep]
-        raise ValueError(f"{path} has {found} between its columns. Save it with {wanted}")
+    if len(names) == 1 and other:
+        how["sep"] = other
+
+
+def _names(path: str, how: dict) -> list:
+    """What is in the first line."""
+    first = dict(header=None, nrows=1, dtype=str, keep_default_na=False)
+    return [*pd.read_csv(path, **how, **first).iloc[0]]
+
+
+def _read_text(path: str) -> pd.DataFrame:
+    how = _layout(path)
+    names = _names(path, how)
     twice = next((name for name in names if name and names.count(name) > 1), None)
     if twice:  # pandas would call the second one "label.1", and the first one would count
         raise ValueError(f"{path} has more than one column called {twice!r}. Rename them")
-    df = pd.read_csv(path, sep=sep)
+    df = pd.read_csv(path, **how)
     long = [c for c in df if df[c].dtype == float and (df[c].abs() >= EXACT).any()]
     if long:  # with one gap, pandas makes floats of long IDs, which don't know their last digits
-        texts = pd.read_csv(path, sep=sep, dtype=str)
+        texts = pd.read_csv(path, **how, dtype=str)
         df = with_columns(df, {c: _whole(texts[c]) for c in long})
     return df
 

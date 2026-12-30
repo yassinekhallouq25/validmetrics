@@ -349,7 +349,7 @@ validmetrics history runs --html trends.html
 validmetrics dashboard --history runs
 ```
 
-If the command isn't found, use `python -m validmetrics`.
+It reads CSV, TSV, Parquet and JSON files, and text files packed as `.gz`, `.bz2`, `.xz` or `.zip`. A semicolon or a tab between the columns, a decimal comma and the other ways in which Excel saves a text are recognised. If the command isn't found, use `python -m validmetrics`.
 
 In a CSV file, codes stay as they are written. `01234` is not the number 1234, and `NA` is Namibia or North America where all others are short codes in capitals, such as `DE` and `US`. Anywhere else, and in the label, the predictions and the dates, `NA` is a gap.
 
