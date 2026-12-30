@@ -217,16 +217,38 @@ def ranking(y: np.ndarray, proba: np.ndarray, classes: list) -> tuple:
     return found.get("roc_auc"), found.get("noise.roc_auc")
 
 
+def _right_side(yes: np.ndarray, p: np.ndarray) -> tuple:
+    """For each row, the share of the other class that it is on the right side of: (those of the
+    rows that have the class, those of all others). The average of either is the ROC AUC."""
+    a, b = p[yes], p[~yes]
+    ranks = sps.rankdata(np.concatenate([a, b]))
+    of_yes = (ranks[: len(a)] - sps.rankdata(a)) / len(b)
+    return of_yes, 1 - (ranks[len(a) :] - sps.rankdata(b)) / len(a)
+
+
 def auc_noise(yes: np.ndarray, p: np.ndarray) -> float:
     """Standard error of the ROC AUC (DeLong): how much it would vary between such samples."""
-    a, b = p[yes], p[~yes]
-    if min(len(a), len(b)) < 2:
+    if min(yes.sum(), (~yes).sum()) < 2:
         return 0.5  # one row of a class can be anywhere
-    ranks = sps.rankdata(np.concatenate([a, b]))
-    # For each row, the share of the other side that it is on the right side of.
-    of_yes = (ranks[: len(a)] - sps.rankdata(a)) / len(b)
-    of_no = 1 - (ranks[len(a) :] - sps.rankdata(b)) / len(a)
-    return float(np.sqrt(of_yes.var(ddof=1) / len(a) + of_no.var(ddof=1) / len(b)))
+    return float(np.sqrt(sum(v.var(ddof=1) / len(v) for v in _right_side(yes, p))))
+
+
+def better_order(y: np.ndarray, mine: np.ndarray, other: np.ndarray, classes: list) -> tuple:
+    """(ROC AUC of these probabilities, that of others for the same rows, how sure it is that the
+    first is higher). Luck that both share cancels out. None each when there is nothing to rank."""
+    hits = _of_each_class(y.astype(str), classes)
+    drawn = [1] if len(classes) == 2 else range(len(classes))
+    found = []
+    for k in (k for k in drawn if min(hits[:, k].sum(), (~hits[:, k]).sum()) > 1):
+        a, b = (_right_side(hits[:, k], p[:, k]) for p in (mine, other))
+        noise = sum((x - z).var(ddof=1) / len(x) for x, z in zip(a, b)) ** 0.5
+        found.append((a[0].mean(), b[0].mean(), noise))
+    if not found:
+        return None, None, None
+    ours, theirs, noise = np.mean(found, axis=0)
+    lead = float(ours - theirs)
+    sure = float(sps.norm.cdf(lead / noise)) if noise else 0.5 * (1 + float(np.sign(lead)))
+    return float(ours), float(theirs), sure
 
 
 def _rates(yes: np.ndarray, said: np.ndarray) -> dict:

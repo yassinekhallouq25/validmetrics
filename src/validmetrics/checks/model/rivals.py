@@ -13,6 +13,7 @@ from ...calc.encode import Unit, encode
 from ...calc.scores import (
     Chances,
     Scored,
+    better_order,
     by_your_function,
     classification_scores,
     codes,
@@ -26,6 +27,7 @@ from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
 from ...wording import fmt_value, plural
+from ..shared.heart import chances_of
 from .base import ModelCheck
 from .scoring import rows_used
 
@@ -51,15 +53,27 @@ class BaselineComparison(ModelCheck):
         "best_simple_score": ("Score of the best simple model", "num"),
         "certainty": ("Certainty that your model is better", "pct"),
         "constant": ("Always giving the same answer", "num"),
+        "roc_auc": ("ROC AUC of your model", "score"),
+        "tree_roc_auc": ("ROC AUC of the small tree", "score"),
+        "order_certainty": ("Certainty that your probabilities rank rows better", "pct"),
     }
 
     def default_conditions(self, found):
-        limits = [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.1), FAIL)]
+        limits = [Condition("certainty", gte(0.9), WARN)]
+        if not self._ranks_better(found.metrics):
+            limits.append(Condition("certainty", gte(0.1), FAIL))
         return limits + self._on_most_rows(found, limits)
+
+    @staticmethod
+    def _ranks_better(metrics: dict) -> bool:
+        """Whether the probabilities tell more than those of a small tree. Of a rare class, hardly
+        any row reaches a probability of 50%. Then the classes look useless, and a good model only
+        needs another threshold."""
+        return (metrics.get("order_certainty") or 0) >= 0.9
 
     def measure(self, ctx):
         s, classify = ctx.predictions.scored(), ctx.task == "classification"
-        learned, tree = self._tiny_tree(ctx, classify)
+        learned, tree, chances = self._tiny_tree(ctx, classify)
         if classify:
             y, score, best_of = s.y, f1, max
             fixed, constant = _most_common(learned), "Most frequent class"
@@ -80,14 +94,26 @@ class BaselineComparison(ModelCheck):
             "certainty": self._certainty(y, s.pred, rival, classify, ctx.seed, rival is guess),
             "model_score": mine,
             "best_simple_score": best,
+            **self._order(ctx, s, chances),
             **self._constant_scores(ctx, s, guess, learned),
             **rows_used(ctx),
         }
-        return Measured(metrics, simple=simple, classify=classify)
+        return Measured(metrics, simple=simple, classify=classify, two=len(ctx.classes) == 2)
+
+    @staticmethod
+    def _order(ctx, s: Scored, chances: Optional[np.ndarray]) -> dict:
+        """How well the probabilities put the rows in order, next to those of the small tree."""
+        if s.proba is None or chances is None:
+            return {}
+        sure = np.isfinite(s.proba).all(axis=1)
+        names = "roc_auc", "tree_roc_auc", "order_certainty"
+        found = better_order(s.y[sure], s.proba[sure], chances[sure], ctx.classes)
+        return {} if None in found else dict(zip(names, found))
 
     @staticmethod
     def _tiny_tree(ctx, classify: bool) -> tuple:
-        """(the reference labels it learned from, its answers for the current rows)."""
+        """(the reference labels it learned from, its answers for the current rows, and for classes
+        their probabilities)."""
         cols = ctx.frames.columns()
         if not cols:
             raise Unavailable("Needs at least one feature")
@@ -103,7 +129,9 @@ class BaselineComparison(ModelCheck):
             make, unit = DecisionTreeRegressor, Unit.of(learned)
         tree = make(max_depth=3, random_state=ctx.seed)
         tree.fit(X.iloc[: len(labels)], unit.put(learned))
-        return learned, unit.back(tree.predict(X.iloc[len(labels) :]))
+        fresh = X.iloc[len(labels) :]
+        chances = chances_of(tree, fresh, ctx.classes) if classify else None
+        return learned, unit.back(tree.predict(fresh)), chances
 
     @staticmethod
     def _certainty(y, mine, rival, classify, seed: int, constant=False, rounds: int = 200):
@@ -158,12 +186,19 @@ class BaselineComparison(ModelCheck):
         elif metrics["gain"] > 0 or metrics["certainty"] >= 0.1:
             verb = "is not clearly better than"
         mine, best = metrics["model_score"], metrics["best_simple_score"]
-        against = f"{word} {fmt_value(mine, fmt)} against {fmt_value(best, fmt)}"
+        against, order = f"{word} {fmt_value(mine, fmt)} against {fmt_value(best, fmt)}", ""
+        if metrics["certainty"] < 0.9 and self._ranks_better(metrics):
+            ours, theirs = (fmt_value(metrics[k], "score") for k in ("roc_auc", "tree_roc_auc"))
+            order = f"Its probabilities do put the rows in a better order (ROC AUC {ours} against "
+            # When its classes do win, but on too few rows to be sure, the threshold is fine.
+            other = found.two and metrics["gain"] < 0.01
+            order += f"{theirs})" + (", so look for a better threshold." if other else ".")
         items = [B.item("Your model", mine)]
         items += [B.item(k, v, muted=True) for k, v in found.simple.items()]
         return Shown(
             [
                 f"Your model {verb} the best simple one ({against}).",
+                order,
                 *self._about_gaps(found),
             ],
             [B.bars("Your model against simple ones", items, fmt, note=f"{word}, {way}.")],

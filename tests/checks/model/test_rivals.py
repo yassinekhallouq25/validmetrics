@@ -223,3 +223,30 @@ def test_a_model_has_to_answer_for_all_rows_and_not_only_for_the_sample():
     assert (res.metrics["labelled_rows"], res.metrics["evaluated_rows"]) == (30_000, 20_000)
     few = vm.ModelComparison({"a": Plus(0), "b": Plus(1)}, rounds=5).run(data.rows(np.arange(200)))
     assert "random rows" not in few.summary
+
+
+def rare(seed, rows=6000):
+    """2% of the rows are positive, and a good model gives hardly any of them 50%."""
+    rng = np.random.default_rng(seed)
+    d = pd.DataFrame(rng.normal(size=(rows, 3)), columns=list("abc"))
+    z = -5 + 1.2 * d["a"] + d["b"] * d["c"]
+    d["proba"] = 1 / (1 + np.exp(-z))
+    d["y"] = (rng.random(rows) < d["proba"]).astype(int)
+    return d.assign(p=(d["proba"] > 0.5).astype(int))
+
+
+def test_a_good_model_of_a_rare_class_needs_another_threshold():
+    """Its classes are no better than those of a simple model, and its probabilities are."""
+    now, old = rare(1), rare(2)
+    now["p"] = 0
+    res = vm.BaselineComparison().run(*(ds(d, prediction="p", proba="proba") for d in (now, old)))
+    assert res.metrics["certainty"] < 0.1 and res.status == "warn"
+    assert res.metrics["order_certainty"] > 0.9 and "look for a better threshold" in res.summary
+    now["proba"] = now["proba"].sample(frac=1, random_state=0).to_numpy()  # now it knows nothing
+    res = vm.BaselineComparison().run(*(ds(d, prediction="p", proba="proba") for d in (now, old)))
+    assert res.metrics["order_certainty"] < 0.1 and res.status == "fail"
+    assert "threshold" not in res.summary
+    bare = vm.BaselineComparison().run(
+        *(ds(d.drop(columns="proba"), prediction="p") for d in (now, old))
+    )
+    assert bare.status == "fail" and "order_certainty" not in bare.metrics
