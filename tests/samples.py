@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 import validmetrics as vm
+from validmetrics.data import Context
 
 REPO = Path(__file__).parent.parent
 BAD = ("warn", "fail")
@@ -82,3 +83,31 @@ def weekly(week, n=600, shift=0.0, **changes):
     start = pd.Timestamp("2026-01-05") + pd.Timedelta(7 * week, "D")
     hours = np.random.default_rng(week).integers(0, 7 * 24, n)
     return df.assign(when=start + pd.to_timedelta(hours, unit="h"), **changes)
+
+
+BITS = ["float16", "float32", "float64"]
+
+
+class OfOneClass:
+    """It only gives the probability of the second class, as some do."""
+
+    def __init__(self, *classes):
+        self.classes_ = np.array(classes)
+
+    def predict_proba(self, X):
+        return X["p"].to_numpy()
+
+
+def counted_as_yes(p, threshold, way="given"):
+    """(True for each row that counts as positive, the probability that decided)"""
+    n = len(p)
+    df = pd.DataFrame({"y": np.resize(["no", "yes"], n + 2), "gap": np.nan})
+    df["p"] = np.concatenate([p, np.array([0, 1], dtype=p.dtype)])
+    model, roles = None, {"proba": "p"}
+    if way == "left over":  # by the other class
+        roles = {"proba": {"no": "p", "yes": "gap"}}
+    if way.startswith("model"):
+        model, roles = OfOneClass(*(("no", "yes") if way == "model" else ("yes", "no"))), {}
+    data = vm.Dataset(df, "y", features=["p"] if model else [], **roles)
+    pred, proba = Context.of(data, None, model, 0, "yes", threshold).predictions.raw()
+    return (pred == "yes")[:n], proba[:n, 1]

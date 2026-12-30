@@ -21,6 +21,7 @@ from ..calc.dates import from_iso
 from ..checks import FeatureImportance
 from ..core import SKIP, Check
 from ..data import Context, Dataset
+from ..data.mixups import as_threshold
 from ..snippets import source
 from ..suites import Suite, monitoring_suite
 from ..version import __version__
@@ -72,7 +73,7 @@ class Reference:
         positive, threshold: as in ``Suite.run``. Every batch is judged with them
         """
         data = data if isinstance(data, Dataset) else Dataset(data)
-        self.rows, self.positive, self.threshold = len(data), positive, threshold
+        self.rows, self.positive, self.threshold = len(data), positive, as_threshold(threshold)
         if rows is not None and len(data) > rows:
             picked = pd.Series(range(len(data))).sample(rows, random_state=seed)
             data = data.rows(np.sort(picked))
@@ -218,9 +219,9 @@ def _with_answers(context: Context) -> Dataset:
     if proba is not None and len(context.classes) == 2 and not told:
         columns[PROBA], out.proba = proba[:, 1], PROBA
     elif proba is not None:
-        proba = context.predictions.as_given()
+        given = context.predictions.as_given().columns()  # in their types, which matter later
         out.proba = {c: f"{PROBA}_{c}" for c in context.classes}
-        columns.update({f"{PROBA}_{c}": proba[:, i] for i, c in enumerate(context.classes)})
+        columns.update({f"{PROBA}_{c}": p for c, p in zip(context.classes, given)})
     taken = [c for c in columns if c in ds.df.columns]
     if taken:
         raise ValueError(

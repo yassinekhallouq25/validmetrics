@@ -12,7 +12,7 @@ from ...calc.kinds import NUM
 from ...calc.scores import Chances, brier, others
 from ...calc.segments import find_segments
 from ...core import WARN, Condition, Measured, Shown, gte, lt
-from ...data.mixups import most_likely, reaches, tells_no_class
+from ...data.mixups import most_likely, tells_no_class
 from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
@@ -80,7 +80,7 @@ def _shortest(low: float, high: float) -> float:
     for digits in range(17):
         step = 10.0**-digits
         for v in (round(high, digits), round(high - step, digits)):
-            if low < v <= high and not reaches(np.array(low), v):
+            if low < v <= high:
                 return v
     return high
 
@@ -106,7 +106,7 @@ class ThresholdExplorer(ModelCheck):
             raise Unavailable("Needs rows of both classes")
 
         def at(t: float) -> _At:
-            hit = reaches(p, t)
+            hit = p >= t
             tp, fp = int((hit & y).sum()), int((hit & ~y).sum())
             return _At(t, tp, fp, int(y.sum()) - tp, int((~y).sum()) - fp)
 

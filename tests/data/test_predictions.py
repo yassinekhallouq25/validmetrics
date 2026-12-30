@@ -8,7 +8,11 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01, with_scores
-from validmetrics.data.mixups import as_probabilities, corrected, left_over, reaches
+from validmetrics.data.mixups import Given, as_decimals, as_probabilities, corrected, left_over
+
+
+def checked(p):
+    return as_probabilities(Given.of(p), "p")
 
 
 def test_stored_predictions_match_the_model(model):
@@ -324,9 +328,9 @@ def test_a_row_of_zeros_needs_enough_classes_for_its_neighbours():
     """60 classes can all be below 0.05, and not all below 0.005."""
     one, two = np.zeros((2, 60)), np.zeros((2, 60))
     one[0, :2], two[0, :3] = 0.5, [0.25, 0.25, 0.5]
-    assert corrected(as_probabilities(one, "p"))[0][1] == pytest.approx(1 / 60)
+    assert corrected(checked(one))[0][1] == pytest.approx(1 / 60)
     with pytest.raises(ValueError, match="don't add up to 1"):
-        as_probabilities(two, "p")
+        checked(two)
 
 
 @pytest.mark.parametrize("classes", [3, 5, 10, 40, 150])
@@ -336,7 +340,7 @@ def test_no_probability_leaves_its_rounding(classes, places):
     rng, half = np.random.default_rng(classes), 0.5 / 10**places
     exact = np.vstack([rng.dirichlet(np.full(classes, a), 1500) for a in (0.1, 0.5, 5)])
     given = exact.round(places)
-    p = corrected(as_probabilities(given, "p"))[0]
+    p = corrected(checked(given))[0]
     assert p.sum(axis=1) == pytest.approx(1)
     assert np.abs(p - given).max() <= half + 1e-9 and p.min() >= 0 and p.max() <= 1
     order = np.argsort(given, axis=1, kind="stable")
@@ -366,13 +370,13 @@ def test_many_classes_can_be_rounded(classes, places):
 
 def test_rows_with_a_gap_have_no_sum():
     p = np.array([[np.nan, 0.4, 0.2], [0.3, 0.3, 0.4]])
-    fixed, off = corrected(as_probabilities(p, "p"))
+    fixed, off = corrected(checked(p))
     assert np.isnan(fixed[0]).all() and (fixed[1] == p[1]).all() and not off.any()
 
 
 def test_of_two_classes_one_tells_the_other():
     p = np.array([[np.nan, 0.4], [0.3, np.nan], [np.nan, np.nan], [0.6, 0.4]])
-    fixed, off = corrected(as_probabilities(p, "p"))
+    fixed, off = corrected(checked(p))
     assert fixed[[0, 1, 3]] == pytest.approx(np.array([[0.6, 0.4], [0.3, 0.7], [0.6, 0.4]]))
     assert np.isnan(fixed[2]).all() and off.tolist() == [True, True, False, False]
 
@@ -447,11 +451,13 @@ def test_what_rounding_took_is_shared_by_all():
     dividing by the sum would make a 1 of the lone 0.2."""
     p = np.zeros((3, 21))
     p[0, :2], p[1, 0], p[2, :20] = 0.5, 0.2, 0.1
-    (one, two, three), off = corrected(p)
+    (one, two, three), off = corrected(Given.of(p))
     assert off.tolist() == [False, True, True]
     assert (one == p[0]).all() and three == pytest.approx([0.05] * 20 + [0])
     assert two == pytest.approx([0.2 + 0.8 / 21, *[0.8 / 21] * 20])
-    assert corrected(np.array([[0.3, 0.3, 0.3, 0]]))[0][0] == pytest.approx([0.325] * 3 + [0.025])
+    assert corrected(checked(np.array([[0.3, 0.3, 0.3, 0]])))[0][0] == pytest.approx(
+        [0.325] * 3 + [0.025]
+    )
 
 
 @pytest.mark.parametrize(
@@ -468,7 +474,7 @@ def test_what_rounding_took_is_shared_by_all():
 def test_no_tolerance_beyond_the_decimals(row):
     """0.001 was allowed for all rows, whatever they were rounded to."""
     with pytest.raises(ValueError, match="don't add up to 1"):
-        as_probabilities(np.array([row]), "p")
+        checked(np.array([row]))
 
 
 @pytest.mark.parametrize("classes", [2, 3, 10, 100])
@@ -484,12 +490,12 @@ def test_how_numbers_are_stored_is_no_reason_to_refuse_them(classes, kind):
         p = p.astype(float).round(5).astype("float32")
     elif kind != "32 bits":
         p = np.array([[float(kind % v) for v in row] for row in p])
-    given = as_probabilities(p, "p")
+    given = checked(p)
     fixed, off = corrected(given)
     assert fixed.sum(axis=1) == pytest.approx(1, abs=6e-6)
     # Of two classes, that of the first is worked out from the other one.
     step = {"16 bits": 1e-3, "%.3g": 5e-3, "%.4g": 5e-4}.get(kind, 1e-5)
-    assert np.abs(fixed - given)[:, 1:].max() <= step
+    assert np.abs(fixed - given.p)[:, 1:].max() <= step
     if kind in ("32 bits", "%.7g"):  # nothing to tell about noise
         assert not off.any()
 
@@ -498,11 +504,11 @@ def test_how_numbers_are_stored_is_no_reason_to_refuse_them(classes, kind):
 @pytest.mark.parametrize("classes", [3, 6, 40])
 def test_what_is_corrected_is_what_is_told(classes, places):
     exact = np.random.default_rng(places).dirichlet(np.full(classes, 0.5), 2000)
-    given = as_probabilities(exact.round(places), "p")
+    given = checked(exact.round(places))
     fixed, off = corrected(given)
-    assert np.array_equal((fixed != given).any(axis=1), off)
-    assert np.abs(fixed - given).max() <= 0.5 / 10**places + 1e-9
-    df = pd.DataFrame(given, columns=[f"p{i}" for i in range(classes)])
+    assert np.array_equal((fixed != given.p).any(axis=1), off)
+    assert np.abs(fixed - given.p).max() <= 0.5 / 10**places + 1e-9
+    df = pd.DataFrame(given.p, columns=[f"p{i}" for i in range(classes)])
     names = {str(i): f"p{i}" for i in range(classes)}
     data = vm.Dataset(df.assign(y=np.resize([*names], 2000)), "y", proba=names, features=[])
     for check in (vm.ClassificationQuality(), vm.Calibration()):
@@ -599,7 +605,7 @@ def test_a_row_with_gaps_says_nothing_about_how_others_were_rounded(gap):
     p[5, 1] = 0.123456789  # a complete row with so many decimals does say something
     p[5, 2] = 1 - p[5, 1]
     with pytest.raises(ValueError, match="1 of 120 rows don't add up to 1"):
-        as_probabilities(p, "They")
+        checked(p)
 
 
 @pytest.mark.parametrize("bits", ["float32", "float16"])
@@ -614,18 +620,11 @@ def test_short_numbers_reach_a_threshold_as_in_numpy(bits):
         assert "At yours" in shown.summary and "it is the same" in shown.summary
 
 
-def test_a_threshold_close_to_a_stored_number_is_another_one():
-    exact = np.array([0.5, 0.5001])
-    assert reaches(exact, 0.5001).tolist() == [False, True]
-    near = np.array([0.69, 0.7 - 1e-9, 0.7, np.nan])
-    assert reaches(near, 0.7).tolist() == [False, False, True, False]
-
-
 def test_every_hundredth_is_left_over_exactly():
     hundredths = np.arange(101)
     for bits in ("float64", "float32", "float16"):
-        no = ((100 - hundredths) / 100).astype(bits).astype(float)
-        assert (left_over(no) == hundredths / 100).all()
+        no = ((100 - hundredths) / 100).astype(bits)
+        assert (left_over(as_decimals(no.astype(float), no.dtype)) == hundredths / 100).all()
     many = np.random.default_rng(0).random(1000)
     assert np.abs(left_over(many) - (1 - many)).max() < 1e-15
     assert np.isnan(left_over(np.array([np.nan, 0.8]))).tolist() == [True, False]

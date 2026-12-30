@@ -27,7 +27,7 @@ class Predictions:
         if threshold is not None and not 0 <= threshold <= 1:
             raise ValueError("threshold must be from 0 to 1")
         self._sides, self._model, self._target = sides, model, target
-        self.threshold = threshold
+        self.threshold = mixups.as_threshold(threshold)
         self._raw: dict = {}
         self._given: dict = {}
         self._rebuilt: dict = {}
@@ -70,7 +70,7 @@ class Predictions:
         """True for each row that has a prediction."""
         return self._every_row(which)[2]
 
-    def as_given(self, which: str = "current") -> Optional[np.ndarray]:
+    def as_given(self, which: str = "current") -> Optional[mixups.Given]:
         """The probabilities before rounded ones were made to add up to 1."""
         self._every_row(which)
         return self._given[which]
@@ -211,8 +211,7 @@ class Predictions:
             raise ValueError("threshold only works with two classes")
         if proba is None:
             raise ValueError("threshold needs probabilities: proba= or a model with predict_proba")
-        yes = mixups.reaches(proba[:, 1], self.threshold)
-        return np.array(classes, dtype=object)[yes.astype(int)]
+        return np.array(classes, dtype=object)[(proba[:, 1] >= self.threshold).astype(int)]
 
     def _ask(self, method: str, table: pd.DataFrame) -> Any:
         """What the model answers. When it can't, the error tells what it was given."""
@@ -230,32 +229,26 @@ class Predictions:
             raise ValueError(f"predict returned {len(said):,} values for {len(table):,} rows")
         return said
 
-    def _from_model(self, table: pd.DataFrame) -> Optional[np.ndarray]:
+    def _from_model(self, table: pd.DataFrame) -> Optional[mixups.Given]:
         classes = self._target.classes
         if self._model is None or not hasattr(self._model, "predict_proba"):
             return None
-        p = _as_floats(self._ask("predict_proba", table))
+        given = mixups.Given.of(self._ask("predict_proba", table))
         known = classes_of(self._model)
         own = in_order(classes) if known is None else list(self._target.named(known))
-        if p.size == len(table) and len(own) == 2:  # only that of the second class
+        if given.p.size == len(table) and len(own) == 2:  # only that of the second class
             own = classes if known is None else own
-            p = p.ravel()
-            rest = 1 - p
-            if own[0] == classes[1]:  # the positive class is the one that is left over
-                rest = mixups.left_over(p)
-                p = 1 - rest
-            p = np.column_stack([rest, p])
-        if p.shape != (len(table), len(own)):
+            given = given.with_rest()
+        if given.p.shape != (len(table), len(own)):
             wanted = f"{len(table):,} rows and one column for each of {own}"
-            raise ValueError(f"predict_proba returned the shape {p.shape}, not {wanted}")
-        p = mixups.as_probabilities(p, "What predict_proba returned")
-        return p[:, [own.index(c) for c in classes]]
+            raise ValueError(f"predict_proba returned the shape {given.p.shape}, not {wanted}")
+        given = mixups.as_probabilities(given, "What predict_proba returned")
+        return given.pick([own.index(c) for c in classes])
 
-    def _from_columns(self, ds: Dataset) -> np.ndarray:
+    def _from_columns(self, ds: Dataset) -> mixups.Given:
         by_class = self._by_class(ds)
         if len(by_class) == 1:
-            p = self._read(ds, [*by_class.values()])[:, 0]
-            return np.column_stack([1 - p, p])
+            return self._read(ds, [*by_class.values()]).with_rest()
         return self._read(ds, [by_class[c] for c in self._target.classes])
 
     def _by_class(self, ds: Dataset) -> dict:
@@ -287,7 +280,7 @@ class Predictions:
         except ValueError:  # a batch with too few classes. Each check that needs them will tell
             return ""
         for name, column in by_class.items():
-            p = _as_floats(ds.df[column])
+            p = mixups.Given.of(ds.df[column]).p
             there = ds.df[by].notna().to_numpy() & np.isfinite(p)
             if mixups.of_another_class(p[there], self._target.comparable(ds.df[by][there]) == name):
                 classes = self._target.classes
@@ -295,18 +288,12 @@ class Predictions:
         return ""
 
     @staticmethod
-    def _read(ds: Dataset, columns: list) -> np.ndarray:
+    def _read(ds: Dataset, columns: list) -> mixups.Given:
         name = f"The probability column{'s' if len(columns) > 1 else ''}"
         name += f" of {ds.name} " if ds.name else " "
         name += ", ".join(map(repr, columns[:5])) + (" and others" if len(columns) > 5 else "")
         try:
-            p = _as_floats(ds.df[columns])
+            given = mixups.Given.of(ds.df[columns])
         except (TypeError, ValueError):
             raise ValueError(f"{name} should hold numbers from 0 to 1, and no text") from None
-        return mixups.as_probabilities(p, name)
-
-
-def _as_floats(probabilities: Any) -> np.ndarray:
-    """With nan for any kind of gap. numpy can't read the one of pandas."""
-    p = np.asarray(probabilities)
-    return np.where(pd.isna(p), np.nan, p).astype(float, copy=False)
+        return mixups.as_probabilities(given, name)

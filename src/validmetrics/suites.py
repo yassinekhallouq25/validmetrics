@@ -93,7 +93,7 @@ class Suite:
             "classes": len(ctx.classes) if ctx.task == "classification" else None,
             "doubts": ctx.doubts,
             "model": type(model).__name__ if model is not None else None,
-            "threshold": threshold,
+            "threshold": ctx.threshold,
             "positive": ctx.classes[1] if two and ctx.predictions.known() else None,
             "about": {str(k): str(v) for k, v in (about or {}).items()},
             "unfit": unfit,

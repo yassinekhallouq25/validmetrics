@@ -6,7 +6,7 @@ raises a ValueError here that says what to do. A doubt becomes a sentence for th
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Any, NamedTuple, Sequence
 
 import numpy as np
 import pandas as pd
@@ -16,6 +16,7 @@ from ..calc.values import (
     EXACT,
     amounts_with_signs,
     as_str,
+    float_type,
     has_decimals,
     in_order,
     infinities,
@@ -327,14 +328,49 @@ def about_odd_amounts(sides: dict) -> list:
     return said
 
 
-def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
+class Given(NamedTuple):
+    """Probabilities as they came."""
+
+    p: np.ndarray  # exactly these numbers with 64 bits, and nan for any kind of gap
+    stored: tuple  # the type of each column: a float with 16, 32 or 64 bits
+
+    @classmethod
+    def of(cls, values: Any) -> Given:
+        """values: a table or an array, with one column per class or a single one"""
+        table = values if isinstance(values, pd.DataFrame) else None
+        found = np.asarray(values)
+        # numpy can't read the gap of pandas.
+        p = np.where(pd.isna(found), np.nan, found).astype(float, copy=False)
+        if table is not None:  # each column has a type of its own
+            types = [float_type(table.iloc[:, k]) for k in range(table.shape[1])]
+        else:
+            own = float_type(values) if isinstance(values, pd.Series) else found.dtype
+            types = [own] * (p.shape[1] if p.ndim > 1 else 1)
+        short = (np.dtype("float16"), np.dtype("float32"))
+        return cls(p, tuple(t if t in short else np.dtype(float) for t in types))
+
+    def pick(self, places: list) -> Given:
+        return Given(self.p[:, places], tuple(self.stored[k] for k in places))
+
+    def with_rest(self) -> Given:
+        """That of one class, and before it what it leaves over for the other of two."""
+        p = as_decimals(self.p.ravel(), self.stored[0])
+        return Given(np.column_stack([left_over(p), p]), (np.dtype(float),) * 2)
+
+    def columns(self) -> list:
+        """Each column in the type that it had."""
+        return [v.astype(t) for v, t in zip(self.p.T, self.stored)]
+
+
+def as_probabilities(given: Given, name: str) -> Given:
     """The same numbers, when they can be probabilities. A gap in a row stays a gap.
 
     They have to lie between 0 and 1. With one column per class, each row has to add up to 1, apart
     from what rounding explains (see ``corrected``). ``name`` starts the message otherwise.
     """
+    p = given.p
     if not len(p) or np.isnan(p).all():
-        return p
+        return given
     low, high = float(np.nanmin(p)), float(np.nanmax(p))
     if low < -1e-6 or high > 1 + 1e-6:
         hint = "Raw scores, such as log-odds, have to be turned into probabilities first."
@@ -346,17 +382,17 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
         )
     p = np.clip(p.astype(float), 0, 1)
     if p.shape[1] > 1:
-        off = ~_room(p, 1 - p.sum(axis=1))[2] & ~np.isnan(p).any(axis=1)
+        off = ~_room(p, 1 - p.sum(axis=1), given.stored)[2] & ~np.isnan(p).any(axis=1)
         if off.any():
             raise ValueError(
                 f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
                 f"{p[off][0].sum():.6g}. Give one column for every class, or divide each row by "
                 "its sum."
             )
-    return p
+    return Given(p, given.stored)
 
 
-def corrected(p: np.ndarray) -> tuple:
+def corrected(given: Given) -> tuple:
     """(probabilities that add up to 1, True for each row that didn't as it came). All scores rest
     on the same ones, and what is told about them comes from here as well.
 
@@ -365,50 +401,54 @@ def corrected(p: np.ndarray) -> tuple:
     noise of its numbers stays as it is. One with a gap has none.
 
     With two classes, one of them is what the other leaves over. That of the positive class counts
-    as it came, because a threshold is about that. That of the other only steps in for a gap.
+    as it came, because a threshold is about that. That of the other only steps in for a gap. Both
+    are decimal numbers then (see ``as_decimals``), like the threshold that they are compared with.
     """
+    p = given.p
     if p.shape[1] == 2:
-        no, yes = p.T
-        if np.isnan(yes).any():
-            yes = np.where(np.isnan(yes), left_over(no), yes)
-        off = ~(np.abs(no + yes - 1) <= NOISE) | np.isnan(p).any(axis=1)
+        off = ~(np.abs(p.sum(axis=1) - 1) <= NOISE)  # also with a gap
+        no, yes = (as_decimals(v, t) for v, t in zip(p.T, given.stored))
+        yes = np.where(np.isnan(yes), left_over(no), yes)
         return np.column_stack([1 - yes, yes]), off & ~np.isnan(yes)
     p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
     lack = 1 - p.sum(axis=1)
     off = np.abs(lack) > NOISE
     if off.any():
-        down, up, _ = _room(p[off], lack[off])
+        down, up, _ = _room(p[off], lack[off], given.stored)
         room = np.where(lack[off, None] > 0, up, down)
         p[off] += (lack[off] / room.sum(axis=1))[:, None] * room
     return p, off
 
 
-@np.errstate(over="ignore")  # what is no probability at all is refused later
-def left_over(p: np.ndarray) -> np.ndarray:
-    """What these probabilities leave over for the other of two classes, as the decimal numbers
-    that they stand for. So 0.8 leaves 0.2, which reaches a threshold of 0.2. The difference of
-    the two floats is 0.19999999999999996, and of those with 32 bits 0.19999998807907104."""
-    p, some = p.copy(), ~np.isnan(p)
-    half = p.astype("float16") == p
-    # A number with 32 bits has 16 by chance now and then, but not all numbers of a column.
-    short = "float16" if half[some].all() else "float32"
-    stored = p.astype(short)
-    whole = p.copy()
+def as_threshold(v: Any) -> Any:
+    """The decimal number that a threshold stands for, like those that are compared with it."""
+    short = isinstance(v, (np.float16, np.float32))
+    return float(as_decimals(np.array([v], dtype=float), v.dtype)[0]) if short else v
+
+
+def as_decimals(p: np.ndarray, stored: np.dtype) -> np.ndarray:
+    """The decimal numbers that a column stands for: 0.7 for what is 0.699999988 with 32 bits.
+
+    Each number gets the shortest one that is stored in the same way, as NumPy and pandas print it.
+    So a larger number stays the larger one, and each depends on nothing but itself. A column with
+    64 bits stays as it is.
+
+    p: the exact numbers, with 64 bits
+    """
+    if stored.itemsize >= 8:
+        return p
+    out, short = p.copy(), p.astype(stored)
     for places in range(12, 0, -1):  # the one with the fewest decimals comes last
         tried = p.round(places)
-        same = some & (stored == p) & (tried.astype(short) == stored)
-        whole[same] = tried[same]
-    return np.round(1 - whole, 15)
+        same = tried.astype(stored) == short
+        out[same] = tried[same]
+    return out
 
 
-def reaches(p: np.ndarray, threshold: float) -> np.ndarray:
-    """True for each probability that is at least the threshold. One that was stored as 0.7 with
-    32 or 16 bits is a little less than 0.7, and still reaches it. NumPy and pandas say so too."""
-    hit = p >= threshold
-    for kind in (np.float32, np.float16):
-        if float(str(kind(threshold))) == threshold:  # and not another number that comes near it
-            hit |= p == float(kind(threshold))
-    return hit
+def left_over(p: np.ndarray) -> np.ndarray:
+    """What these probabilities leave over for the other of two classes, in decimals: 0.8 leaves
+    0.2, and not 0.19999999999999996."""
+    return np.round(1 - p, 15)
 
 
 def most_likely(p: np.ndarray) -> np.ndarray:
@@ -424,18 +464,21 @@ def tells_no_class(p: np.ndarray) -> np.ndarray:
     return p.max(axis=1) - p.min(axis=1) < 1e-12
 
 
-def _room(p: np.ndarray, lack: np.ndarray) -> tuple:
+def _room(p: np.ndarray, lack: np.ndarray, stored: tuple) -> tuple:
     """(how much lower and how much higher each number can have been before it was rounded, and True
     for each row that can have added up to 1 then). One that adds up as it is needs no room.
 
-    lack: what each row falls short of 1
+    lack:   what each row falls short of 1
+    stored: the type of each column
     """
+    half_floats = np.array([t.itemsize == 2 for t in stored])
     down, up, fine = np.zeros(p.shape), np.zeros(p.shape), np.abs(lack) <= NOISE
     for way in (_by_decimals, _by_digits, _by_half_floats):
         rest = np.flatnonzero(~fine)
         if not len(rest):
             break
-        lower, higher = way(p[rest])
+        some = p[rest] * half_floats if way is _by_half_floats else p[rest]
+        lower, higher = way(some)
         lower, higher = np.minimum(lower, p[rest]), np.minimum(higher, 1 - p[rest])
         fits = (lack[rest] >= -lower.sum(axis=1) - STORED) & (
             lack[rest] <= higher.sum(axis=1) + STORED
@@ -476,9 +519,7 @@ def _by_digits(p: np.ndarray) -> tuple:
 def _by_half_floats(p: np.ndarray) -> tuple:
     """The same for numbers with 16 bits, which have a little more than three digits. Half of it is
     how they are stored, and half is that the model divided such numbers."""
-    same = (p == p.astype("float16")).all(axis=1, keepdims=True)
-    half = np.where(same, p * 2.0**-10, 0.0)
-    return half, half
+    return p * 2.0**-10, p * 2.0**-10
 
 
 def of_another_class(p: np.ndarray, own: np.ndarray) -> bool:
