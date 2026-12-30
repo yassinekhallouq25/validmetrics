@@ -43,6 +43,9 @@ class RegressionQuality(QualityCheck):
         warn = no_worse_than_reference(0.1, higher_is_better=False)
         fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
+        if not self._has_limit_on("rmse"):
+            # A few huge errors decide the RMSE, and can hide that all others got larger.
+            limits += [Condition("mae", warn, WARN), Condition("mae", fail, FAIL)]
         limits = self._no_fail_by_heart(found, limits)
         for side in self._sides_of_mape(found):
             limits.append(Condition(f"{side}mape_coverage", gte(1), WARN))

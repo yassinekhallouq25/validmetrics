@@ -122,3 +122,21 @@ def test_one_row_tells_nothing_about_chance(off):
         limited = vm.RegressionErrors().expect(name, vm.gte(0)).run(data)
         assert limited.status == "warn" and "one row can't tell" in limited.summary
     assert "single row" in res.summary
+
+
+def test_a_typical_error_that_doubled():
+    """Five huge errors, there before and now, decide the RMSE."""
+
+    def side(seed, wide):
+        rng = np.random.default_rng(seed)
+        df = pd.DataFrame({"a": rng.normal(size=2000), "y": rng.normal(100, 20, 2000)})
+        df["p"] = df["y"] + rng.normal(0, wide, 2000)
+        df.loc[:4, "p"] += 150
+        return vm.Dataset(df, "y", prediction="p", features=["a"], task="regression")
+
+    assert vm.RegressionQuality().run(side(0, 2), side(1, 2)).status == "pass"
+    res = vm.RegressionQuality().run(side(0, 5), side(1, 2))
+    assert res.status == "warn"
+    assert {c.metric for c in res.conditions if c.status != "pass"} == {"mae"}
+    mine = vm.RegressionQuality().expect("rmse", vm.lt(100))
+    assert mine.run(side(0, 5), side(1, 2)).status == "pass"
