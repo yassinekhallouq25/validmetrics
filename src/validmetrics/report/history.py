@@ -60,7 +60,7 @@ class Folder:
             summary = {k: run[k] for k in ("at", "local", "name", "created", "tags") if k in run}
             summary["checks"] = [{k: c.get(k) for k in fields} for c in run["checks"]]
             meta = run.get("meta") or {}
-            summary["meta"] = {k: meta.get(k) for k in ("newest", "current_rows")}
+            summary["meta"] = {k: meta.get(k) for k in ("newest", "current_rows", "size_key")}
             updated[path] = stamp, summary
         self._summaries = updated
         return _latest([r for _, r in updated.values() if r["name"] == name])

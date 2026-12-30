@@ -15,6 +15,7 @@ from typing import List, Optional, Tuple
 
 from ..checks import BatchSize
 from ..core import ERROR, FAIL, INFO, PASS, SKIP
+from ..wording import numbered
 
 BAD = (FAIL, ERROR)
 SIZE = BatchSize.__name__
@@ -113,13 +114,19 @@ class _Story:
                 self.failed = 0
 
 
+def size_key(keys: list) -> str:
+    """Reserve a free report key even when a user named another check BatchSize."""
+    return numbered([*keys, SIZE])[-1]
+
+
 def _with_size(run: dict) -> list:
     """The results of a run, and whether there were rows at all when no check of the suite looks at
     the size. An empty batch is judged by that alone, and the next one with rows ends the alert."""
     rows = (run.get("meta") or {}).get("current_rows")
     if rows is None or any(c.get("id") == SIZE for c in run["checks"]):
         return run["checks"]
-    size = {"id": SIZE, "key": SIZE, "name": BatchSize.name, "certain": True}
+    key = run["meta"].get("size_key") or size_key([c["key"] for c in run["checks"]])
+    size = {"id": SIZE, "key": key, "name": BatchSize.name, "certain": True}
     return [*run["checks"], {**size, "status": PASS if rows else FAIL}]
 
 

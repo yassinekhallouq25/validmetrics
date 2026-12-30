@@ -18,8 +18,8 @@ from ..report import History, Report
 from ..report.export import as_run
 from ..snippets import source
 from ..suites import Suite, monitoring_suite
-from ..wording import plural, some
-from .alerts import SIZE, Alert, alert_state
+from ..wording import numbered, plural, some
+from .alerts import SIZE, Alert, alert_state, size_key
 from .reference import Reference
 from .usual import moving, settings_of, spans_enough
 
@@ -100,6 +100,8 @@ class Monitor:
         # A slip in the date of one batch, such as 2062, must not make all others late.
         later = [r for date, r in known if date > when and (date <= end or when > end)]
         suite = self._for(runs, at)
+        sized = [c for c in suite.checks if isinstance(c, BatchSize)]
+        automatic = None if sized else size_key([c.key for c in suite.checks])
         if len(now):
             report = suite.run(
                 now,
@@ -111,10 +113,17 @@ class Monitor:
                 about=about,
             )
         else:  # nothing in it to compare, and one thing to say
-            sized = [c for c in suite.checks if isinstance(c, BatchSize)]
-            report = Suite(suite.name, sized or [BatchSize()]).run(now, about=about)
-            if not sized:  # so the code that accepts an empty batch has to add the check first
+            if automatic:
+                size = BatchSize()
+                size._key = automatic
+                sized.append(size)
+            report = Suite(suite.name, sized).run(now, about=about)
+            if automatic:
                 report.results[0].accept = 'suite += vm.BatchSize().expect("rows", vm.gte(0))'
+        # A check may be inapplicable and absent from the report. Remember which
+        # key was reserved so replay still closes the right empty-batch alert.
+        if automatic and automatic != SIZE:
+            report.meta["size_key"] = automatic
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
@@ -141,7 +150,8 @@ class Monitor:
         """The names of the checks that can raise an alert. That a batch is empty is one for any
         suite, because no other check has something to say about it."""
         sized = any(isinstance(c, BatchSize) for c in self.suite.checks)
-        return {c.key for c in self.suite.checks} | (set() if sized else {SIZE})
+        keys = numbered([c.key for c in self.suite.checks])
+        return set(keys) if sized else {*keys, size_key(keys)}
 
     def _advice(self, every, suite) -> str:
         """What to say when the reference could know better how much a normal batch differs."""
@@ -164,8 +174,10 @@ class Monitor:
     def _for(self, runs: List[dict], at) -> Suite:
         """The suite, with what its checks need to know about earlier batches."""
         suite = Suite(self.suite.name, [copy.copy(c) for c in self.suite.checks])
-        for c in suite.checks:
+        keys = numbered([c.key for c in suite.checks])
+        for c, key in zip(suite.checks, keys):
             c.usual = self.reference.usual_for(c)
+            c._key = key  # stable even when only size checks run on an empty batch
             if isinstance(c, BatchSize) and not c.earlier:
                 c.earlier = _sizes(runs)
             elif isinstance(c, BatchDates):

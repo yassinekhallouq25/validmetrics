@@ -348,6 +348,23 @@ def test_an_error_of_its_own_is_not_hidden_by_a_broken_batch(tmp_path):
     assert names(result) == ["GroupFairness.c", "NewCategories"]
     assert "no price today" in result.message()
     assert "ClassificationQuality" in names(check(offline))
+
+
+def test_automatic_size_does_not_clear_a_real_schema_alert(tmp_path):
+    data = pd.DataFrame({"x": range(5)})
+    suite = vm.Suite("Mine", [vm.SchemaMatch().named("BatchSize")])
+    monitor = vm.Monitor(data, history=tmp_path, suite=suite)
+    bad = data.rename(columns={"x": "z"})
+    first = monitor.check(bad, at="2026-01-01")
+    assert names(first) == ["BatchSize"] and not first.cleared
+    empty = monitor.check(data.iloc[:0], at="2026-01-02")
+    assert set(empty.unresolved) == {"BatchSize", "BatchSize (2)"}
+    again = monitor.check(bad, at="2026-01-03")
+    assert names(again) == ["BatchSize"] and again.cleared == ["Batch size"]
+    assert again.alerts[0].runs == 2
+    assert not monitor.check(data, at="2026-01-04").unresolved
+
+
 @pytest.mark.parametrize("zone,ahead", [("UTC", 2), (None, 12), ("UTC", 1)])
 def test_clock_grace_cannot_advance_the_next_batch(tmp_path, zone, ahead):
     start = pd.Timestamp("2026-01-01", tz=zone)
@@ -365,3 +382,15 @@ def test_clock_grace_cannot_advance_the_next_batch(tmp_path, zone, ahead):
     assert not second.alerts
 
 
+@pytest.mark.parametrize("explicit", [True, False])
+def test_size_keeps_its_key_when_another_check_is_absent(tmp_path, explicit):
+    data = pd.DataFrame({"x": range(200)})
+    checks = [vm.RegressionQuality().named("BatchSize")]
+    if explicit:
+        checks.append(vm.BatchSize())
+    monitor = vm.Monitor(data, history=tmp_path, suite=vm.Suite("Mine", checks))
+    empty = monitor.check(data.iloc[:0], at="2026-01-01")
+    assert names(empty) == ["BatchSize (2)"]
+    full = monitor.check(data, at="2026-01-02")
+    assert not full.unresolved and full.cleared == ["Batch size"]
+    assert not monitor.check(data, at="2026-01-03").unresolved
