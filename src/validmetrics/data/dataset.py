@@ -63,6 +63,11 @@ class Dataset:
             raise ValueError("Dataset is empty")
         if not df.columns.is_unique:
             raise ValueError("Column names must be unique")
+        if any(c != c for c in df.columns):  # nan, such as from an empty cell in the first line
+            raise ValueError(
+                "A column has nan as its name. Give it a real one, or leave it out: "
+                "df.loc[:, df.columns.notna()]"
+            )
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
         if trained_on not in (None, True, False):

@@ -20,6 +20,8 @@ def test_dataset_rejects_bad_input():
         vm.Dataset(frame01().head(0))
     with pytest.raises(TypeError):
         vm.Dataset([1, 2])
+    with pytest.raises(ValueError, match="has nan as its name"):
+        vm.Dataset(frame01().rename(columns={"a": np.nan}))
 
 
 @pytest.mark.parametrize("form", ["g", pd.Index(["g"]), np.array(["g"]), ("g",), {"g": 1}.keys()])
