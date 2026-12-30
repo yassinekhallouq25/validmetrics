@@ -173,7 +173,14 @@ class BatchDates(BatchCheck):
             said.append(f"The batch before went up to {last}, so nothing here is new.")
         elif since is not None and self.every is not None and since > 1.5:
             last = written(found.last, self.every)
-            said.append(f"The batch before ended on {last}. One may be missing between.")
+            behind = found.metrics["behind"]
+            if behind is not None and behind <= -1:
+                said.append(
+                    f"The batch before ended on {last}. The newest row is ahead of this "
+                    "batch period. Check the timestamp and time zone."
+                )
+            else:
+                said.append(f"The batch before ended on {last}. One may be missing between.")
         return Shown(said)
 
 

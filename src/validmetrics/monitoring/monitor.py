@@ -272,7 +272,7 @@ def _newest(ds: Dataset, at, every) -> Optional[pd.Timestamp]:
     """The newest date in a batch. One in the future is a slip, and doesn't count."""
     if ds.datetime is None or not len(ds):
         return None
-    newest, _ = batch_dates(ds.df[ds.datetime], at, every)
+    newest, _ = batch_dates(ds.df[ds.datetime], at, every, history=True)
     return newest if pd.notna(newest) else None
 
 

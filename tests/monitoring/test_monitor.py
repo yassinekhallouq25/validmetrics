@@ -348,3 +348,20 @@ def test_an_error_of_its_own_is_not_hidden_by_a_broken_batch(tmp_path):
     assert names(result) == ["GroupFairness.c", "NewCategories"]
     assert "no price today" in result.message()
     assert "ClassificationQuality" in names(check(offline))
+@pytest.mark.parametrize("zone,ahead", [("UTC", 2), (None, 12), ("UTC", 1)])
+def test_clock_grace_cannot_advance_the_next_batch(tmp_path, zone, ahead):
+    start = pd.Timestamp("2026-01-01", tz=zone)
+
+    def batch(*hours):
+        times = [start + pd.Timedelta(hours=h) for h in hours]
+        return vm.Dataset(pd.DataFrame({"t": times}), datetime="t")
+
+    suite = vm.Suite("Dates", [vm.BatchDates()])
+    monitor = vm.Monitor(batch(0), history=tmp_path, every="1h", suite=suite)
+    first = monitor.check(batch(0, ahead), at=start)
+    second = monitor.check(batch(1), at=start + pd.Timedelta(hours=1))
+    assert first.report.status == second.report.status == "pass"
+    assert second.report["BatchDates"].metrics["since_last"] == 1
+    assert not second.alerts
+
+

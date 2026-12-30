@@ -72,7 +72,9 @@ def date_of(v: Any) -> Optional[pd.Timestamp]:
         return None
 
 
-def batch_dates(s: pd.Series, at=None, every: Optional[pd.Timedelta] = None) -> tuple:
+def batch_dates(
+    s: pd.Series, at=None, every: Optional[pd.Timedelta] = None, *, history: bool = False
+) -> tuple:
     """(the newest date of a batch, how many of its rows are dated in the future).
 
     at:    the date the batch is for. That can be the first day of its period as well as the last
@@ -88,7 +90,12 @@ def batch_dates(s: pd.Series, at=None, every: Optional[pd.Timedelta] = None) -> 
     if at is not None:
         end = max(utc(at), end) if every is None else utc(at) + every
     future = dates > end + later
-    return dates[~future].max(), int(future.sum())
+    # Grace applies to the warning only. A row from the next period must not
+    # advance the stored date or make the next on-time batch look stale.
+    usable = ~future
+    if history:
+        usable = dates < end if every is not None and at is not None else dates <= end
+    return dates[usable].max(), int(future.sum())
 
 
 def tells_zone(s: pd.Series) -> bool:

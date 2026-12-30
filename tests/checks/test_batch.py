@@ -84,8 +84,10 @@ def test_rows_ahead_of_a_batch_that_comes_every_hour(zone):
     at = pd.Timestamp("2026-06-01 10:00", tz=zone)
     check = vm.BatchDates(previous=at - pd.Timedelta("1h"), every="1h", at=at)
     fine = check.run(hours(-0.5, 0, 1.9, zone=zone))
-    assert fine.status == "warn" and fine.metrics["future_rows"] == 0  # one may be missing
-    assert "newest row is from 01 Jun 2026 11:54. The batch before ended on 01 Jun 2026 09:00."
+    assert fine.status == "warn" and fine.metrics["future_rows"] == 0
+    assert "newest row is from 01 Jun 2026 11:54." in fine.summary
+    assert "The batch before ended on 01 Jun 2026 09:00." in fine.summary
+    assert "ahead of this batch period" in fine.summary and "missing between" not in fine.summary
     evening = check.run(hours(-0.5, 0, 12, zone=zone))
     if zone is None:
         assert "The newest row is from 01 Jun 2026 22:00." in evening.summary
