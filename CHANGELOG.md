@@ -18,7 +18,11 @@ Another search for mistakes, this time at the edges: models that have no answer 
 - `LabelLeakage` also looks at which text a row has, when at least 8 rows have the same one. Before, it only knew texts by numbers such as their length, and missed a text that gives the label away.
 - `StringLengths` is skipped when no column has at least 20 different values. Before, it passed without looking at anything.
 - `BaselineComparison`, `RegressionErrors`, and `ConfusionMatrix` with a limit of yours, warn when fewer than 95% of the rows with a label have a prediction.
-- `UnlabelledSegments` and `WeakSegments` compare a group with "all rows measured", and no longer call it "overall". They measure on half of the rows, so the number can differ a little from that of all data.
+- `UnlabelledSegments`, `WeakSegments` and `Calibration` search for groups on each half of the rows and measure them on the other, and compare with all rows. Before, only one half was searched, so it depended on how the rows were dealt out whether a group was found. A rule no longer has a second condition that adds nothing, and whole numbers have whole limits: "at most 1977" and not "at most 1977.5".
+- `BaselineComparison` only warns when the model is less than 5% behind a small tree and surely better than a constant answer, or when its probabilities put the rows in a better order than those of the tree (`roc_auc`, `tree_roc_auc`, `order_certainty`). Then it tells you to look for a better threshold. Before, a good model of a rare class failed.
+- When quality drops, two small trees tell whether the data got harder or the model knows its reference by heart. With one tree, the verdict could change with the seed.
+- Numbers such as 20240301 count as dates and no longer as amounts, unless you say otherwise with `cat_features`. A saved reference with such a column should be made again.
+- Numbers below 10,000 have no comma when they could be a year. Counts keep theirs.
 - Numeric answers to custom row rules must be 0 or 1. Custom drift distances must be finite and nonnegative. Missing results retain their existing handling.
 - A binary Brier limit always follows the positive class, even when a new label appears. Training curves preserve small errors on large targets.
 - Row overlap compares numeric strings without rounding away digits. Date rules use the same local calendar for individual timestamps and columns, including the last fraction of a day.
@@ -51,6 +55,18 @@ Real tables were damaged in 42 ways that happen in practice. These are the ones 
 - `DateGaps` finds dates where day and month changed places (`swapped_dates`).
 - `MissingPredictions` finds rows whose class can't come from their probability (`contradicting_rows`).
 
+- `MixedTypes` finds amounts with signs, such as $1,234.50, 12% or 1.234,50 €, and offers code that makes numbers of them, unless a column has several currencies.
+- A feature that only counts the rows, such as the index that pandas writes into a CSV file, gives a warning. In two parts of one table it differs, so everything seems to have drifted.
+- When only one of two datasets knows that a column is the label, the date or the ID, a warning says what to add. Before, the other one took it for a feature, and most checks were skipped.
+- A label such as $1,234.50 gives a warning, or an error that says to make numbers of it first.
+- When the reference has predictions and the batch has none, a warning says that nothing is said about the model.
+
+**Fewer false alarms**
+
+- `RowOverlap` and `UnusualRows` count two columns that say the same, such as centimetres and inches, as one.
+- `WeakSegments` expects larger errors on larger amounts below zero too, such as costs written as -120.
+- `FutureDates` and `BrokenRules` leave out dates that only stand for a gap, such as 9999-12-31. `HiddenMissing` tells about those.
+
 **Better metrics**
 
 - `Calibration` warns about groups whose probabilities are off (`excess_group_gap`), also when the model is right on average.
@@ -59,8 +75,16 @@ Real tables were damaged in 42 ways that happen in practice. These are the ones 
 - `WeakSegments` and other checks that search for groups missed weak groups when a column had a different text in nearly every row, such as a name. That is fixed, so they can find more.
 - Probabilities that were rounded to one decimal are accepted, with one column per class too.
 
+**The command line**
+
+- It reads files with a semicolon or a tab between the columns, a decimal comma, in Windows-1252 or UTF-16 as Excel writes them, and packed as `.gz`, `.bz2`, `.xz` or `.zip`. Before, it stopped with an error, or read them wrongly. It leaves out the column without a name in which pandas saved the index.
+- When it can't read a file, it says which one.
+- `python -m validmetrics` works too, for when the command itself isn't found.
+
 **The report**
 
+- `FilledGaps`, `HiddenMissing` and `ValueSpikes` name a value as it is in the data, so that you can look it up: 21.37 and not 21.4. `OutOfRange` and `Outliers` give a narrow range enough digits, such as 48.86 to 48.94.
+- The sentences of `NewCategories`, `NewLabels` and `SchemaMatch` name what is new or changed, because a message in a chat has nothing else. When no group is much worse than the average, `WeakSegments` says so first.
 - More plots: columns that are missing together, disguised gaps, values where one stands out, letters in each value, unusual rows among the others, a total against its parts, rows over time, new categories, suddenly common values, averages that moved, positives in each tenth of the scores, how often each probability comes up, groups where probabilities are off, and the average error from small to large predictions.
 - An open problem says why it matters, above what to do.
 - The advice of a check begins with what to do.
@@ -194,6 +218,8 @@ They were measured on 450 simulated tables and 226 real ones with nothing wrong 
 - `ConflictingLabels` took a missing prediction for another class.
 - A batch with a single class has a log loss now, and `StatisticsChange` shows the averages of a column that was constant before.
 - A limit such as `.expect("reference_f1", vm.gte(0.8))` ended in an error when there was no reference. It counts as not tested now.
+- `TrainingCurve` ended in an error for the model that `lightgbm.train` returns.
+- `History.add` takes a date as text too. A function where `RowRules` wants a rule, and a column whose name is `nan`, give an error that says what is wrong.
 - Two quantiles such as 0.999999 and 0.9999991 had one name, and a feature called "the label" was lost in `CorrelationChange`.
 
 **The report says what is**
