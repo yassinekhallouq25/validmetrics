@@ -76,6 +76,60 @@ def test_a_class_that_a_model_of_two_never_learned(positive):
     )
 
 
+def three_classes(y, p, order="abc"):
+    """The same rows and probabilities, with the classes under other names."""
+    df = pd.DataFrame({"x": 1.5, "y": [order["abc".index(c)] for c in y]}, index=range(len(y)))
+    df[[f"p{c}" for c in order]] = p
+    return ds(df, proba={c: f"p{c}" for c in "abc"}, features=["x"])
+
+
+def test_rows_without_a_most_likely_class_have_no_calibration():
+    """To take the first class made 0% or 32% of the same probabilities, by the name of each."""
+    y, equal = ["a"] * 100 + ["b"] * 195 + ["c"] * 5, np.full((300, 3), 1 / 3)
+    for order in ("abc", "bac", "cba"):
+        res = vm.Calibration().run(three_classes(y, equal, order))
+        assert res.status == "info" and res.metrics["brier"] == pytest.approx(2 / 3)
+        assert res.metrics["calibration_error"] is res.metrics["excess_gap"] is None
+        assert (res.metrics["decided_share"], res.metrics["undecided_rows"]) == (0, 300)
+        assert "In 300 rows, every class has the same probability" in res.summary
+    data = three_classes(y, equal)
+    yours = vm.Calibration().expect("excess_gap", vm.lt(0.1)).run(data)
+    assert "no row has a most likely class" in yours.summary
+    assert vm.Calibration().expect("brier", vm.lt(0.5)).run(data).status == "fail"
+
+
+@pytest.mark.parametrize("undecided, status", [(10, "pass"), (60, "warn")])
+def test_calibration_of_the_rows_that_have_a_most_likely_class(undecided, status):
+    rng = np.random.default_rng(0)
+    p = rng.dirichlet([1, 1, 1], 1000)
+    y = np.array(["abc"[rng.choice(3, p=row)] for row in p])
+    others = vm.Calibration().run(three_classes(y[undecided:], p[undecided:]))
+    assert others.status == "pass" and others.metrics["undecided_rows"] == 0
+    p[:undecided] = 1 / 3
+    res = vm.Calibration().run(three_classes(y, p))
+    for name in ("calibration_error", "chance_gap", "excess_gap"):
+        assert res.metrics[name] == others.metrics[name]
+    assert res.status == status and res.metrics["undecided_rows"] == undecided
+    assert res.metrics["decided_share"] == 1 - undecided / 1000
+    allowed = vm.Calibration().expect("decided_share", vm.gte(0.9)).run(three_classes(y, p))
+    assert allowed.status == "pass"
+
+
+def test_classes_that_share_the_first_place_count_alike():
+    rng = np.random.default_rng(1)
+    p = np.array([[0.4, 0.4, 0.2], [0.2, 0.4, 0.4], [0.6, 0.2, 0.2]])[rng.integers(3, size=600)]
+    y = np.array(["abc"[rng.choice(3, p=row)] for row in p])
+    fair, off = [], []
+    for order in ("abc", "bca", "cab", "cba"):
+        fair.append(vm.Calibration().run(three_classes(y, p, order)))
+        off.append(vm.Calibration().run(three_classes(["c"] * 600, p, order)))
+    assert {res.status for res in fair} == {"pass"} and {res.status for res in off} == {"warn"}
+    for each in (fair, off):
+        gaps = [res.metrics["calibration_error"] for res in each]
+        assert gaps == pytest.approx([gaps[0]] * 4, abs=1e-12)
+        assert len({res.metrics["chance_gap"] for res in each}) == 1
+
+
 @pytest.mark.parametrize("only", [0, 1])
 def test_rows_of_one_class_say_nothing_about_a_threshold(only):
     """Such as a day without any fraud."""

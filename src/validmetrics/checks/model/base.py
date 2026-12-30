@@ -21,6 +21,8 @@ ROWS = {
     "proba_coverage": ("Share of labelled rows with a probability", "pct"),
     "missing_probas": ("Labelled rows without a probability", "int"),
     "rebuilt_probas": ("Labelled rows whose probabilities did not add up to 1", "int"),
+    "decided_share": ("Share of rows with a probability that have a most likely class", "pct"),
+    "undecided_rows": ("Rows with the same probability for every class", "int"),
     "scorer_coverage": ("Share of labelled rows that your own metrics get", "pct"),
     "missing_for_scorers": ("Labelled rows that your own metrics don't get", "int"),
     "mape_coverage": ("Scored rows used for MAPE", "pct"),
@@ -31,6 +33,7 @@ ROWS = {
 PREDICTION = ("prediction_coverage", "missing_predictions")
 PROBA = ("proba_coverage", "missing_probas")
 REBUILT = "rebuilt_probas"
+DECIDED = ("decided_share", "undecided_rows")
 SCORERS = ("scorer_coverage", "missing_for_scorers")
 NO_ANSWER = (
     "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "
@@ -76,7 +79,8 @@ class ModelCheck(Check):
         limits = (c for c in res.conditions if c.status in (FAIL, WARN))
         broken = {c.metric.removeprefix("reference_") for c in limits}
         # What a check advises about a bad score is no help when only the answers are missing.
-        if broken and broken <= {*PREDICTION, *PROBA, *SCORERS} and res.advice == self.advice:
+        about_answers = {*PREDICTION, *PROBA, *DECIDED, *SCORERS}
+        if broken and broken <= about_answers and res.advice == self.advice:
             res.advice = NO_ANSWER
         return res
 

@@ -411,6 +411,11 @@ def reaches(p: np.ndarray, threshold: float) -> np.ndarray:
     return hit
 
 
+def most_likely(p: np.ndarray) -> np.ndarray:
+    """True for the class with the highest probability in each row, and for all that share it."""
+    return p >= p.max(axis=1, keepdims=True) - 1e-12
+
+
 def tells_no_class(p: np.ndarray) -> np.ndarray:
     """True for each row with the same probability for all of three or more classes. To take the
     first one would make up an answer, such as for a row that was rounded to nothing but 0."""

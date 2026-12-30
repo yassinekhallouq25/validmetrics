@@ -144,7 +144,7 @@ Rows are nearly equal when no number is off by more than a thousandth of its spr
 | `ConfusionMatrix` | Which classes get mistaken for which? | For information. You can set a limit on `worst_recall` |
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
-| `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Largest gap of a group, beyond chance: warns at or above 10%, or less when one class is rare; Share of labelled rows with a probability: warns below 95% |
+| `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Largest gap of a group, beyond chance: warns at or above 10%, or less when one class is rare; Share of labelled rows with a probability, and of those with a most likely class: warn below 95% |
 | `RegressionErrors` | Are the errors centred on zero, or does the model lean one way? | Bias relative to typical error, beyond chance: warns at or above 30%; Lean between small and large predictions, beyond chance: warns at or above 30% |
 | `FeatureImportance` | Which features does the model actually rely on? | For information |
 | `TrainingCurve` | Did the boosted model keep training after it stopped improving? | Quality lost by training past the best round: warns at or above 5% |
@@ -169,6 +169,8 @@ F1, precision and recall are averages over every class that occurs in the labels
 ROC AUC, log loss, the Brier score and calibration use the rows with probabilities. A class that the model never learned had the probability 0. So its rows count as "not this class" for the others, and they make the log loss a lot worse. With three or more classes, the Brier score adds up the squared gaps of all classes, as in scikit-learn. With two, it is that of the positive class. A batch with a single class has a log loss, but no ROC AUC.
 
 `Calibration` looks at the probability of the positive class of two, and at that of the most likely one of three or more. Of two classes, the probability of one is what the other leaves over. That is no longer so when a row can be of a class that the model never learned. Then both are looked at, and the one that is further off counts.
+
+With three or more classes, a row with the same probability for all of them has no most likely class. `Calibration` leaves it out of the gap, tells how many there are (`undecided_rows`), and warns when fewer than 95% of the rows have a most likely class (`decided_share`). When none has, it gives no verdict. The Brier score still counts all rows. Where some of the classes share the first place, each of them counts for its part. So the result never depends on the order or the names of the classes.
 
 A model can be right on average and still say too little for one group and too much for another. So with two classes and at least 200 rows, `Calibration` also searches for groups of rows whose probabilities are off in one direction. It finds them on one half of the rows and measures them on the other, and then the other way round. `group_gap` is the largest gap as measured, and `excess_group_gap` is what is left of it after chance. The limit is 10 points. When the rarer class has fewer than 10% of the rows, it is that share, but at least 3 points.
 

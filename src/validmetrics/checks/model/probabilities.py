@@ -11,12 +11,13 @@ from ...calc.counts import histogram
 from ...calc.kinds import NUM
 from ...calc.scores import Chances, brier, others
 from ...calc.segments import find_segments
-from ...core import WARN, Condition, Measured, Shown, lt
-from ...data.mixups import reaches
+from ...core import WARN, Condition, Measured, Shown, gte, lt
+from ...data.mixups import most_likely, reaches, tells_no_class
+from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
 from ...wording import fmt_value, not_counted, plural, small, unnoticed
-from .base import ModelCheck
+from .base import DECIDED, ModelCheck
 from .scoring import about_rebuilt, if_there, never_learned, rows_rated
 
 NEEDS = ("label", "predictions", "classification")
@@ -340,12 +341,15 @@ class Calibration(ModelCheck):
         limits = [Condition("excess_gap", lt(self.MUCH), WARN)]
         if "excess_group_gap" in found.metrics:
             limits.append(Condition("excess_group_gap", lt(found.much), WARN))
+        if 0 < found.metrics.get("decided_share", 0) < NEARLY_ALL:  # a gap of a few says little
+            limits.append(Condition("decided_share", gte(NEARLY_ALL), WARN))
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         (y, proba), classes = ctx.predictions.chances(), ctx.classes
         y = y.astype(str)
         new = {c: int((y == c).sum()) for c in others(classes, y)}
+        rows, decided = len(y), {}
         if len(classes) == 2:
             # One of them is what the other leaves over, unless a row can be of neither class.
             either = [(proba, classes), (proba[:, ::-1], classes[::-1])][: 2 if new else 1]
@@ -354,8 +358,8 @@ class Calibration(ModelCheck):
             # Only the gap follows the worst class. Limits on Brier track the positive one.
             gap, score = gaps[worst], brier(y, proba, classes)
         else:
-            right = np.array(classes)[proba.argmax(axis=1)] == y
-            gap = self._gap(None, proba.max(axis=1), right, ctx.seed)
+            gap, rows = self._gap_of_the_top(y, proba, classes, ctx.seed)
+            decided = dict(zip(DECIDED, (rows / len(y), len(y) - rows)))
             score = brier(y, proba, classes)
         groups, more, much = {}, {}, 0.1
         if len(classes) == 2 and not new:
@@ -369,16 +373,12 @@ class Calibration(ModelCheck):
                 rate = float(min(yes.mean(), 1 - yes.mean()))
                 much = round(min(0.1, max(0.03, rate)), 2)
                 more = {"group_gap": most, "excess_group_gap": max(0.0, sure)}
+        names = ("calibration_error", "chance_gap", "excess_gap")
+        gaps = (None,) * 3 if gap is None else (gap.size, gap.chance, gap.beyond)
         return Measured(
-            {
-                "calibration_error": gap.size,
-                "chance_gap": gap.chance,
-                "excess_gap": gap.beyond,
-                "brier": score,
-                **more,
-                **rows_rated(ctx),
-            },
-            weak=self._weak(gap, len(y)),
+            {**dict(zip(names, gaps)), "brier": score, **more, **rows_rated(ctx), **decided},
+            no_value=dict.fromkeys(names, "no row has a most likely class"),
+            weak="" if gap is None else self._weak(gap, rows),
             gap=gap,
             new=new,
             groups=groups or {},
@@ -387,6 +387,18 @@ class Calibration(ModelCheck):
             classes=classes,
             spread=histogram(pd.Series(proba[:, 1]), None, NUM) if len(classes) == 2 else None,
         )
+
+    def _gap_of_the_top(self, y: np.ndarray, proba: np.ndarray, classes: list, seed: int) -> tuple:
+        """(the gap of the most likely class, how many rows have one). The order of the classes
+        makes no difference: where some share the first place, each of them counts for its part, and
+        a row with the same probability for all of them says nothing about it."""
+        some = ~tells_no_class(proba)
+        if not some.any():
+            return None, 0
+        y, proba = y[some], proba[some]
+        top = most_likely(proba)
+        right = (top & (y[:, None] == np.array(classes))).any(axis=1)
+        return self._gap(None, proba.max(axis=1), right, seed, top.sum(axis=1)), len(y)
 
     @staticmethod
     def _groups(ctx, yes: np.ndarray, said: np.ndarray) -> Optional[dict]:
@@ -414,22 +426,26 @@ class Calibration(ModelCheck):
         return out
 
     @staticmethod
-    def _gap(of, said: np.ndarray, right: np.ndarray, seed: int, rounds: int = 50) -> _Gap:
+    def _gap(of, said, right, seed: int, tied=1, rounds: int = 50) -> _Gap:
         """Average distance between probabilities and what happened, next to that of perfect
-        probabilities in a sample of this size, by simulation."""
-        bins = np.clip((said * 10).astype(int), 0, 9)
+        probabilities in a sample of this size, by simulation.
+
+        said:  the probability of each row
+        right: whether that came true, and with ``tied`` classes, whether one of them did
+        """
+        bins = np.clip((said * 10 + 1e-9).astype(int), 0, 9)  # 0.4 is one, also when just below
         rows = np.bincount(bins, minlength=10)
         some = np.maximum(1, rows)
         mean = np.bincount(bins, said, minlength=10) / some
 
         def observed(came_true) -> np.ndarray:
-            return np.bincount(bins, came_true, minlength=10) / some
+            return np.bincount(bins, came_true / tied, minlength=10) / some
 
         def distance(share: np.ndarray) -> float:
             return float((rows * np.abs(mean - share)).sum() / len(said))
 
         rng, seen = np.random.default_rng(seed), observed(right)
-        perfect = [distance(observed(rng.random(len(said)) < said)) for _ in range(rounds)]
+        perfect = [distance(observed(rng.random(len(said)) < said * tied)) for _ in range(rounds)]
         chance = float(np.mean(perfect))
         most = chance + 2.33 * float(np.std(perfect))
         # Fewer rows only add noise to the picture.
@@ -445,17 +461,24 @@ class Calibration(ModelCheck):
 
     def show(self, found):
         gap, blocks, what = found.gap, [], "Confidence in the top class"
-        if gap.of is not None:
+        if gap is not None and gap.of is not None:
             what = f"Predicted probability of {gap.of}"
-        if len(gap.points) > 1:
+        if gap is not None and len(gap.points) > 1:
             series = [{"role": "current", "points": gap.points}]
             axes = what, "Observed frequency", "pct", "pct"
             blocks.append(B.line("Calibration curve", series, *axes, diagonal=True))
         if found.spread is not None:
             note = "Where bars are low, the curve rests on few rows."
             blocks.append(B.dist("How often each probability comes up", found.spread, note))
-        size, chance = (fmt_value(v, "pct") for v in (gap.size, gap.chance))
-        said = f"The {small(what)} is off by {size} on average. Chance alone would give {chance}."
+        said = "There is no most likely class whose probability could be compared."
+        if gap is not None:
+            size, chance = (fmt_value(v, "pct") for v in (gap.size, gap.chance))
+            said = f"The {small(what)} is off by {size} on average. Chance alone would give "
+            said += f"{chance}."
+        equal, unsure = found.metrics.get("undecided_rows"), ""
+        if equal:
+            unsure = f"In {plural(equal, 'row')}, every class has the same probability. "
+            unsure += "Only the Brier score counts them."
         views, note = [], "Measured on rows that played no part in finding the group."
         for side, groups in found.groups.items():
             if groups:
@@ -473,4 +496,4 @@ class Calibration(ModelCheck):
             where = f"Where {most.rule}, the model says {told} on average, and {came} are "
             where += f"{found.positive}."
         odd = about_rebuilt(found.metrics, found.classes, "The gaps and the Brier score")
-        return Shown([said, where, never_learned(found.new), _unrated(found), odd], blocks)
+        return Shown([said, unsure, where, never_learned(found.new), _unrated(found), odd], blocks)

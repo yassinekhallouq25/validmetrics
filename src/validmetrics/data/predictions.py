@@ -186,8 +186,7 @@ class Predictions:
                 said, none = classes[proba.argmax(axis=1)], mixups.tells_no_class(proba)
                 made_from = np.where(none[:, None], np.nan, proba)
                 if len(classes) > 2:
-                    top = proba.max(axis=1, keepdims=True)
-                    tied = (proba >= top - 1e-12).sum(axis=1) > 1
+                    tied = mixups.most_likely(proba).sum(axis=1) > 1
             pred, there = self.in_one_form(said, made_from)
             self._raw[which], self._given[which] = (pred, proba, there), given
             self._rebuilt[which], self._tied[which] = rebuilt, tied
