@@ -136,3 +136,40 @@ def test_levels_with_errors_of_another_size(unit):
     assert res.status == "pass" and "It differs between the levels: " in res.summary
     alone = vm.GroupFairness("g").run(data)
     assert alone.summary.startswith("Mean absolute error is the same for every group, ")
+
+
+def found_by_group(**groups):
+    """The model has the same accuracy in each group. ``groups``: (positive rows, found ones)"""
+    parts = []
+    for name, (rows, found) in groups.items():
+        y, p = np.zeros(400, dtype=int), np.zeros(400, dtype=int)
+        y[:rows], p[:found] = 1, 1
+        p[rows : rows + 40 - (rows - found)] = 1  # 40 mistakes in every group
+        parts.append(pd.DataFrame({"g": name, "y": y, "p": p}))
+    df = pd.concat(parts, ignore_index=True)
+    return ds(df.assign(a=range(len(df))), prediction="p")
+
+
+def test_equal_accuracy_can_hide_a_gap_in_recall():
+    data = found_by_group(A=(40, 40), B=(40, 0))
+    res = vm.GroupFairness("g").run(data)
+    assert res.metrics["worst_gap"] == 0 and res.metrics["confirmed_recall_gap"] == 1
+    assert res.status == "warn" and "Recall of 1 is 100% for A and 0% for B." in res.summary
+    assert "Recall of 1 differs between groups" in str(res.features["g"])
+    # Your own limit on the gap takes the place of this one.
+    assert vm.GroupFairness("g").expect("recall_gap", vm.lte(1)).run(data).status == "pass"
+    assert vm.GroupFairness("g").expect("recall_gap", vm.lte(0.5)).run(data).status == "fail"
+
+
+def test_a_gap_in_recall_has_to_be_large_and_no_chance():
+    few = vm.GroupFairness("g").run(found_by_group(A=(10, 8), B=(10, 5)))
+    assert few.status == "pass" and few.metrics["confirmed_recall_gap"] == 0
+    assert "Recall of 1 is 80% for A and 50% for B, which chance can explain." in few.summary
+    small = vm.GroupFairness("g").run(found_by_group(A=(200, 198), B=(200, 172)))
+    assert small.status == "pass" and small.metrics["confirmed_recall_gap"] > 0.1
+    assert "Recall" not in small.summary
+    # The widest gap can rest on a few rows, and the next one be real.
+    both = vm.GroupFairness("g").run(found_by_group(A=(10, 9), B=(60, 50), C=(60, 25)))
+    assert both.status == "warn" and "83.3% for B and 41.7% for C." in both.summary
+    none = vm.GroupFairness("g").run(found_by_group(A=(40, 40), B=(9, 0)))
+    assert none.status == "pass" and none.metrics["confirmed_recall_gap"] is None

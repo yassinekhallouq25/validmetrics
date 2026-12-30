@@ -144,7 +144,7 @@ No suite includes these, because they need something from you.
 | Check | What it does |
 |---|---|
 | `RowRules({"age": [rules.in_range(0, 120)]})` | Tests every row against rules for ranges, lists, patterns, words, JSON, SQL, Python and your own functions |
-| `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. Also warns when fewer than 95% of the labelled rows have a prediction. It also measures how often each group gets the positive class, and the recall of that class. Those two have no limit until you set one on `selection_gap` or `recall_gap` |
+| `GroupFairness("region", control="plan")` | Compares quality between groups: warns when one is 10% below the average, and fails at 20%. Also warns when fewer than 95% of the labelled rows have a prediction. With two classes and no `control`, it also warns when the recall of the positive class differs by 20 points or more, beyond chance (`confirmed_recall_gap`). Your own limit on `recall_gap` takes the place of that one. How often each group gets the positive class has no limit until you set one on `selection_gap` |
 | `ModelComparison({"old": a, "new": b})` | Ranks models and says how sure the lead is |
 | `GroupBy(FeatureDrift(), "country")` | Runs any check once per value of a column |
 | `MultilabelQuality("labels", "predicted_labels")` | Several labels per row. Warns when fewer than 95% of the labelled rows have a prediction |

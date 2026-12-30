@@ -313,7 +313,7 @@ vm.ModelComparison({"current": model, "candidate": new_model}).run(test)
 vm.GroupBy(vm.FeatureDrift(), "region").run(test, train)
 ```
 
-`GroupFairness` judges how well each group is predicted. Each can be predicted equally well and still get very different answers. The report tells how often each group gets the positive class, but only you can say how large that gap may be:
+`GroupFairness` judges how well each group is predicted. With two classes, that includes the recall of the positive one: the same accuracy can hide that the model finds every positive row of one group, and none of another. Each can be predicted equally well and still get very different answers. The report tells how often each group gets the positive class, but only you can say how large that gap may be:
 
 ```python
 vm.GroupFairness("region").expect("selection_gap", vm.lte(0.2))

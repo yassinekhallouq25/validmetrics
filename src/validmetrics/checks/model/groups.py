@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from itertools import combinations
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
 
+from ...calc.significance import fisher
 from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, lt
 from ...display import blocks as B
@@ -28,6 +30,12 @@ class _Group(NamedTuple):
     answered: float  # the share of its labelled rows that has a prediction
 
 
+class _Apart(NamedTuple):
+    least: str  # the group with the lower recall
+    most: str
+    gap: float
+
+
 def _called(name: str, level: str) -> str:
     return f"{name}, {level}" if level else name
 
@@ -35,8 +43,9 @@ def _called(name: str, level: str) -> str:
 class GroupFairness(ModelCheck):
     """Compare the model across the groups of one column.
 
-    Its limits are on how well each group is predicted. How often each one gets the positive class
-    is measured too, as ``selection_gap``, and has no limit until you set one.
+    Its limits are on how well each group is predicted. With two classes, that includes the recall
+    of the positive one. How often each group gets it is measured too, as ``selection_gap``, and
+    has no limit until you set one.
 
     ``control`` compares them within the levels of a second column. ``cost`` replaces the score.
     """
@@ -54,10 +63,11 @@ class GroupFairness(ModelCheck):
         "worst_gap": ("Largest confirmed gap to the average", "pct"),
         "selection_gap": ("Gap in how often the positive class is predicted", "pct"),
         "recall_gap": ("Gap in recall of the positive class", "pct"),
+        "confirmed_recall_gap": ("Gap in recall of the positive class, beyond chance", "pct"),
         "groups": ("Groups compared", "int"),
     }
     FEW = 10  # rows of a class say nothing about its recall
-    LARGE = 0.2  # so different can selection rates be without a word
+    LARGE = 0.2  # so different can selection rates and recalls be without a word
 
     def __init__(
         self,
@@ -77,6 +87,9 @@ class GroupFairness(ModelCheck):
 
     def default_conditions(self, found):
         limits = [Condition("worst_gap", lt(0.1), WARN), Condition("worst_gap", lt(0.2), FAIL)]
+        yours = any(c.metric == "recall_gap" for c in self._custom)
+        if found.metrics.get("confirmed_recall_gap") is not None and not yours:
+            limits.append(Condition("confirmed_recall_gap", lt(self.LARGE), WARN))
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
@@ -92,21 +105,29 @@ class GroupFairness(ModelCheck):
             raise Unavailable(f"Needs two groups{where} with {each}")
         worst = max([0.0, *(g.gap for g in groups if g.sure)])
         metrics = {"worst_gap": float(worst), "groups": len({g.name for g in groups})}
-        rates, positive = {}, None
+        rates, positive, apart = {}, None, None
         if ctx.task == "classification" and len(ctx.classes) == 2 and self.control is None:
             s, positive, named = ctx.predictions.scored(), ctx.classes[1], names[kept]
             rates = {g.name: self._rates(s, named == g.name, positive) for g in groups}
             metrics.update(self._spread(rates))
+            hits = {g.name: self._hits(s, named == g.name, positive) for g in groups}
+            apart = self._apart(hits)
+            gap = None if metrics["recall_gap"] is None else apart.gap if apart else 0.0
+            metrics["confirmed_recall_gap"] = gap
         metrics.update(rows_used(ctx, counted), compared_rows=sum(g.rows for g in groups))
         return Measured(
             metrics,
             coverage=Coverage("group", len(groups), left_out),
-            no_value={"recall_gap": f"fewer than two groups have {self.FEW} rows of that class"},
+            no_value=dict.fromkeys(
+                ("recall_gap", "confirmed_recall_gap"),
+                f"fewer than two groups have {self.FEW} rows of that class",
+            ),
             groups=groups,
             stick=stick,
             overall=float(values.mean()),
             rates=rates,
             positive=positive,
+            apart=apart,
         )
 
     def _levels(self, ctx, column) -> pd.Series:
@@ -153,10 +174,25 @@ class GroupFairness(ModelCheck):
 
     def _rates(self, s, mask, pos) -> tuple:
         """How often the group is predicted positive, and its recall."""
-        mask = mask.to_numpy()
-        yes = mask & (s.y == pos)
-        recall = float((s.pred[yes] == pos).mean()) if yes.sum() >= self.FEW else None
-        return float((s.pred[mask] == pos).mean()), recall
+        found, lost = self._hits(s, mask, pos)
+        recall = found / (found + lost) if found + lost >= self.FEW else None
+        return float((s.pred[mask.to_numpy()] == pos).mean()), recall
+
+    @staticmethod
+    def _hits(s, mask, pos) -> tuple:
+        """How many rows of the positive class the model found in the group, and how many not."""
+        right = s.pred[mask.to_numpy() & (s.y == pos)] == pos
+        return int(right.sum()), int((~right).sum())
+
+    def _apart(self, hits: dict) -> Optional[_Apart]:
+        """The two groups with the largest gap in recall that chance does not explain."""
+        recall = {name: a / (a + b) for name, (a, b) in hits.items() if a + b >= self.FEW}
+        pairs = [sorted(pair, key=recall.get) for pair in combinations(recall, 2)]
+        for least, most in sorted(pairs, key=lambda p: recall[p[0]] - recall[p[1]]):
+            _, p = fisher(np.array([hits[least], hits[most]]))
+            if p * len(pairs) < 0.01:  # the more pairs, the more often chance makes a gap
+                return _Apart(least, most, recall[most] - recall[least])
+        return None
 
     @staticmethod
     def _spread(rates: dict) -> dict:
@@ -180,11 +216,14 @@ class GroupFairness(ModelCheck):
             cols += [("Rows with a prediction", "pct")]
             table = [[*row, g.answered] for row, g in zip(table, groups)]
         lost = not_counted(found.metrics["missing_predictions"], "prediction")
-        said = [*self._compared(found), self._other_gap(found), lost]
+        said = [*self._compared(found), self._recall(found), self._other_gap(found), lost]
         chart = self._bars(found) if alone else self._grid(found)
-        gap, notes = found.metrics["worst_gap"], {}
+        gap, notes = found.metrics["worst_gap"], []
         if gap:  # one that chance does not explain
-            notes = {str(self.column): [(f"{word} differs between groups", gap >= 0.1)]}
+            notes.append((f"{word} differs between groups", gap >= 0.1))
+        if found.apart and found.apart.gap >= self.LARGE:
+            notes.append((f"Recall of {found.positive} differs between groups", True))
+        notes = {str(self.column): notes} if notes else {}
         return Shown(said, [chart, B.table("Group sizes and rates", cols, table)], notes)
 
     def _compared(self, found) -> list:
@@ -207,6 +246,22 @@ class GroupFairness(ModelCheck):
             f"At each level of {self.control}, {small(word)} is the same for every group.",
             f"It differs between the levels: {ends}.",
         ]
+
+    def _recall(self, found) -> str:
+        """Groups with the same share of right answers can differ a lot in this: the model can find
+        every positive row of one, and none of the other."""
+        if (found.metrics.get("recall_gap") or 0) < self.LARGE:
+            return ""
+        recall = {name: rate for name, (_, rate) in found.rates.items() if rate is not None}
+        least, most, chance = min(recall, key=recall.get), max(recall, key=recall.get), ""
+        if found.apart and found.apart.gap >= self.LARGE:
+            least, most, _ = found.apart
+        else:
+            chance = ", which chance can explain"
+        return (
+            f"Recall of {found.positive} is {fmt_value(recall[most], 'pct')} for {most} and "
+            f"{fmt_value(recall[least], 'pct')} for {least}{chance}."
+        )
 
     def _other_gap(self, found) -> str:
         """How often each group gets the positive class can differ a lot when all are predicted
