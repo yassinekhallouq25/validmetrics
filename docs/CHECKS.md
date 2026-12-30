@@ -100,7 +100,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `MissingPredictions` | Does every row have a prediction? | Share of rows without a prediction: warns if it is not 0%, fails above 5%; Rows with a prediction that looks like a gap: warns if it is not 0; Share of rows with a prediction but no probability: warns if it is not 0%; Rows with a label that is no finite number: warns if it is not 0 |
 | `ClassificationQuality` | How good are the predictions, and do they hold up against the reference? | F1 (macro): warns 5% worse than the reference, fails 15% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
-| `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 20% |
+| `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 10% |
 | `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25%; Share of labelled rows with a prediction: warns below 95% |
 | `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80%; Share of labelled rows with a prediction: warns below 95% |
 | `SegmentHeatmap` | How does quality vary across two features at once? | For information |
@@ -117,6 +117,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 These limits compare with the reference, with a simple model or with chance. Whether a score is good enough for you is something that only you can say, such as `suite["ClassificationQuality"].expect("f1", vm.gte(0.8))`. Without a reference and without a limit of yours, the scores are for information, and the report says so.
 
 A forest or a boosted model is often nearly perfect on the rows it learned from. Next to those, any score on new rows looks like a drop. So when quality falls far enough to fail, `ClassificationQuality` and `RegressionQuality` train a small tree on half of the reference. When that tree finds the current rows no harder than the other half, and your model still beats it, the data didn't change and the model isn't broken: it knows the reference by heart. Then the check warns, says so, and doesn't fail. `PredictionDrift` does the same when the answers of that tree didn't move either. The better comparison is a reference that the model never saw. With fewer than 100 rows in the reference, or without features, nobody can tell, and the check fails as usual.
+
+`BaselineComparison` fails when the model is probably no better than the simple one: it wins on fewer than 10% of the resampled tables. To be exactly as good as the small tree counts as half a win. To be as good as a constant answer counts as none.
 
 F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.
 
@@ -456,6 +458,7 @@ I tested the full suite on 108 random datasets with nothing wrong in them, from 
 
 I also cut 264 real tables that come with R packages in two at random, so that nothing can have changed. The checks for drift of features, labels, correlations and predictive power warned on 0 to 2 of them. `PredictionDrift` warned on 19, because those models knew their training half by heart.
 
+| `BaselineComparison` that failed | 48 | 34 |
 | `Outliers` that warned | 40 of 226 | 18 |
 
 Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 500 or 1,000 rows and a class of 2%, 5% or 20%, and compared them with 5,000 rows. First with nothing changed in them, then with one thing changed.

@@ -164,9 +164,23 @@ def test_nothing_beats_a_simple_model_without_a_mistake(amount):
     assert perfect.metrics["best_simple_score"] == (0 if amount else 1)
     assert perfect.status == "warn" and "is not clearly better than" in perfect.summary
     nearly = judged(lambda d: d["y"].where(d.index > 9, d["y"].iloc[::-1].to_numpy()))
-    assert nearly.metrics["certainty"] < 0.2 and nearly.status == "fail"
+    assert nearly.metrics["certainty"] < 0.1 and nearly.status == "fail"
     useless = judged(lambda d: d["y"].mode()[0] if not amount else 5.0)
     assert useless.metrics["certainty"] == 0 and useless.status == "fail"
+
+
+def test_as_good_as_a_small_tree_is_no_failure():
+    """On easy data, both make the few mistakes that nobody can avoid."""
+    sides = [frame(800, seed=seed) for seed in (1, 2)]
+    for d in sides:
+        d["p"] = np.where(d["a"] > 0, "y", "n")
+        d["y"] = d["p"].where(np.random.default_rng(3).random(800) > 0.05, "n")
+    res = vm.BaselineComparison().run(*(ds(d, prediction="p") for d in sides))
+    assert res.metrics["gain"] == 0 and 0 < res.metrics["best_simple_score"] < 1
+    assert res.status == "warn" and "is not clearly better than" in res.summary
+    # To say the same about every row is still worth nothing.
+    lazy = [ds(d.assign(p="n", y=d["y"].sample(frac=1).to_numpy()), prediction="p") for d in sides]
+    assert vm.BaselineComparison().run(*lazy).status == "fail"
 
 
 def test_what_a_constant_scores_is_only_scores():

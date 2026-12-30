@@ -54,7 +54,7 @@ class BaselineComparison(ModelCheck):
     }
 
     def default_conditions(self, found):
-        limits = [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.2), FAIL)]
+        limits = [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.1), FAIL)]
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
@@ -77,7 +77,7 @@ class BaselineComparison(ModelCheck):
             gain = (mine - best) / best if classify else (best - mine) / best
         metrics = {
             "gain": gain,
-            "certainty": self._certainty(y, s.pred, rival, classify, ctx.seed),
+            "certainty": self._certainty(y, s.pred, rival, classify, ctx.seed, rival is guess),
             "model_score": mine,
             "best_simple_score": best,
             **self._constant_scores(ctx, s, guess, learned),
@@ -106,11 +106,12 @@ class BaselineComparison(ModelCheck):
         return learned, unit.back(tree.predict(X.iloc[len(labels) :]))
 
     @staticmethod
-    def _certainty(y, mine, rival, classify, seed: int, rounds: int = 200) -> float:
+    def _certainty(y, mine, rival, classify, seed: int, constant=False, rounds: int = 200):
         """How often the model wins on resampled rows.
 
-        Both are scored on the same rows, so that luck they share cancels out. Nothing beats a rival
-        without a mistake, so to equal that one is half a win.
+        Both are scored on the same rows, so that luck they share cancels out. To equal a small tree
+        is half a win: on easy data, no model can do better. To equal a constant answer is none,
+        unless that one makes no mistake.
         """
         rng, size = np.random.default_rng(seed), min(len(y), 20000)
         if classify:
@@ -129,7 +130,7 @@ class BaselineComparison(ModelCheck):
         for _ in range(rounds):
             i = rng.integers(0, len(y), size)
             ours, theirs = lost(a, i), lost(b, i)
-            wins += 1 if ours < theirs else 0.5 * (ours == theirs == 0)
+            wins += 1 if ours < theirs else 0.5 * (ours == theirs and (theirs == 0 or not constant))
         return wins / rounds
 
     @staticmethod
@@ -154,7 +155,7 @@ class BaselineComparison(ModelCheck):
         verb = "does not beat"
         if metrics["certainty"] >= 0.9:
             verb = "beats"
-        elif metrics["gain"] > 0 or metrics["certainty"] >= 0.2:
+        elif metrics["gain"] > 0 or metrics["certainty"] >= 0.1:
             verb = "is not clearly better than"
         mine, best = metrics["model_score"], metrics["best_simple_score"]
         against = f"{word} {fmt_value(mine, fmt)} against {fmt_value(best, fmt)}"
