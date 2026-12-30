@@ -19,6 +19,8 @@ _DAY, _TIME = r"([0-2]?\d|3[01])", r"((?:[T\s].*)?)"
 _YEAR_FIRST = rf"\s*(\d{{4}})[-/.]{_DAY}[-/.]{_DAY}{_TIME}"
 _YEAR_LAST = rf"\s*{_DAY}[-/.]{_DAY}[-/.](\d{{4}}){_TIME}"
 _DATE = re.compile(f"{_YEAR_FIRST}|{_YEAR_LAST}", re.S)
+# 2:30 PM, as hour, minutes with seconds, their parts, and the half of the day.
+_HALF_DAY = re.compile(r"\b(1[0-2]|0?[1-9])((?::\d\d){0,2})(\.\d+)?\s*([ap])\.?m\b\.?", re.I)
 _ZONE = re.compile(r":\d\d(?:\.\d+)?\s*(?:Z|UTC|GMT|[+-]\d\d(?::?\d\d)?)\s*$")
 _LAST_DAY = 3e7  # a larger number is no day such as 20240301, but the time since 1970
 DAY = pd.Timedelta("1D")
@@ -46,8 +48,9 @@ def timestamps(s: pd.Series) -> pd.Series:
     elif pt.is_numeric_dtype(s):
         when = _from_numbers(s)
     else:
-        t = strings(with_places(s))
-        when = from_iso(_year_first(t), errors="coerce")
+        t = _year_first(strings(with_places(s)).str.strip())
+        t = t.str.replace(_HALF_DAY, _of_24_hours, regex=True)
+        when = from_iso(t, errors="coerce")
         if when.notna().mean() < 0.5:  # such as "1 March 2024"
             when = pd.to_datetime(t, errors="coerce", utc=True)
         when = when.reindex(range(len(s))).set_axis(s.index)
@@ -165,10 +168,15 @@ def _from_numbers(s: pd.Series) -> pd.Series:
 def _order(t: pd.Series) -> tuple:
     """Where the year, month and day are among the groups of a string that ends with the year.
 
-    Only a day can be above 12. When nothing tells, the day comes first.
+    Only a day can be above 12. When nothing tells, the day comes first, but not beside a time such
+    as 2:30 PM. Most who write that put the month first.
     """
-    two = t.str.extract(rf"^{_YEAR_LAST}", flags=re.S)[[0, 1]].astype(float)
-    return (2, 0, 1) if (two[1] > 12).any() and not (two[0] > 12).any() else (2, 1, 0)
+    month_first = _month_first(t)
+    if month_first is None:
+        two = t.str.extract(rf"^{_YEAR_LAST}", flags=re.S)
+        nothing_tells = not (two[[0, 1]].astype(float) > 12).any(axis=None)
+        month_first = nothing_tells and any(map(_HALF_DAY.search, two[3].dropna()))
+    return (2, 0, 1) if month_first else (2, 1, 0)
 
 
 def _year_first(t: pd.Series, order: Optional[tuple] = None) -> pd.Series:
@@ -181,6 +189,13 @@ def _year_first(t: pd.Series, order: Optional[tuple] = None) -> pd.Series:
         return f"{year}-{month:0>2}-{day:0>2}{m.group(4)}"
 
     return t.str.replace(re.compile(f"^{_YEAR_LAST}$", re.S), turned, regex=True)
+
+
+def _of_24_hours(m) -> str:
+    """2:30 PM becomes 14:30."""
+    hour, more, part, half = m.groups()
+    hour = int(hour) % 12 + (12 if half in "pP" else 0)
+    return f"{hour:02d}{more or ':00'}{part or ''}"
 
 
 def _month_first(t: pd.Series) -> Optional[bool]:
@@ -201,11 +216,15 @@ def read_alike(a: pd.Series, b: pd.Series) -> tuple:
     if not (holds_dates(a) and holds_dates(b)):
         return None, None
     texts = [strings(with_places(s)) for s in (a, b)]
-    if {*map(_month_first, texts)} != {True, None}:  # the day comes first when nothing tells
+    told = [_month_first(t) for t in texts]
+    if (told[0] is None) == (told[1] is None):
+        return None, None
+    order = _order(texts[told[0] is None])  # of the one that tells
+    if order == _order(texts[told[0] is not None]):
         return None, None
     out = []
     for s, t in zip((a, b), texts):
-        turned = _year_first(t, (2, 0, 1)).reindex(range(len(s))).set_axis(s.index)
+        turned = _year_first(t, order).reindex(range(len(s))).set_axis(s.index)
         out.append(s.astype(object).where(turned.isna(), turned))
     return tuple(out)
 

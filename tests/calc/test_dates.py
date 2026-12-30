@@ -201,3 +201,25 @@ def test_a_test_set_of_a_few_days_with_the_month_first():
     res = vm.DateOverlap().run(cur, ref)
     assert res.status == "pass" and res.metrics["earlier_share"] == 0
     assert cur.df["day"].str.contains("/").all()  # your table stays as it is
+
+
+@pytest.mark.parametrize(
+    "texts, days",
+    [
+        (["13/01/2024 2:30 PM", "03/02/2024 11:05 AM"], ["2024-01-13 14:30", "2024-02-03 11:05"]),
+        (["01/13/2024 2:30 PM", "03/02/2024 11:05 AM"], ["2024-01-13 14:30", "2024-03-02 11:05"]),
+        (["03/01/2024 2:30 PM", "03/02/2024 1:05 am"], ["2024-03-01 14:30", "2024-03-02 01:05"]),
+        (["03/01/2024 14:30", "03/02/2024 1:05"], ["2024-01-03 14:30", "2024-02-03 01:05"]),
+        (["01/13/2024 12:05:09 am", "1/2/2024 12 p.m."], ["2024-01-13 00:05", "2024-01-02 12:00"]),
+        ([" 2024-03-01 ", "2024-03-02"], ["2024-03-01 00:00", "2024-03-02 00:00"]),
+    ],
+)
+def test_the_order_holds_for_the_whole_column(texts, days):
+    """With 2:30 PM, pandas read each row by itself: 13/01 with the day first, and 03/02 not."""
+    assert timestamps(pd.Series(texts)).dt.strftime("%Y-%m-%d %H:%M").tolist() == days
+
+
+def test_the_other_column_also_tells_that_the_day_is_first():
+    sure, open_ = (pd.Series([f"{d} 2:30 PM"] * 3) for d in ("13/01/2024", "03/02/2024"))
+    for pair in ((sure, open_), (open_, sure)):
+        assert {timestamps(s)[0].month for s in read_alike(*pair)} == {1, 2}
