@@ -30,6 +30,7 @@ class Frames:
         self._tables: dict = {}
         self._kinds: Optional[dict] = None
         self._shared: Optional[list] = None
+        self._prefixes: Optional[dict] = None
 
     def of(self, which: str = "current") -> pd.DataFrame:
         """The table of one dataset."""
@@ -72,11 +73,8 @@ class Frames:
         return self._prefixes
 
     def _described(self, which: str, column) -> pd.DataFrame:
-        """The numbers that describe a text column, such as 'note: length'. When you have columns
-        that start like this, it is 'note: text length'."""
-        yours = (str(c) for ds in self._sides.values() for c in ds.df)
-        prefix = f"{column}: "
-        prefix += "text " if any(c.startswith(prefix) for c in yours) else ""
+        """The numbers that describe a text column."""
+        prefix = self.prefixes[column]
         key = (which, column, prefix)
         if key not in self.texts:
             self.texts[key] = describe_text(self._sides[which].df[column]).add_prefix(prefix)
@@ -108,8 +106,7 @@ class Frames:
         """The feature that a column belongs to."""
         if column in self._feature_kinds:
             return column
-        texts = (c for c, kind in self._feature_kinds.items() if kind == TEXT)
-        found = (c for c in texts if str(column).startswith(f"{c}: "))
+        found = (c for c, start in self.prefixes.items() if str(column).startswith(start))
         return max(found, key=lambda c: len(str(c)), default=column)  # 'a: b' before 'a'
 
     def aspect(self, column) -> str:

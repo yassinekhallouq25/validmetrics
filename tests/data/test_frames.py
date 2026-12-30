@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 import validmetrics as vm
+from validmetrics.data.frames import Frames
 
 WORDS = ["the", "service", "was", "slow", "but", "food", "came", "warm"]
 
@@ -37,3 +38,27 @@ def test_a_text_that_is_called_like_a_property_of_another():
     sides = (vm.Dataset(df, "y", text_features=names) for df in (now, old))
     res = vm.FeatureDrift().run(*sides)
     assert list(res.features) == ["note: more"] and res.metrics["drifted_features"] == 1
+
+
+def test_names_that_are_all_taken():
+    """Both names that the length of a note could have are those of other columns."""
+
+    def side(seed):
+        df = reviews(seed, 8, ["note"])
+        rng = np.random.default_rng(seed)
+        for c in ("note: length", "note: text length", "note: text 2 words"):
+            df[c] = rng.normal(size=600)
+        return vm.Dataset(df.assign(p=df["y"]), "y", prediction="p", text_features=["note"])
+
+    now, old = side(1), side(2)
+    for sides in ((now, old), (now, None), (now, vm.Dataset(old.df, "y", text_features=["note"]))):
+        rep = vm.full_suite().run(*sides)
+        assert rep.counts["error"] == 0, rep
+        assert "note: text 3 length" in rep.to_html()
+        rep.to_json()
+    drift = vm.FeatureDrift().run(now, old)
+    assert drift.metrics["tested_features"] == 5
+    assert "strength.note: text 3 length" in drift.metrics
+    table = Frames({"current": now}, {c: now.kind(c) for c in now.features})
+    assert table.of().columns.is_unique and table.base("note: text 3 length") == "note"
+    assert table.base("note: text length") == "note: text length"
