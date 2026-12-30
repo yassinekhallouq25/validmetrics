@@ -31,25 +31,41 @@ def _joined(kind: str, names: tuple) -> str:
 
 def render(payload: dict) -> str:
     """The page for what ``Report`` or ``History`` has to show."""
-
-    def as_json(value):
-        return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-
     payload = clean(payload)
-    data = as_json({**payload, "terms": used_in(as_json(payload))})
+    data = _as_json({**payload, "terms": used_in(_as_json(payload))})
+    return _filled(payload["title"], STYLES, SCRIPTS, _fallback(payload), data)
+
+
+def _as_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def _filled(title: str, styles: tuple, scripts: tuple, fallback: str, data: str) -> str:
+    """The page made of these parts. ``fallback`` is HTML, and ``data`` JSON."""
     # "<" can only occur inside JSON strings, where the escape is equivalent.
     for char, escape in (("<", "\\u003c"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
         data = data.replace(char, escape)
     parts = {
-        "title": html.escape(payload["title"]),
+        "title": html.escape(title),
         "icon": quote(_asset("icon.svg")),
-        "css": _joined("css", STYLES),
-        "js": _joined("js", SCRIPTS),
-        "fallback": _fallback(payload),
+        "css": _joined("css", styles),
+        "js": _joined("js", scripts),
+        "fallback": fallback,
         "data": data,
     }
     # All at once, because your data can hold a text such as "{{data}}" too.
     return re.sub(r"\{\{(\w+)\}\}", lambda place: parts[place[1]], _asset("report.html"))
+
+
+DASHBOARD = ("colors", "charts", "dashboard"), ("base", "dashboard")
+
+
+def render_dashboard(state: dict) -> str:
+    """The page for what ``Dashboard`` knows about all models."""
+    said = [f"{m['name']}: {m['said']}. {m['late']}".strip() for m in state["models"]]
+    fallback = "".join(f"<p>{html.escape(line)}</p>" for line in said)
+    data = clean({**state, "names": ["Batch", "Reference"]})
+    return _filled(state["title"], *DASHBOARD, fallback, _as_json(data))
 
 
 def _fallback(payload: dict) -> str:

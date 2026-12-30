@@ -1,6 +1,7 @@
 """Command line: validmetrics run --current new.csv --reference train.csv --label target
 
 In production: ``reference`` once, then ``monitor`` for every batch, and ``overdue`` on a schedule.
+``dashboard`` shows all of it on one page.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import pandas as pd
 from .calc.storage import with_columns
 from .calc.values import EXACT
 from .data import Dataset
-from .monitoring import Monitor, Reference
+from .monitoring import Dashboard, Monitor, Reference
 from .monitoring.monitor import overdue
 from .report import History, ValidationFailed
 from .suites import SUITES
@@ -96,6 +97,23 @@ def _options_of_monitoring(commands):
     late = commands.add_parser("overdue", help="say when the next batch should be here by now")
     late.add_argument("--history", required=True, help="folder with the results of all batches")
     late.add_argument("--every", required=True, help="how often a batch comes, such as 7D or 12h")
+
+    board = commands.add_parser("dashboard", help="show all models on a page that updates itself")
+    board.add_argument(
+        "--history", required=True, help="folder with the results, or with one folder per model"
+    )
+    board.add_argument("--port", type=int, default=8765, help="default: 8765")
+    board.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="who may read it: only this computer (default), or 0.0.0.0 for everybody who can "
+        "reach it, without a password",
+    )
+    board.add_argument(
+        "--refresh", type=float, default=15, help="seconds between looks at the folder"
+    )
+    board.add_argument("--every", help="how often a batch comes, when 'monitor' was not told")
+    board.add_argument("--html", help="write the page as it is now to this file, and stop")
 
 
 def _about(parser):
@@ -202,6 +220,17 @@ def _overdue(a) -> int:
     said = overdue(History(a.history), a.every)
     print(said or "The last batch came in time.")
     return 1 if said else 0
+
+
+def _dashboard(a) -> int:
+    if not Path(a.history).is_dir():
+        raise ValueError(f"There is no folder {a.history}")
+    board = Dashboard(a.history, every=a.every)
+    if a.html:
+        print(f"Saved {board.save_html(a.html)}")
+    else:
+        board.serve(a.port, a.host, refresh=a.refresh)
+    return 0
 
 
 def _remembered(pairs: list) -> dict:
@@ -394,6 +423,7 @@ COMMANDS = {
     "reference": _reference,
     "monitor": _monitor,
     "overdue": _overdue,
+    "dashboard": _dashboard,
 }
 
 

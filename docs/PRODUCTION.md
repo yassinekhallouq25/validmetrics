@@ -9,6 +9,7 @@ How to let only good models go live, and how to notice when one stops working. T
 - [When there is an alert](#when-there-is-an-alert)
 - [Late batches, and two jobs at once](#late-batches-and-two-jobs-at-once)
 - [Notice what never came](#notice-what-never-came)
+- [A live dashboard](#a-live-dashboard)
 - [Send alerts to people](#send-alerts-to-people)
 - [With MLflow](#with-mlflow)
 - [From the command line](#from-the-command-line)
@@ -22,8 +23,9 @@ How to let only good models go live, and how to notice when one stops working. T
 | once per model | `Reference(...).save(...)` | What will every batch be compared with? |
 | for every batch | `Monitor(...).check(batch)` | Does someone have to look? |
 | on a schedule | `Monitor(...).overdue()` | Is a batch missing? |
+| when you like | `Dashboard(...).serve()` | How are all models doing now? |
 
-The package runs inside the jobs that you have, such as Airflow, GitHub Actions or cron. It needs no server.
+The package runs inside the jobs that you have, such as Airflow, GitHub Actions or cron. It needs no server. If you want a page that is always up to date, there is one, too.
 
 ## Before a release
 
@@ -128,6 +130,32 @@ monitor.overdue()     # "The last batch is for 11 Jan 2026. The next one was due
 
 It returns an empty text when all is well. A batch counts for its date. When that date can't be yet, because somebody made a slip or because the batch predicts a time to come, it counts for the day it was checked.
 
+## A live dashboard
+
+```python
+vm.Dashboard("runs").serve()     # http://127.0.0.1:8765
+```
+
+Or `validmetrics dashboard --history runs` in a terminal. The page shows every model whose results are in that folder, or in a folder of its own inside it, and looks for new results every 15 seconds. The models that need someone come first.
+
+![The dashboard: two models need someone now, and the first one shows its open alert, its batches and its scores](images/dashboard.png)
+
+For each model, it shows:
+
+- **the open alerts**, since when they are open, and why they matter
+- **whether the next batch is late**, when the `Monitor` knows how often one comes (`every=`)
+- **one sign per batch**. Click one to see what was found in it
+- **the numbers that tell most**, from batch to batch, next to their limit and the reference
+- **a link to all numbers over time**, the same page as `monitor.save_html()`
+
+It only reads the results that `Monitor.check` has stored. It checks nothing itself, so the jobs go on as before, and it can start and stop at any time. It holds no rows of your data, but the names of columns and categories. It needs no other package.
+
+**Who can see it?** Only the computer it runs on. `serve(host="0.0.0.0")` or `--host 0.0.0.0` opens it to everybody in your network, without a password. To share it more widely, put it behind a web server that asks for one.
+
+For a page without a server, such as one that a job uploads every hour, `vm.Dashboard("runs").save_html("status.html")` writes it as it is now. In a notebook, `vm.Dashboard("runs")` alone shows it.
+
+[examples/dashboard.py](../examples/dashboard.py) plays three models with made-up data, and a new batch every 20 seconds.
+
 ## Send alerts to people
 
 ```python
@@ -198,6 +226,7 @@ No Python code, and any scheduler can run it. The exit code is 1 when there is a
 validmetrics reference --data train.csv --label churned --datetime signup --every 7D --out reference.json.gz
 validmetrics monitor --reference reference.json.gz --current week.csv --history runs --every 7D --html report.html
 validmetrics overdue --history runs --every 7D
+validmetrics dashboard --history runs
 ```
 
 Here the predictions come from columns: `--prediction` and `--proba` when you save the reference. Every batch needs the same ones.

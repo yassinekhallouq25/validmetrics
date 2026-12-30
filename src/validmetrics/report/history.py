@@ -110,16 +110,30 @@ class History:
     def runs(self, name: Optional[str] = None, *, strict=False) -> List[dict]:
         """Stored runs, oldest first. ``name`` keeps only runs of that suite."""
         out = []
+        for place, run in self._each():
+            if isinstance(run, dict):
+                out.append(run)
+                continue
+            why = f"{type(run).__name__}: {run}"
+            if strict:
+                raise ValueError(f"Unreadable history: {place} ({why})") from run
+            warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
+        return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
+
+    def _each(self) -> Iterator[tuple]:
+        """(where it is, the run) of each, or the error in place of a run that can't be read. One
+        bad file must not hide all others."""
         for place, text in self.store.read():
             try:
-                out.append(as_run(json.loads(text)))
+                yield place, as_run(json.loads(text))
             except (ValueError, KeyError, TypeError, AttributeError) as e:
-                # One bad file must not hide all others.
-                why = f"{type(e).__name__}: {e}"
-                if strict:
-                    raise ValueError(f"Unreadable history: {place} ({why})") from e
-                warnings.warn(f"Left out {place}, which can't be read ({why})", stacklevel=2)
-        return sorted((r for r in out if name in (None, r["name"])), key=lambda r: r["at"])
+                yield place, e
+
+    def readable(self) -> tuple:
+        """(what ``latest`` returns, how many runs can't be read), for a page that says so itself"""
+        runs = [run for _, run in self._each()]
+        good = [r for r in runs if isinstance(r, dict)]
+        return _latest(good), len(runs) - len(good)
 
     def latest(self, name: Optional[str] = None, *, strict=False) -> List[dict]:
         """One run per date, oldest first. A second one for the same date takes the place of the

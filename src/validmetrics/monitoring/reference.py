@@ -74,7 +74,7 @@ class Reference:
         self.ignored = [c for c in data.df.columns if c not in keep]
         tables = (df[keep].reset_index(drop=True) for df in (data.df, data.given))
         self.dataset = data.with_df(*tables)
-        self.dataset.name = data.name or "Reference"
+        self.dataset.name = data.name
         self.importance: dict = {}
         if model is not None:
             context = Context(self.dataset, None, model, seed, positive, threshold)

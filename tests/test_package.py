@@ -119,6 +119,7 @@ def test_the_examples_in_the_documents_run(tmp_path, monkeypatch):
     names.update(tables, model=model, new_model=model)
     production = python_in("docs/PRODUCTION.md")
     offline = [b for b in production if "to_slack" not in b and "mlflow" not in b]
+    offline = [b for b in offline if "serve()" not in b]  # which goes on until you stop it
     assert len(offline) == 4
     for block in others + python_in("README.md") + offline:
         try:

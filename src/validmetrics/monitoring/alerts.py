@@ -9,9 +9,10 @@ fine several times in a row. Otherwise a value close to its limit would make new
 from __future__ import annotations
 
 import re
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 from ..checks import BatchSize
 from ..core import ERROR, FAIL, INFO, PASS, SKIP
@@ -66,8 +67,19 @@ def alert_state(runs: List[dict], after: int, watched: Optional[set] = None) -> 
 
     watched: the checks that are still in the suite. Nobody can tell about any other
     """
+    last = deque(_stories(runs, after), maxlen=1)
+    return _state(last[0] if last else [], watched)
+
+
+def alert_states(runs: List[dict], after: int, watched: Optional[set] = None) -> Iterator[tuple]:
+    """What ``alert_state`` says, for each of these runs."""
+    for told in _stories(runs, after):
+        yield _state(told, watched)
+
+
+def _state(told: List[tuple], watched: Optional[set]) -> tuple:
     found, closed, opened = [], [], {}
-    for c, story in _stories(runs, after):
+    for c, story in told:
         if watched is not None and not is_watched(c["key"], watched):
             continue
         if story.is_open:
@@ -130,8 +142,9 @@ def _with_size(run: dict) -> list:
     return [*run["checks"], {**size, "status": PASS if rows else FAIL}]
 
 
-def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
-    """(its latest result, how it got there) for each check of the latest run."""
+def _stories(runs: List[dict], after: int) -> Iterator[List[Tuple[dict, _Story]]]:
+    """After each run: (its latest result, how it got there) for each check so far. The next run
+    changes the stories."""
     stories: dict = {}
     latest = {}
     for run in runs:
@@ -147,7 +160,7 @@ def _stories(runs: List[dict], after: int) -> List[Tuple[dict, _Story]]:
             stories.setdefault(c["key"], _Story()).go_on(status, at, certain, after)
         for key in stories.keys() - {c["key"] for c in checks}:
             stories[key].changed = False
-    return [(c, stories[c["key"]]) for c in latest.values()]
+        yield [(c, stories[c["key"]]) for c in latest.values()]
 
 
 def _explained(check: dict, broken: set) -> bool:

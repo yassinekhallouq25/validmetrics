@@ -67,7 +67,7 @@ Everything is in `src/validmetrics/`. Each part may only use itself and those ab
 | `checks/` | the checks, by family | see below |
 | `report/` | what comes of the results | `report.py`, `export.py`, `history.py` and `locks.py` for files<br>`one_run.py` and `trends.py` for the two pages, with `story.py`, `profiles.py`, `gauges.py`, `reasons.py` for why a problem matters, and `terms.py` for what is on them<br>`page.py` and `assets/` for how they look |
 | `suites.py` | what a suite is, and the ready-made ones | |
-| `monitoring/` | watching a model after its release | `monitor.py` for one batch after the other, `reference.py` for what they are compared with, `usual.py` for how much normal ones differ, `alerts.py` for what needs someone |
+| `monitoring/` | watching a model after its release | `monitor.py` for one batch after the other, `reference.py` for what they are compared with, `usual.py` for how much normal ones differ, `alerts.py` for what needs someone, `dashboard.py` for all models on one page, and `server.py` that shows it |
 | `cli.py` | the command line | |
 | `integrations/` | links to other tools. Nothing else may use them | `mlflow.py`, `messages.py` for Slack and email |
 

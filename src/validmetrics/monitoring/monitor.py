@@ -96,7 +96,7 @@ class Monitor:
         when = utc(at) if at is not None else newest or utc(datetime.now().astimezone())
         when = when.replace(nanosecond=0)  # Python knows nothing smaller than a microsecond
         known = [(utc(r["at"]), r) for r in self.history.monitoring_runs(self.suite.name)]
-        runs, end = [r for date, r in known if date < when], _last_possible(self.every)
+        runs, end = [r for date, r in known if date < when], last_possible(self.every)
         # A slip in the date of one batch, such as 2062, must not make all others late.
         later = [r for date, r in known if date > when and (date <= end or when > end)]
         suite = self._for(runs, at)
@@ -124,6 +124,12 @@ class Monitor:
         # key was reserved so replay still closes the right empty-batch alert.
         if automatic and automatic != SIZE:
             report.meta["size_key"] = automatic
+        # For the dashboard, which has nothing but the stored results.
+        report.meta["monitor"] = {
+            "every": None if self.every is None else self.every.total_seconds(),
+            "after": self.after,
+            "watched": sorted(self._watched),
+        }
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
@@ -250,9 +256,14 @@ class AlertRaised(AssertionError):
 
 def overdue(history: History, every, now=None, name: Optional[str] = None) -> str:
     """See ``Monitor.overdue``."""
-    every, now = length_of_time(every), utc(now or datetime.now(timezone.utc))
-    came = [_came(run, every) for run in history.latest(name, strict=True)]
-    came = [(when, how) for when, how in came if when <= _last_possible(every, now)]
+    return overdue_among(history.latest(name, strict=True), length_of_time(every), now)
+
+
+def overdue_among(runs: List[dict], every: pd.Timedelta, now=None) -> str:
+    """See ``Monitor.overdue``. ``runs`` are those of one model."""
+    now = utc(now or datetime.now(timezone.utc))
+    came = [_came(run, every) for run in runs]
+    came = [(when, how) for when, how in came if when <= last_possible(every, now)]
     if not came:
         return "No batch has come yet."
     last, how = max(came)
@@ -273,7 +284,7 @@ def _came(run: dict, every) -> tuple:
     return utc(checked.astimezone()), "came on"
 
 
-def _last_possible(every, now=None) -> pd.Timestamp:
+def last_possible(every, now=None) -> pd.Timestamp:
     """The latest date that a batch can be for today: the end of a period that begins now, and one
     day more because clocks and time zones differ."""
     now = utc(now or datetime.now(timezone.utc))

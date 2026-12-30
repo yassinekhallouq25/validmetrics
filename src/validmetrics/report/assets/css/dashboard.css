@@ -1,0 +1,443 @@
+/* The page of the live dashboard. It shares only the colors and the charts with the reports. */
+/* results and arrows */
+.mark {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.mark .hollow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.mark .sign {
+  fill: none;
+  stroke: var(--on);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark .hollow + .sign {
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+.chevron.left {
+  transform: rotate(180deg);
+}
+.chevron.down {
+  transform: rotate(90deg);
+}
+.chevron.up {
+  transform: rotate(-90deg);
+}
+
+.mark.fail,
+.mark.error {
+  color: var(--fail);
+}
+.mark.warn {
+  color: var(--warn);
+}
+.mark.pass {
+  color: var(--pass);
+}
+.mark.info,
+.mark.skip {
+  color: var(--info);
+}
+
+/* the heading and the verdict */
+.top {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  justify-content: space-between;
+}
+.top h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.facts div {
+  display: flex;
+  gap: 6px;
+}
+.facts dt {
+  color: var(--ink2);
+}
+.facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.corner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.theme {
+  flex: none;
+  background: var(--sheet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  padding: 5px 11px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.theme:hover {
+  color: var(--ink);
+  border-color: var(--ink2);
+}
+
+/* The answer to "can I rely on this?" */
+.verdict {
+  --tone: var(--info);
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 14px;
+  margin-top: 16px;
+  padding: 14px 18px 15px;
+  background: color-mix(in srgb, var(--tone) 9%, var(--sheet));
+  border: 1px solid color-mix(in srgb, var(--tone) 45%, var(--sheet));
+  border-radius: 5px;
+}
+.verdict:is(.fail, .error) {
+  --tone: var(--fail);
+}
+.verdict.warn {
+  --tone: var(--warn);
+}
+.verdict.pass {
+  --tone: var(--pass);
+}
+.verdict > .mark {
+  width: 32px;
+  height: 32px;
+}
+.verdict strong {
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.lead {
+  grid-column: 2;
+  font-size: 16px;
+  max-width: 84ch;
+}
+.lead:empty {
+  display: none;
+}
+
+/* the page with all models */
+.live {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--ink2);
+}
+.live:is(.on, .lost)::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--pass);
+}
+.live.lost {
+  color: var(--ink);
+  font-weight: 600;
+}
+.live.lost::before {
+  background: var(--fail);
+  border-radius: 1px;
+}
+.models {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+.model {
+  min-width: 0;
+  padding: 14px 18px;
+  background: var(--sheet);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.mhead {
+  display: grid;
+  grid-template-columns: 22px minmax(140px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 0 12px;
+}
+.mhead > .mark {
+  width: 22px;
+  height: 22px;
+}
+.model h2 {
+  font-size: 18px;
+  line-height: 1.35;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.model h2 > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: inherit;
+}
+.msaid {
+  grid-area: 2 / 2;
+  color: var(--ink2);
+}
+.timeline {
+  grid-area: 1 / 3 / span 2;
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.batch {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 30px;
+  border-radius: 4px;
+}
+.batch:hover {
+  background: var(--well);
+}
+.batch[aria-pressed="true"] {
+  background: var(--well);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.batch:focus-visible {
+  outline-offset: -2px;
+}
+.mlate {
+  display: flex;
+  gap: 9px;
+  margin: 8px 0 0 34px;
+}
+.mlate > .mark {
+  margin-top: 3px;
+}
+.model > .note {
+  margin-left: 34px;
+}
+.mbody {
+  display: grid;
+  gap: 18px;
+  margin: 14px 0 2px 34px;
+}
+.model h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.model h3 > small {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--ink2);
+}
+.model ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.alerts {
+  padding: 11px 15px 13px;
+  background: color-mix(in srgb, var(--fail) 8%, var(--sheet));
+  border-radius: 5px;
+}
+.alerts li + li {
+  margin-top: 10px;
+}
+.alerts small {
+  margin-left: 10px;
+  font-size: 13.5px;
+  color: var(--ink2);
+}
+.alerts p {
+  max-width: 92ch;
+  overflow-wrap: anywhere;
+}
+.alerts .why {
+  color: var(--ink2);
+}
+.found li {
+  display: grid;
+  grid-template-columns: 17px minmax(130px, 210px) minmax(0, 1fr);
+  gap: 2px 11px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.found li > .mark {
+  margin-top: 3px;
+}
+.found strong {
+  font-weight: 600;
+}
+.found li > span {
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.news {
+  margin-bottom: 4px;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px 26px;
+}
+.numbers > figure {
+  display: grid;
+  grid-row: span 3; /* a title of two lines moves all charts of its row, so they stay level */
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  min-width: 0;
+  max-width: 330px;
+  margin: 0;
+}
+.numbers figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.numbers b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+}
+.numbers small {
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+.numbers svg:not(.mark) {
+  display: block;
+  width: 100%;
+  margin: 5px 0 4px;
+}
+.numbers line,
+.numbers path:not(.mark *) {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.numbers .base {
+  stroke: var(--line);
+}
+.numbers .cross {
+  stroke: var(--ink2);
+}
+.numbers line.limit {
+  stroke: var(--ink2);
+  stroke-dasharray: 5 4;
+}
+.numbers path.ref {
+  stroke: var(--ref);
+  stroke-width: 2;
+}
+.numbers path.cur {
+  stroke: var(--cur);
+  stroke-width: 2;
+}
+.numbers .dot {
+  fill: var(--cur);
+  stroke: var(--sheet);
+  stroke-width: 2;
+}
+.numbers .dot.warn {
+  fill: var(--warn);
+}
+.numbers .dot.fail {
+  fill: var(--fail);
+}
+.keys {
+  display: flex;
+  gap: 14px;
+}
+.keys > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.keys i {
+  width: 16px;
+  border-top: 2px solid var(--cur);
+}
+.keys i.ref {
+  border-color: var(--ref);
+}
+.keys i.limit {
+  border-top: 1px dashed var(--ink2);
+}
+.mfoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+.mfoot > .facts {
+  margin: 0;
+}
+.mfoot > .link {
+  color: var(--cur);
+  font-size: 14px;
+  text-underline-offset: 3px;
+}
+@media (max-width: 760px) {
+  #app {
+    padding: 16px 14px 30px;
+  }
+  .model {
+    padding: 13px 14px;
+  }
+  .mhead {
+    grid-template-columns: 22px minmax(0, 1fr);
+  }
+  .timeline {
+    grid-area: 3 / 1 / auto / span 2;
+    margin-top: 6px;
+  }
+  .mbody,
+  .mlate,
+  .model > .note {
+    margin-left: 0;
+  }
+  .found li {
+    grid-template-columns: 17px minmax(0, 1fr);
+  }
+  .found li > span {
+    grid-column: 2;
+  }
+}

@@ -33,7 +33,7 @@ from .core import (
 from .data import Context, Dataset
 from .display import blocks
 from .errors import Unavailable
-from .monitoring import Monitor, Reference
+from .monitoring import Dashboard, Monitor, Reference
 from .report import History, Report, ValidationFailed
 from .suites import (
     Suite,
@@ -56,6 +56,7 @@ __all__ = [
     "Condition",
     "Context",
     "Coverage",
+    "Dashboard",
     "Dataset",
     "History",
     "Measured",

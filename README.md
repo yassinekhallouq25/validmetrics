@@ -78,7 +78,7 @@ The [user guide](docs/GUIDE.md) goes on from here, starting with an example that
    suite["ClassificationQuality"].expect("f1", vm.gte(0.8))
    ```
 
-3. **The report** puts the most serious problem on top. Open a check to see its limits, its charts, some of the rows behind the problem, and what to do about it.
+3. **The report** puts the most serious problem on top. Open a check to see its limits, its charts, some of the rows behind the problem, why it matters, and what to do about it.
 4. **Your code gets the same verdict.** `report.raise_if_failed()` stops a pipeline when a check fails.
 
 ## Watch a model in production
@@ -94,6 +94,8 @@ monitor.save_html("trends.html")    # all batches over time
 ```
 
 Broken data is an alert at once. Drift and lower scores have to show up twice in a row, and count only when they go beyond what normal weeks do. On [30 weeks of real flights](docs/PRODUCTION.md#on-real-data), that makes two alerts instead of one nearly every week.
+
+To see all models on one page that updates itself, run `validmetrics dashboard --history runs`. [More about the dashboard](docs/PRODUCTION.md#a-live-dashboard).
 
 <p align="center">
   <a href="https://yassinekhallouq25.github.io/validmetrics/examples/trends.html"><img alt="Eight weeks of the same model: which checks fail now, since when, and how the scores moved" src="docs/images/monitoring.gif" width="100%"></a>

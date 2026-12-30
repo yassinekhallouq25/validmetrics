@@ -332,7 +332,7 @@ history.save_html("trends.html")       # charts with the warn and fail zones sha
 history.to_frame()
 ```
 
-The page starts with what changed since the run before: what now fails, what now needs a look, and what is fine again. Beside each check it shows one streak per run, so you see when something started to go wrong.
+The page starts with what changed since the run before: what now fails, what now needs a look, and what is fine again. Beside each check it shows one streak per run, so you see when something started to go wrong. For many models at once, there is a [live dashboard](PRODUCTION.md#a-live-dashboard).
 
 A second report for the same date takes the place of the first one, so a script can run again. To keep both, such as one for each region, give them `tags={"region": "north"}`. The page and the table name them.
 
@@ -345,6 +345,7 @@ Do you read these files with a program of your own? They have a `schema_version`
 ```bash
 validmetrics run --current new.csv --reference train.csv --label target --suite drift --html report.html
 validmetrics history runs --html trends.html
+validmetrics dashboard --history runs
 ```
 
 In a CSV file, codes stay as they are written. `01234` is not the number 1234, and `NA` is Namibia or North America where all others are short codes in capitals, such as `DE` and `US`. Anywhere else, and in the label, the predictions and the dates, `NA` is a gap.
