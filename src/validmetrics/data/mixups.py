@@ -437,18 +437,22 @@ def as_decimals(p: np.ndarray, stored: np.dtype) -> np.ndarray:
     """
     if stored.itemsize >= 8:
         return p
-    out, short = p.copy(), p.astype(stored)
-    for places in range(12, 0, -1):  # the one with the fewest decimals comes last
-        tried = p.round(places)
-        same = tried.astype(stored) == short
-        out[same] = tried[same]
-    return out
+    values, places = np.unique(p.astype(stored), return_inverse=True)
+    parts = np.array_split(values, len(values) // 100_000 + 1)  # as text, they take much memory
+    return np.concatenate([v.astype(str).astype(float) for v in parts])[places]
 
 
 def left_over(p: np.ndarray) -> np.ndarray:
     """What these probabilities leave over for the other of two classes, in decimals: 0.8 leaves
-    0.2, and not 0.19999999999999996."""
-    return np.round(1 - p, 15)
+    0.2, and not 0.19999999999999996. So 1 leaves nothing, and any number below it leaves something.
+    """
+    rest = 1 - p
+    # Close to 1, a number can have a 16th decimal. It counts if it leads back to the same number.
+    # What has fewer belongs to a neighbour, so two different numbers never leave the same.
+    last = rest.round(16)
+    own = (p >= 0.5) & (1 - last == p) & (last.round(15) != last)
+    rest = np.where(own, last, rest)
+    return np.where(p.round(15) == p, (1 - p).round(15), rest)
 
 
 def most_likely(p: np.ndarray) -> np.ndarray:
@@ -473,12 +477,21 @@ def _room(p: np.ndarray, lack: np.ndarray, stored: tuple) -> tuple:
     """
     half_floats = np.array([t.itemsize == 2 for t in stored])
     down, up, fine = np.zeros(p.shape), np.zeros(p.shape), np.abs(lack) <= NOISE
+    if fine.all():
+        return down, up, fine
+    written = p.copy()  # with 16 bits, 0.3 is 0.30004883, which doesn't look rounded
+    for k in np.flatnonzero(half_floats):
+        written[:, k] = as_decimals(p[:, k], stored[k])
     for way in (_by_decimals, _by_digits, _by_half_floats):
         rest = np.flatnonzero(~fine)
         if not len(rest):
             break
-        some = p[rest] * half_floats if way is _by_half_floats else p[rest]
-        lower, higher = way(some)
+        if way is _by_half_floats:
+            lower, higher = way(p[rest] * half_floats)
+        else:  # the room is around the number as it was written, so it starts from there
+            lower, higher = way(written[rest])
+            beside = p[rest] - written[rest]
+            lower, higher = lower + beside, higher - beside
         lower, higher = np.minimum(lower, p[rest]), np.minimum(higher, 1 - p[rest])
         fits = (lack[rest] >= -lower.sum(axis=1) - STORED) & (
             lack[rest] <= higher.sum(axis=1) + STORED
@@ -487,7 +500,7 @@ def _room(p: np.ndarray, lack: np.ndarray, stored: tuple) -> tuple:
         fine[rest[fits]] = True
     empty = lack == 1
     if empty.any():  # a row of zeros doesn't tell how it was rounded, and the complete others do
-        others, _ = _by_decimals(p[~empty & ~np.isnan(lack)])
+        others, _ = _by_decimals(written[~empty & ~np.isnan(lack)])
         fine[empty] = len(others) > 0 and others.min() * p.shape[1] >= 1 - STORED
     return down, up, fine
 

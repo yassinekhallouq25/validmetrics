@@ -53,6 +53,8 @@ def test_a_decimal_number_belongs_to_one_stored_number(p):
     assert (v.astype(p.dtype) == p).all()
     order = np.argsort(p, kind="stable")
     assert (np.sign(np.diff(v[order])) == np.sign(np.diff(p[order].astype(float)))).all()
+    if p.dtype != np.float64:  # it is the one that NumPy prints
+        assert v.tolist() == [float(str(k)) for k in p]
 
 
 # With 16 bits, 0.2 is 0.199951171875. With 64, that is another number, and 0.19999 is above it.
@@ -114,6 +116,26 @@ def test_each_row_is_corrected_by_itself(seed, classes, places, bits):
         assert np.array_equal(alone[0], together[k], equal_nan=True) and own[0] == off[k]
 
 
+@given(
+    st.integers(0, 10**6), st.integers(3, 12), st.integers(1, 3), st.sampled_from([0, 0, 1, 2, 30])
+)
+def test_rounded_rows_count_alike_with_any_type(seed, classes, places, less):
+    """All three types hold three decimals, so they accept the same rows and make the same of them.
+    Some rows add up to too little for that."""
+    p = np.random.default_rng(seed).dirichlet(np.full(classes, 0.7), 10)
+    p[:, 0] = np.maximum(0, p[:, 0] - less / 10**places)
+    p = p.round(places)
+    for row in p[p.any(axis=1)]:
+        found = [Given.of(row[None].astype(bits)) for bits in BITS]
+        fine = {can_be_probabilities(np.column_stack(g.columns())) for g in found}
+        assert len(fine) == 1
+        if fine == {True}:
+            made = [corrected(as_probabilities(g, "p"))[0][0] for g in found]
+            # A row that adds up stays as it is, with the noise of its type.
+            assert np.abs(np.diff(made, axis=0)).max() < 5e-4
+            assert np.abs(np.sum(made, axis=1) - 1).max() < 1e-5
+
+
 @given(st.data(), stored(least=4, most=20), st.booleans())
 def test_no_threshold_beats_the_best_one(data, p, rest):
     y = data.draw(st.lists(st.sampled_from(["no", "yes"]), min_size=len(p), max_size=len(p)))
@@ -139,3 +161,21 @@ def test_what_is_left_over_of_a_decimal_number_is_exact(k, how):
     k = min(k, 10**places)
     p = np.array([(10**places - k) / 10**places], dtype=bits)
     assert left_over(as_decimals(p.astype(float), p.dtype))[0] == k / 10**places
+
+
+@given(
+    st.lists(
+        st.one_of(
+            st.floats(0, 1),
+            st.integers(0, 9000).map(lambda k: 1 - k * 2.0**-53),
+            st.integers(0, 10**15).map(lambda k: k / 10**15),
+        )
+    )
+)
+def test_different_numbers_leave_different_rests(values):
+    p = np.unique(np.array([*values, 0.5, 1.0]))
+    p = np.unique(np.concatenate([p, np.nextafter(p, 0)]))
+    rest = left_over(p)
+    assert (np.diff(rest) <= 0).all() and (np.diff(rest[p >= 0.5]) < 0).all()
+    assert rest[-1] == 0 and (rest[:-1] > 0).all()
+    assert np.abs(rest - (1 - p)).max() <= 2.0**-53

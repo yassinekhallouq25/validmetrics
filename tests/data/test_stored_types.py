@@ -8,7 +8,14 @@ import pytest
 import validmetrics as vm
 from samples import BITS, counted_as_yes
 from validmetrics.data import Context
-from validmetrics.data.mixups import Given, as_threshold
+from validmetrics.data.mixups import (
+    Given,
+    as_decimals,
+    as_probabilities,
+    as_threshold,
+    corrected,
+    left_over,
+)
 
 
 def test_only_the_type_of_a_column_tells_how_it_was_stored():
@@ -32,6 +39,54 @@ def test_a_row_does_not_depend_on_how_exact_another_one_is():
         return vm.ClassificationQuality().run(data, threshold=0.2001).metrics["f1"]
 
     assert quality(0.5) == quality(0.51) == 1
+
+
+def test_every_number_with_16_bits_is_the_one_that_numpy_prints():
+    p = np.arange(0x3C01, dtype=np.uint16).view(np.float16)  # all from 0 to 1
+    assert p[0] == 0 and p[-1] == 1
+    v = as_decimals(p.astype(float), p.dtype)
+    assert v.tolist() == [float(str(k)) for k in p]
+    assert (v.astype(p.dtype) == p).all() and (np.diff(v) > 0).all()
+
+
+@pytest.mark.parametrize("bits", BITS)
+def test_a_threshold_reaches_the_number_that_is_printed(bits):
+    """0.01563 is 0.015625 with 16 bits. 0.0000107979295 has more than 12 decimals."""
+    for v in (0.01563, 1.07979295e-05 if bits != "float16" else 1.08e-05):
+        p = np.array([v, v / 2, v] * 20, dtype=bits)
+        assert counted_as_yes(p, v)[0].tolist() == [True, False, True] * 20
+
+
+@pytest.mark.parametrize("bits", BITS)
+@pytest.mark.parametrize("value, classes", [(0.3, 3), (0.1, 9), (0.33, 3), (0.14, 7), (0.333, 3)])
+def test_rounded_rows_are_accepted_with_any_type(bits, value, classes):
+    names = {str(k): f"p{k}" for k in range(classes)}
+    p = np.full((120, classes), value, dtype=bits)
+    table = pd.DataFrame(p, columns=[*names.values()]).assign(y=np.resize([*names], 120))
+    found = vm.Calibration().run(vm.Dataset(table, "y", proba=names, features=[]))
+    assert found.metrics["rebuilt_probas"] == 120
+    assert corrected(Given.of(p))[0] == pytest.approx(1 / classes, abs=1e-9)
+    table.iloc[:, : classes // 2 + 1] = np.array(0, dtype=bits)  # too few are left to make 1
+    with pytest.raises(ValueError, match="120 of 120 rows don't add up to 1"):
+        vm.Calibration().run(vm.Dataset(table, "y", proba=names, features=[]))
+
+
+@pytest.mark.parametrize("bits", BITS)
+def test_a_row_rounded_to_nothing_is_judged_alike(bits):
+    """With one decimal, 20 classes with just under 0.05 each are all 0."""
+    p = np.zeros((20, 20), dtype=bits)
+    p[1:, :10] = 0.1
+    assert np.isfinite(corrected(as_probabilities(Given.of(p), "p"))[0]).all()
+
+
+def test_a_number_just_below_1_leaves_something():
+    p = np.array([0.9999999999999999, 0.9999999999999994, 1.0, 0.8, 0.66])
+    assert left_over(p).tolist() == [1e-16, 6e-16, 0.0, 0.2, 0.34]
+    y = ["yes", "no"] * 20
+    df = pd.DataFrame({"y": y, "n": np.where(np.array(y) == "yes", p[0], 1.0), "p": np.nan})
+    data = vm.Dataset(df, "y", proba={"no": "n", "yes": "p"}, features=[])
+    found = vm.ClassificationQuality().run(data, threshold=1e-16, positive="yes").metrics
+    assert found["f1.yes"] == found["roc_auc"] == 1
 
 
 @pytest.mark.parametrize("bits", BITS)
