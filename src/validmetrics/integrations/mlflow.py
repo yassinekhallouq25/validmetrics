@@ -11,7 +11,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Optional, Tuple
+from typing import Any, Iterable, Iterator, Optional, Tuple
 
 try:
     import mlflow
@@ -170,8 +170,21 @@ def _log_numbers(run: dict, run_id: str):
         for limit in c["conditions"]:
             if isinstance(limit["value"], (int, float)):
                 numbers[f"{c['key']}.{limit['metric']}"] = limit["value"]
-    for metric, value in numbers.items():
-        client.log_metric(run_id, f"{FOLDER}/{_allowed(metric)}", float(value), now)
+    for name, value in zip(_all_allowed(numbers), numbers.values()):
+        client.log_metric(run_id, f"{FOLDER}/{name}", float(value), now)
+
+
+def _all_allowed(names: Iterable[str]) -> list:
+    """Allowed names, no two of them equal. '< 10 €' and '> 10 €' would both be '_ 10 _', and the
+    second number would take the place of the first."""
+    out: dict = {}
+    for name in map(_allowed, names):
+        one, k = name, 1
+        while one in out:
+            k += 1
+            one = f"{name[:190]}_{k}"
+        out[one] = True
+    return [*out]
 
 
 def _allowed(name: str) -> str:

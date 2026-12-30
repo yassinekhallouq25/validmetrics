@@ -87,3 +87,15 @@ def test_history_in_an_experiment(client, model):
     stored = vm.History(runs)
     assert len(stored) == 4 and [r["at"][:10] for r in stored.runs()][0] == "2026-01-18"
     assert len(vm.History(link.MlflowRuns("nothing yet"))) == 0
+
+
+def test_classes_that_look_alike_to_mlflow_keep_their_own_numbers(client):
+    df = frame01(500).assign(y=lambda d: d["y"].map({0: "< 10 €", 1: "> 10 €"}))
+    df["p"] = "> 10 €"  # so one class is always found, and the other never
+    quality = vm.ClassificationQuality()
+    for name in ("< 10 €", "> 10 €"):
+        quality = quality.expect(f"recall.{name}", vm.gte(0))
+    report = vm.Suite("Mine", [quality]).run(vm.Dataset(df, "y", prediction="p"))
+    run = client.get_run(link.log_report(report))
+    found = {k.split(".")[-1]: v for k, v in run.data.metrics.items() if "recall" in k}
+    assert len(found) == 2 and {*found.values()} == {0, 1}
