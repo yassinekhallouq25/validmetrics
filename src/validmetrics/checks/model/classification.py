@@ -79,10 +79,10 @@ class ClassificationQuality(QualityCheck):
         return limits + self._on_most_rows(found, limits)
 
     def _compares_ranking(self, metrics) -> bool:
-        """Not when you said yourself what F1 has to be, or when the reference hardly has any."""
+        """Not when the reference hardly has any probabilities."""
         both = None not in (metrics.get(k) for k in ("roc_auc", "reference_roc_auc"))
         usual = (metrics.get("reference_proba_coverage") or 0) >= NEARLY_ALL
-        return both and usual and not self._has_limit_on("f1")
+        return both and usual
 
     def _rows(self, ctx, which):
         out, proba = super()._rows(ctx, which), ctx.predictions.raw(which)[1]

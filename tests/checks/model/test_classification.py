@@ -119,8 +119,8 @@ def test_an_order_that_got_lost():
     res = vm.ClassificationQuality().run(ranked(lost=True), before)
     broken = {c.metric for c in res.conditions if c.status != "pass"}
     assert res.status == "warn" and broken == {"roc_auc"}
-    mine = vm.ClassificationQuality().expect("f1", vm.gte(0.6))  # then only that one counts
-    assert mine.run(ranked(lost=True), before).status == "pass"
+    mine = vm.ClassificationQuality().expect("f1", vm.gte(0.6))  # says nothing about the order
+    assert mine.run(ranked(lost=True), before).status == "warn"
 
 
 @pytest.mark.parametrize("rare", [0.5, 0.05])

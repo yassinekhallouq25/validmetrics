@@ -12,6 +12,7 @@ from ...calc.scores import regression_scores
 from ...calc.segments import find_segments
 from ...calc.values import near_one
 from ...core import FAIL, WARN, Condition, Measured, Shown, gte, lt, lte, no_worse_than_reference
+from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
@@ -43,7 +44,9 @@ class RegressionQuality(QualityCheck):
         warn = no_worse_than_reference(0.1, higher_is_better=False)
         fail = no_worse_than_reference(0.3, higher_is_better=False, errors=3.5)
         limits = [Condition("rmse", warn, WARN), Condition("rmse", fail, FAIL)]
-        if not self._has_limit_on("rmse"):
+        # When you set your own limit, a reference with few predictions is no reason to complain.
+        told = (found.metrics.get("reference_prediction_coverage") or 0) >= NEARLY_ALL
+        if told or not self._has_limit_on("rmse"):
             # A few huge errors decide the RMSE, and can hide that all others got larger.
             limits += [Condition("mae", warn, WARN), Condition("mae", fail, FAIL)]
         limits = self._no_fail_by_heart(found, limits)

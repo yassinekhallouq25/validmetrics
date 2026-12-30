@@ -139,4 +139,4 @@ def test_a_typical_error_that_doubled():
     assert res.status == "warn"
     assert {c.metric for c in res.conditions if c.status != "pass"} == {"mae"}
     mine = vm.RegressionQuality().expect("rmse", vm.lt(100))
-    assert mine.run(side(0, 5), side(1, 2)).status == "pass"
+    assert mine.run(side(0, 5), side(1, 2)).status == "warn"

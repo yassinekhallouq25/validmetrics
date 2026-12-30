@@ -362,7 +362,11 @@ def test_the_story_needs_enough_rows_to_say_that_quality_held_up(task):
     assert told_of((1000, 1000), (1000, 1000)) == "The data drifted, but quality held up."
     assert told_of((1000, 1000), (1000, 960)) == "The data drifted, but quality held up."
     for before in ((1000, 2), (1000, 900), (25, 25)):
-        assert told_of((1000, 1000), before).endswith(unknown), before
+        said = told_of((1000, 1000), before)
+        # The other error is still compared.
+        last = "on too few rows to rule out a change that matters."
+        few = task == "regression" and before == (25, 25)
+        assert said.endswith(last if few else unknown)
 
 
 def test_the_story_tells_better_from_good_enough():
