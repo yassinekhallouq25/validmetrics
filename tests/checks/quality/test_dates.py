@@ -64,3 +64,37 @@ def test_a_few_dates_in_the_future():
     ends = now + pd.Series(pd.to_timedelta(np.arange(1000) - 970, unit="D"))  # of contracts
     assert vm.FutureDates().run(vm.Dataset(data.assign(born=ends))).status == "pass"
     assert vm.FutureDates().run(vm.Dataset(data[["a"]])).status == "skip"
+
+
+@pytest.mark.parametrize("many", [1, 5, 6, 50, 100])
+def test_a_limit_of_yours_counts_all_future_dates(many):
+    """The check leaves alone what seems to be planned. Your limit doesn't."""
+    now = pd.Timestamp.now().normalize()
+    when = pd.Series(now - pd.to_timedelta(np.arange(100) * 5 + 9, unit="D"))
+    when[:many] = now + pd.Timedelta(3000, "D")
+    data = vm.Dataset(pd.DataFrame({"when": when, "a": range(100)}))
+    res = vm.FutureDates().run(data)
+    assert res.metrics["future_dates"] == many and str(many) in res.summary
+    assert res.metrics["odd_future_dates"] == (many if many <= 5 else 0)
+    strict = vm.FutureDates().expect("future_dates", vm.eq(0)).run(data)
+    assert strict.status == "fail" and strict.rows.sum() == many
+
+
+@pytest.mark.parametrize("zone", [None, "Asia/Tokyo", "America/New_York", "Europe/Paris"])
+def test_a_gap_has_the_dates_of_its_own_calendar(zone):
+    when = pd.Series(pd.date_range("2024-01-01", "2024-06-30", freq="h", tz=zone))
+    first, after = pd.Timestamp("2024-03-01", tz=zone), pd.Timestamp("2024-03-31", tz=zone)
+    res = vm.DateGaps().run(dated(when[(when < first) | (when >= after)].reset_index(drop=True)))
+    assert res.summary == "No row is from 2024-03-01 to 2024-03-30, which is 30 days."
+
+
+def test_how_often_a_row_has_to_come():
+    when = pd.Series(pd.date_range("2024-01-01", periods=30, freq="D")).drop([10, 20, 21])
+    data = dated(when.reset_index(drop=True))
+    assert vm.DateGaps().run(data).status == "skip"  # too few to learn from
+    res = vm.DateGaps(every="1D").run(data)
+    assert res.status == "warn" and res.metrics["date_gaps"] == 2
+    assert res.metrics["longest_gap"] == 3 and "from 2024-01-20" in res.summary
+    assert vm.DateGaps(every="7D").run(data).status == "pass"
+    with pytest.raises(ValueError, match="length of time"):
+        vm.DateGaps(every=7)

@@ -41,7 +41,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1.5% |
 | `BrokenRules` | Do some rows break a rule that all others follow, such as total = net + tax? | Rules that some rows break: warns if it is not 0 |
 | `DateGaps` | Are there days or weeks without any row? | Stretches without a row: warns if it is not 0 |
-| `FutureDates` | Do a few dates lie in the future, in a column about the past? | Dates in the future: warns if it is not 0 |
+| `FutureDates` | Do a few dates lie in the future, in a column about the past? | Dates in the future, in columns about the past: warns if it is not 0 |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
 | `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
 | `CorrelatedFeatures` | Which features go together, and are any of them nearly the same? | Pairs above the limit: warns if it is not 0 |
@@ -77,7 +77,9 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. A rule that you know is safer in `RowRules`. It looks at the first 25 columns of numbers.
 
-`DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. `FutureDates` leaves a column alone when its dates run on across today, such as the end of a contract.
+`DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. When you know how often a row has to come, say it: `vm.DateGaps(every="1D")`. Then every pause of more than one and a half times that counts. Days are those of the time zone of your dates.
+
+`FutureDates` only warns about a few dates in a column about the past (`odd_future_dates`). When more than 5% lie in the future, or when dates run on across today, such as the end of a contract, they are taken as planned, and the summary says so. `future_dates` counts all of them. So for a column that can't have any: `vm.FutureDates().only("birth").expect("future_dates", vm.eq(0))`.
 
 ### Split
 

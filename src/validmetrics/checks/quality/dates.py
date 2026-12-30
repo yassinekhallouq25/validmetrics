@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
 
-from ...calc.dates import seconds, timestamps
+from ...calc.dates import length_of_time, seconds, timestamps
 from ...calc.kinds import DATE
 from ...core import WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
@@ -20,6 +20,9 @@ HOUR, DAY = 3600.0, 86400.0
 
 
 class DateGaps(DataCheck):
+    """Without a setting, it learns from the dates how long a usual pause is. When you know how
+    often a row has to come, say it: ``DateGaps(every="1D")``."""
+
     name = "Gaps in time"
     aka = "missing days, missing periods, incomplete history"
     question = "Are there days or weeks without any row?"
@@ -34,11 +37,20 @@ class DateGaps(DataCheck):
     }
     TIMES = 3  # as long as nearly all pauses is still usual, such as a weekend with a holiday
 
+    def __init__(self, every: Optional[str] = None):
+        super().__init__()
+        self.every = every
+        self._step = None if every is None else length_of_time(every).total_seconds()
+
     def default_conditions(self, found):
         return [Condition("date_gaps", eq(0), WARN)]
 
     def measure(self, ctx):
-        when = seconds(ctx.current.df[ctx.current.datetime]).dropna()
+        dates = timestamps(ctx.current.df[ctx.current.datetime]).dropna()
+        if self._step:
+            return self._too_late(dates)
+        # Days are those of the calendar where the data are from.
+        when = seconds(dates.dt.tz_localize(None))
         when = np.unique(when[np.isfinite(when)])
         if len(when) < 50:
             raise Unavailable("Needs at least 50 different dates")
@@ -60,7 +72,32 @@ class DateGaps(DataCheck):
             {"date_gaps": len(gaps), "longest_gap": longest}, gaps=gaps, hours=unit == HOUR
         )
 
+    def _too_late(self, dates: pd.Series) -> Measured:
+        """The pauses that are longer than you said, by more than half of it."""
+        if dates.nunique() < 2:
+            raise Unavailable("Needs at least two different dates")
+        when = dates.drop_duplicates().sort_values()
+        pause = when.diff().dt.total_seconds().to_numpy()
+        ends = np.flatnonzero(pause > 1.5 * self._step)
+        ends = ends[np.argsort(-pause[ends], kind="stable")]
+        late = [(when.iloc[i - 1], when.iloc[i], pause[i] / DAY) for i in ends]
+        longest = float(np.nanmax(pause)) / DAY
+        return Measured({"date_gaps": len(late), "longest_gap": longest}, late=late)
+
+    def _show_late(self, late: list) -> Shown:
+        if not late:
+            return Shown(f"A row came at least every {self.every}.")
+        rows = [[f"{a:%Y-%m-%d %H:%M}", f"{b:%Y-%m-%d %H:%M}", days] for a, b, days in late]
+        first, last, _ = rows[0]
+        are = "is" if len(rows) == 1 else "are"
+        summary = f"{plural(len(rows), 'pause')} {are} longer than {self.every}."
+        summary += f" The longest is from {first} to {last}."
+        head = [("Row before", "str"), ("Next row", "str"), ("Days between", "num")]
+        return Shown(summary, [B.table("Pauses that are too long", head, rows, limit=20)])
+
     def show(self, found):
+        if self._step:
+            return self._show_late(found.late)
         if not found.gaps:
             return Shown("No unusual stretch without rows.")
         unit, form = (HOUR, "%Y-%m-%d %H:%M") if found.hours else (DAY, "%Y-%m-%d")
@@ -83,10 +120,13 @@ class _Ahead(NamedTuple):
     rows: int
     last: str
     where: np.ndarray
+    dates: int  # in the column
+    planned: bool  # so many, or so evenly, that the column seems to be about the future too
 
 
 class FutureDates(DataCheck):
-    """A column where dates run on across today, such as when contracts end, is left alone."""
+    """A column where dates run on across today, such as when contracts end, is not judged.
+    ``future_dates`` counts all of them, so a limit of yours on it holds for every column."""
 
     name = "Dates in the future"
     aka = "impossible dates, future timestamps"
@@ -97,14 +137,15 @@ class FutureDates(DataCheck):
     )
     finds_rows = True
     labels = {
-        "future_dates": ("Dates in the future", "int"),
+        "odd_future_dates": ("Dates in the future, in columns about the past", "int"),
+        "future_dates": ("Dates in the future, in all columns", "int"),
         "future_columns": ("Columns with dates in the future", "int"),
     }
     FEW = 0.05  # of the dates. With more, the column is about the future too
     NEAR = 90 * DAY
 
     def default_conditions(self, found):
-        return [Condition("future_dates", eq(0), WARN)]
+        return [Condition("odd_future_dates", eq(0), WARN)]
 
     def measure(self, ctx):
         ds, found = ctx.current, []
@@ -117,15 +158,22 @@ class FutureDates(DataCheck):
             v = seconds(ds.df[c]).to_numpy(dtype=float)
             ahead, known = v > now, np.isfinite(v).sum()
             n = int(ahead.sum())
-            if not n or n > self.FEW * known or self._runs_on(v[np.isfinite(v)], now):
+            if not n:
                 continue
+            planned = n > self.FEW * known or self._runs_on(v[np.isfinite(v)], now)
             last = timestamps(ds.df[c]).iloc[int(np.nanargmax(v))]
-            found.append(_Ahead(c, n, last.strftime("%Y-%m-%d"), ahead))
-        found.sort(key=lambda a: -a.rows)
-        cells = {a.column: a.where for a in found}
+            found.append(_Ahead(c, n, last.strftime("%Y-%m-%d"), ahead, int(known), planned))
+        found.sort(key=lambda a: (a.planned, -a.rows))
+        odd = [a for a in found if not a.planned]
+        yours = any(c.metric == "future_dates" for c in self._custom)
+        cells = {a.column: a.where for a in (found if yours else odd)}
         return Measured(
-            {"future_dates": sum(a.rows for a in found), "future_columns": len(found)},
-            Rows.with_cells(len(ds), cells) if found else None,
+            {
+                "odd_future_dates": sum(a.rows for a in odd),
+                "future_dates": sum(a.rows for a in found),
+                "future_columns": len(found),
+            },
+            Rows.with_cells(len(ds), cells) if cells else None,
             columns=found,
         )
 
@@ -137,13 +185,26 @@ class FutureDates(DataCheck):
 
     def show(self, found):
         if not found.columns:
-            return Shown("No date is oddly in the future.")
-        top, n = found.columns[0], found.metrics["future_dates"]
-        summary = f"{says(n, 'date', 'lie')} in the future, up to {top.last} in {top.column}."
-        if len(found.columns) > 1:
-            summary += f" Columns: {some([str(a.column) for a in found.columns])}."
+            return Shown("No date is in the future.")
+        odd = [a for a in found.columns if not a.planned]
+        planned = [a for a in found.columns if a.planned]
+        summary = "No date is oddly in the future."
+        if odd:
+            n = found.metrics["odd_future_dates"]
+            summary = f"{says(n, 'date', 'lie')} in the future, up to {odd[0].last} in "
+            summary += f"{odd[0].column}."
+            if len(odd) > 1:
+                summary += f" Columns: {some([str(a.column) for a in odd])}."
+        more = ""
+        if planned:
+            each = [f"{a.column} ({a.rows:,} of {a.dates:,} dates)" for a in planned]
+            more = (
+                f"Taken as planned, because there are many or they run on from today: {some(each)}."
+            )
         notes = {
-            str(a.column): [(f"{plural(a.rows, 'date')} in the future, up to {a.last}", True)]
+            str(a.column): [
+                (f"{plural(a.rows, 'date')} in the future, up to {a.last}", not a.planned)
+            ]
             for a in found.columns
         }
-        return Shown(summary, notes=notes, rows="Rows with a date in the future")
+        return Shown([summary, more], notes=notes, rows="Rows with a date in the future")
