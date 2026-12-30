@@ -155,3 +155,38 @@ def test_matching_objects_with_different_types_are_not_safe_to_drop():
     df = pd.DataFrame({"a": [True, "a"] * 50, "b": [1, "a"] * 50}, dtype=object)
     result = vm.DuplicateColumns().run(df)
     assert not result.fix and result.metrics["duplicate_columns"] == 0
+
+
+LONG = 2**53 + 1 + 2 * (np.arange(300) % 101)  # a float would round half of these
+
+
+@pytest.mark.parametrize("kind", ["Int64", "uint64", str, "string", "category", object])
+def test_copies_of_long_numbers_keep_all_digits(kind):
+    long = pd.Series(LONG)
+    df = pd.DataFrame({"id": long, "copy": long.astype(kind), "x": np.arange(300) % 7})
+    res = vm.DuplicateColumns().run(df)
+    assert res.metrics["duplicate_columns"] == 1 and 'columns=["copy"]' in res.fix
+
+
+@pytest.mark.parametrize("other", [LONG.astype(float), LONG + 1, (LONG + 1).astype(str)])
+def test_long_numbers_that_differ_in_the_last_digit_are_no_copies(other):
+    df = pd.DataFrame({"id": LONG, "other": other, "x": np.arange(300) % 7})
+    res = vm.DuplicateColumns().run(df)
+    assert res.metrics["duplicate_columns"] == 0 and not res.fix
+
+
+def test_long_numbers_with_gaps_are_compared_as_well():
+    gaps = pd.Series(LONG, dtype="Int64").mask(np.arange(300) % 9 == 0)
+    df = pd.DataFrame({"id": gaps, "copy": gaps.astype(object), "text": gaps.astype("string")})
+    assert vm.DuplicateColumns().run(df).metrics["duplicate_columns"] == 2
+
+
+@pytest.mark.parametrize("number", [int, float, str, "Int64"])
+@pytest.mark.parametrize("truth", [bool, "boolean", object])
+def test_true_is_not_the_number_1(truth, number):
+    yes = pd.Series(np.arange(300) % 3 == 0)
+    df = pd.DataFrame({"yes": yes.astype(truth), "one": yes.astype(int).astype(number)})
+    df["same"], df["x"] = yes, np.arange(300) % 7
+    res = vm.DuplicateColumns().run(df)
+    assert (res.metrics["duplicate_columns"], res.metrics["equivalent_columns"]) == (1, 1)
+    assert 'columns=["same"]' in res.fix

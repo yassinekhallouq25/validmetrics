@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Iterator, NamedTuple
+from decimal import Decimal
+from typing import Iterator, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -44,10 +45,12 @@ class _Coded(NamedTuple):
             v = s.astype(object).where(s.notna(), np.nan).to_numpy().astype(float)
         except (TypeError, ValueError):
             return s
-        same_gaps = np.array_equal(np.isnan(v), s.isna())
-        if not same_gaps or np.abs(np.nan_to_num(v)).max() >= EXACT:
+        if not np.array_equal(np.isnan(v), s.isna()):
             return s
-        now = pd.Series(v, index=s.index)
+        long = np.abs(np.nan_to_num(v)).max() >= EXACT  # a float would lose digits
+        now = _long_numbers(s) if long else pd.Series(v, index=s.index)
+        if now is None:
+            return s
         return s if changed_as_numbers(s, now).any() or distinct(now) < distinct(s) else now
 
     @property
@@ -66,6 +69,17 @@ class _Coded(NamedTuple):
         if np.array_equal(self.content, other.content):
             return 1.0
         return float((self.values == other.values).mean())
+
+
+def _long_numbers(s: pd.Series) -> Optional[pd.Series]:
+    """Whole numbers with all of their digits, such as long IDs that came as text. None when they
+    are too long for that."""
+    try:
+        whole = [None if gap else int(Decimal(str(v))) for v, gap in zip(s, s.isna())]
+        most = max(v for v in whole if v is not None)
+        return pd.Series(whole, s.index, "UInt64" if most >= 2**63 else "Int64")
+    except (ArithmeticError, TypeError, ValueError):
+        return None
 
 
 def _worth_comparing(coded: dict, seed: int) -> Iterator[tuple]:
