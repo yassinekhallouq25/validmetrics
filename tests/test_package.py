@@ -148,7 +148,7 @@ ROOT = Path(vm.__file__).parent
 ENV = {**os.environ, "PYTHONPATH": str(ROOT.parent)}
 # A part may only use itself and those before it.
 PARTS = ("errors", "wording", "snippets", "version", "calc", "data", "display", "core", "rules")
-PARTS += ("checks", "report", "suites", "monitoring", "cli", "integrations")
+PARTS += ("checks", "report", "suites", "monitoring", "cli", "__main__", "integrations")
 LATE = {("core/results.py", "report")}  # to show a single result as a page, inside a function
 # A folder or file of ``checks``: the group of its checks in a report.
 FAMILIES = {

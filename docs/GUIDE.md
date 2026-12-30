@@ -349,6 +349,8 @@ validmetrics history runs --html trends.html
 validmetrics dashboard --history runs
 ```
 
+If the command isn't found, use `python -m validmetrics`.
+
 In a CSV file, codes stay as they are written. `01234` is not the number 1234, and `NA` is Namibia or North America where all others are short codes in capitals, such as `DE` and `US`. Anywhere else, and in the label, the predictions and the dates, `NA` is a gap.
 
 `validmetrics run` prints what it took as your task, what the checks found, and which ones need a look. Exit code 1 means that a check failed. 2 means that there is no verdict, because the input could not be read or nothing could be judged with it. Use `--fail-on warn` or `--fail-on never` to change that, and `--require FeatureDrift` for a check that must not be skipped. `validmetrics run --help` lists all options, such as `--task regression`, `--threshold 0.3`, or `--no-examples` for a report without rows of your data.
