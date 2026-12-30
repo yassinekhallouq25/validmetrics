@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
-from ...calc.counts import histogram, rare_share
+from ...calc.counts import gaps_in, histogram, rare_share
 from ...calc.dates import calendar, day_numbers, holds_dates, holds_days, stand_ins
 from ...calc.kinds import NUM
 from ...calc.placeholders import can_be_a_gap, can_be_a_name, codes, is_a_gap
@@ -57,7 +57,7 @@ class MissingValues(DataCheck):
         cols = ctx.current.features
         if not cols:
             raise Unavailable("Needs a feature")
-        gaps = ctx.current.df[cols].isna()
+        gaps = gaps_in(ctx.current.df[cols])
         share = gaps.mean().sort_values(ascending=False, kind="stable")
         metrics = {
             "max_missing": float(share.iloc[0]),

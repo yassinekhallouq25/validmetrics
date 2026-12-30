@@ -276,3 +276,21 @@ def test_a_role_that_only_one_dataset_knows():
         warnings.simplefilter("error")
         vm.integrity_suite().run(known, known)
         vm.drift_suite().run(later.with_df(later.df.drop(columns=label)).df, later.df)
+
+
+@pytest.mark.parametrize("fill", [0.0, np.nan])
+def test_sparse_missing_counts_match_dense_columns(fill):
+    def data(n, sparse):
+        values = np.r_[np.full(n, np.nan), np.zeros(100 - n)]
+        x = pd.arrays.SparseArray(values, fill_value=fill) if sparse else values
+        return pd.DataFrame({"x": x, "y": range(100)})
+
+    for check, key in [(vm.MissingValues(), "max_missing"), (vm.NewMissingValues(), "max_rise")]:
+        dense = check.run(data(60, False), data(0, False))
+        sparse = check.run(data(60, True), data(0, True))
+        assert sparse.metrics == dense.metrics
+        assert sparse.metrics[key] == 0.6
+        assert sparse.status == dense.status == "fail"
+    assert vm.MissingValues().run(data(60, True)).metrics["rows_with_missing"] == 0.6
+    only = data(60, True)[["x"]]  # pandas 2 can't subtract the shares of these
+    assert vm.NewMissingValues().run(only, data(0, True)[["x"]]).status == "fail"

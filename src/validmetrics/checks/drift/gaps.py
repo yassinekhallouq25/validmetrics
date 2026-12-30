@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 from scipy import stats as sps
 
+from ...calc.counts import gaps_in
 from ...core import FAIL, WARN, Condition, Measured, Shown, lte
 from ...display import blocks as B
 from ...display.examples import Rows
@@ -41,7 +42,7 @@ class NewMissingValues(DriftCheck):
         cols = ctx.shared_features
         if not cols:
             raise Unavailable("Needs a feature that both sides have")
-        now, old = (ds.df[cols].isna() for ds in (ctx.current, ctx.reference))
+        now, old = (gaps_in(ds.df[cols]) for ds in (ctx.current, ctx.reference))
         table = pd.DataFrame(
             {"before": old.mean(), "now": now.mean(), "rise": self._rise(now, old)}, index=cols
         )

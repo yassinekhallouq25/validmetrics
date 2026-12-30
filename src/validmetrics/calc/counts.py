@@ -15,6 +15,14 @@ BINS = 24  # bars at most
 MOST = 12  # categories in a chart, before the rest of them
 
 
+def gaps_in(df: pd.DataFrame) -> pd.DataFrame:
+    """Where values are missing. Without sparse columns, because pandas 2 adds those up wrongly."""
+    gaps = df.isna()
+    if not any(isinstance(kind, pd.SparseDtype) for kind in gaps.dtypes):
+        return gaps
+    return pd.DataFrame({c: np.asarray(gaps[c], dtype=bool) for c in df}, index=df.index)
+
+
 def name_of_rest(names: Sequence[str]) -> str:
     """What to call all others together: "(other)", unless one of the names is that already."""
     rest = OTHER
