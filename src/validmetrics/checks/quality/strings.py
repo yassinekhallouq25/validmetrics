@@ -8,10 +8,11 @@ import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
+from ...calc.counts import histogram
 from ...calc.damage import find_damage, unusual_symbols
-from ...calc.kinds import CAT, TEXT
+from ...calc.kinds import CAT, NUM, TEXT
 from ...calc.placeholders import can_be_a_gap, is_a_gap, named_by_signs, only_punctuation
-from ...calc.spelling import spelling, surely_the_same
+from ...calc.spelling import likely_typos, spelling, surely_the_same
 from ...calc.values import (
     changed_as_numbers,
     lost_as_numbers,
@@ -24,7 +25,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import NotApplicable, Unavailable
 from ...snippets import replacing, source
-from ...wording import MAY_DIFFER, fmt_value, says, says_or_may
+from ...wording import MAY_DIFFER, fmt_value, plural, says, says_or_may
 from .base import FEW, DataCheck, with_role
 
 
@@ -180,6 +181,13 @@ class _Variants(NamedTuple):
     sure: bool  # whether they can only mean the same
 
 
+class _Typo(NamedTuple):
+    column: str
+    value: str
+    rows: int
+    right: str  # the common value that it looks like
+
+
 class SpellingVariants(_StringCheck):
     name = "Spelling variants"
     aka = "string mismatch, typos"
@@ -188,14 +196,17 @@ class SpellingVariants(_StringCheck):
         "Where they mean the same, write them the same way at the source. Otherwise the model sees "
         "several categories instead of one."
     )
-    labels = {"variant_groups": ("Categories with several spellings", "int")}
+    labels = {
+        "variant_groups": ("Categories with several spellings", "int"),
+        "likely_typos": ("Rare values one letter away from a common one", "int"),
+    }
     MOST = 5000  # spellings to compare in a column
 
     def default_conditions(self, found):
-        return [Condition("variant_groups", eq(0), WARN)]
+        return [Condition(k, eq(0), WARN) for k in ("variant_groups", "likely_typos")]
 
     def measure(self, ctx):
-        variants, cells, merged, seen, left_out = [], {}, {}, 0, {}
+        variants, typos, cells, merged, seen, left_out = [], [], {}, {}, 0, {}
         for c, t in self._columns(ctx, (CAT,)):
             counts, rarer = t[~is_a_gap(t)].value_counts(), []  # 'N/A' is no spelling of 'NA'
             if len(counts) > self.MOST:
@@ -212,13 +223,20 @@ class SpellingVariants(_StringCheck):
                     merged.setdefault(c, {}).update(dict.fromkeys(others, usual))
                 top = group.sort_values(ascending=False).head(6)
                 variants.append(_Variants(str(c), top.to_dict(), int(group.sum()), sure))
+            slips = {v: right for v, right in likely_typos(counts).items() if v not in rarer}
+            typos += [_Typo(str(c), v, int(counts[v]), right) for v, right in slips.items()]
+            rarer += slips
             if rarer:
                 cells[c] = marked(t.index[t.isin(rarer)], len(ctx.current))
         variants.sort(key=lambda v: -v.rows)
-        rows = Rows.with_cells(len(ctx.current), cells) if variants else None
-        coverage = Coverage("category column", seen, left_out)
+        typos.sort(key=lambda t: -t.rows)
         return Measured(
-            {"variant_groups": len(variants)}, rows, coverage, variants=variants, merged=merged
+            {"variant_groups": len(variants), "likely_typos": len(typos)},
+            Rows.with_cells(len(ctx.current), cells) if cells else None,
+            Coverage("category column", seen, left_out),
+            variants=variants,
+            merged=merged,
+            typos=typos,
         )
 
     @staticmethod
@@ -227,8 +245,10 @@ class SpellingVariants(_StringCheck):
 
     def show(self, found):
         n, sure = len(found.variants), sum(v.sure for v in found.variants)
+        slips, notes = self._typos(found.typos)
         if not n:
-            return Shown("Each category has one spelling.")
+            said = "Each category has one spelling." if not slips else ""
+            return Shown([said, *slips[:1]], slips[1:], notes, rows="Rows with a likely typo")
         rows = [
             [
                 *(v.column, ", ".join(f"'{word}' ({k:,})" for word, k in v.spellings.items())),
@@ -242,13 +262,30 @@ class SpellingVariants(_StringCheck):
             cols, rows, note = cols[:-1], [r[:-1] for r in rows], ""
         ways = "under several spellings"
         in_turn = sorted(found.variants, key=lambda v: v.sure)  # a sure one replaces the others
+        for v in in_turn:
+            notes[v.column] = [(self._note(v.sure), True)]
         return Shown(
-            says_or_may(sure, n - sure, "category", "appear", ways, "categories"),
-            [B.table("Variants found", cols, rows, note)],
-            {v.column: [(self._note(v.sure), True)] for v in in_turn},
+            [says_or_may(sure, n - sure, "category", "appear", ways, "categories"), *slips[:1]],
+            [B.table("Variants found", cols, rows, note), *slips[1:]],
+            notes,
             rows="Rows with another spelling",
             fix=replacing({c: v for c, v in found.merged.items() if len(v) <= 20}),
         )
+
+    @staticmethod
+    def _typos(typos: list) -> tuple:
+        """([a sentence, a table], notes for the features), when there are any."""
+        if not typos:
+            return [], {}
+        top, n = typos[0], len(typos)
+        said = f"{plural(n, 'rare value')} {'looks' if n == 1 else 'look'} like a typo, "
+        said += f"such as '{top.value}' for '{top.right}'."
+        head = [("Column", "feature"), ("Value", "str"), ("Rows", "int"), ("Looks like", "str")]
+        note = "Look before you replace them. Two real names can also differ by one letter."
+        table = B.table("Likely typos", head, [list(t) for t in typos], note)
+        return [said, table], {
+            t.column: [("Some rare values look like a typo", True)] for t in typos
+        }
 
 
 class _Junk(NamedTuple):

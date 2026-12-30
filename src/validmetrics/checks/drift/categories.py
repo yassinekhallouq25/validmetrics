@@ -9,7 +9,7 @@ import pandas as pd
 from scipy import stats as sps
 
 from ...calc.kinds import CAT
-from ...calc.spelling import spelling, surely_the_same
+from ...calc.spelling import likely_typos, spelling, surely_the_same
 from ...calc.values import as_str, with_places
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display import blocks as B
@@ -107,6 +107,8 @@ class NewCategories(DriftCheck):
     def _new_in(self, column, known: pd.Series, now: pd.Series, size: int, columns: int) -> _New:
         fresh = now[~now.isin(known.index)]
         alike = self._alike(known.index, fresh.unique())
+        slips = likely_typos(known.add(fresh.value_counts(), fill_value=0))
+        alike.update((v, [slips[v]]) for v in fresh.unique() if v in slips and v not in alike)
         twins = {v: some[0] for v, some in alike.items()}
         respelled = fresh[fresh.isin(list(twins))]
         # Chance explains new rare values, but not a new spelling of a known one.

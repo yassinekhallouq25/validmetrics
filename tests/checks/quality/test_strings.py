@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import validmetrics as vm
-from samples import ds, frame01
+from samples import block, ds, frame01
 
 
 def test_junk_broken_and_odd_lengths():
@@ -193,3 +193,26 @@ def test_no_pass_when_no_column_has_lengths_to_judge():
     assert res.status == "skip" and "at least 20 different values" in res.summary
     more = few.assign(name=[f"Customer {k}" for k in range(400)])
     assert vm.StringLengths().run(vm.Dataset(more)).status == "pass"
+
+
+def people(n=6000, seed=0):
+    rng = np.random.default_rng(seed)
+    status = rng.choice(["Married", "Single", "Divorced"], n)
+    return pd.DataFrame({"age": rng.integers(18, 80, n), "status": status, "pay": rng.random(n)})
+
+
+def test_likely_typos():
+    df = people()
+    assert vm.SpellingVariants().run(df).status == "pass"
+    df.loc[[5, 90], "status"], df.loc[7, "status"] = "Marreid", "Singel"
+    res = vm.SpellingVariants().run(df)
+    assert res.status == "warn" and res.metrics["likely_typos"] == 2
+    assert res.metrics["variant_groups"] == 0 and "'Marreid' for 'Married'" in res.summary
+    assert block(res, "Likely typos")["rows"][0] == ["status", "Marreid", 2, "Married"]
+    assert np.flatnonzero(res.rows).tolist() == [5, 7, 90]
+    assert not res.fix  # two real names can be this close, so you decide
+    df["status"] = df["status"].str.replace("Single", "single").where(df.index % 2 == 0, "Single")
+    both = vm.SpellingVariants().run(df)
+    assert both.metrics["variant_groups"] == 1 and both.metrics["likely_typos"] == 1
+
+

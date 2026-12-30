@@ -53,6 +53,11 @@ def told(story):
     return "".join(part if isinstance(part, str) else part[0] for part in story)
 
 
+def block(res, title):
+    """The chart or table of a result whose title starts like this."""
+    return next(b for b in res.blocks if (b.get("title") or "").startswith(title))
+
+
 def with_scores(n=2000, seed=0):
     """Rows whose stored probability of 1 is right."""
     rng = np.random.default_rng(seed)

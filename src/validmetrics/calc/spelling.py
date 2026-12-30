@@ -6,6 +6,8 @@ import re
 import unicodedata
 from typing import Iterable
 
+import pandas as pd
+
 _SIGNS = r"_\-.,'\"/()"  # what people put between words, or leave out
 _BETWEEN = re.compile(rf"[\s{_SIGNS}]+")
 _ACCENTS = 200  # the class of a mark in Unicode. Below are those that make another letter, as in バ
@@ -57,3 +59,53 @@ def _words(value: str) -> str:
         return f" {run.group()} " if short or any(map(str.isdigit, beside)) else " "
 
     return " ".join(_BETWEEN.sub(between, text if short else text.casefold()).split())
+
+
+LETTERS = 5  # in both. Shorter words are often one letter apart, such as 'low' and 'slow'
+RARE = 0.005  # of the rows at most
+
+
+def likely_typos(counts: pd.Series) -> dict:
+    """{a rare value: the common one that it is one slip of the hand away from}.
+
+    A slip is one letter too many, too few or wrong, or two that changed places. Only in a column
+    where a few categories have nearly all rows: among names of people or places, two that differ
+    by a letter are often two different ones.
+
+    counts: how many rows each value has
+    """
+    rows = counts.sum()
+    usual = counts[counts >= max(50, 0.01 * rows)]
+    if len(usual) == len(counts) or usual.sum() < 0.95 * rows:
+        return {}
+    known = [(v, _plain(v), n) for v, n in usual.items()]
+    found = {}
+    for value, n in counts[counts <= RARE * rows].items():
+        word = _plain(value)
+        for right, other, many in known:
+            if many >= 30 * n and _one_slip(word, other):
+                found[value] = right
+                break
+    return found
+
+
+def _plain(value: str) -> str:
+    return " ".join(_BETWEEN.sub(" ", value).casefold().split())
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """Whether one letter is wrong, missing or too many, or two neighbours changed places."""
+    words = a.split(), b.split()
+    if len(words[0]) == len(words[1]):  # 'plan a' and 'plan b' are two plans
+        differ = [(x, y) for x, y in zip(*words) if x != y]
+        if len(differ) != 1:
+            return False
+        ((a, b),) = differ
+    if min(sum(map(str.isalpha, w)) for w in (a, b)) < LETTERS:
+        return False
+    if abs(len(a) - len(b)) > 1 or re.sub(r"\D", "", a) != re.sub(r"\D", "", b):
+        return False
+    start = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    x, y = a[start:], b[start:]
+    swapped = len(x) == len(y) >= 2 and x[:2] == y[1::-1] and x[2:] == y[2:]
+    return swapped or x[len(x) >= len(y) :] == y[len(y) >= len(x) :]
