@@ -13,6 +13,7 @@ from ..display import blocks as B
 from ..wording import Names, fmt_value, listed, numbered
 from .export import as_condition, tags_of
 from .gauges import figures, gauges, zones
+from .reasons import reason
 
 LEVEL = {FAIL: 2, ERROR: 2, WARN: 1, PASS: 0, INFO: 0}  # how serious a result is
 QUIET = {"coverage": 1, "disguised_rows": 0}  # a number that is always this needs no chart
@@ -147,6 +148,7 @@ def _trend_page(seen: dict, ticks: list, called: Names) -> dict:
         "group": last["group"],
         "status": last["status"],
         "question": "",
+        "why": called(reason(last["id"])) if last["status"] in (FAIL, WARN) else "",
         "advice": "",
         "summary": last["summary"],
         "tag": f"since {ticks[-1]}" if is_news else "",

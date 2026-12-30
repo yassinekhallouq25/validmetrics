@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Optional
 
-from ..core import CheckResult
+from ..checks.model.base import NO_ANSWER
+from ..core import FAIL, WARN, CheckResult
 from ..wording import Names, fmt_value, plural
 from .gauges import figures, gauges
+from .reasons import reason
 from .story import same_cause, same_features, story
 
 TIME = "%d %b %Y, %H:%M"
@@ -81,6 +83,12 @@ def _feature_pages(report) -> dict:
     return pages
 
 
+def _why(r: CheckResult) -> str:
+    """Why the problem matters. A score of only some rows is another one than a bad score."""
+    unanswered = r.advice.startswith(NO_ANSWER)
+    return reason("MissingPredictions" if unanswered else r.id)
+
+
 def _check_page(r: CheckResult, related: dict, cause: Optional[str]) -> dict:
     metrics, judged = [], gauges(r)
     for k, v in r.metrics.items():
@@ -93,6 +101,7 @@ def _check_page(r: CheckResult, related: dict, cause: Optional[str]) -> dict:
         "group": r.group,
         "status": r.status,
         "question": r.question,
+        "why": r.names(_why(r)) if r.status in (FAIL, WARN) else "",
         "advice": r.advice,
         "summary": r.summary,
         "weight": r.weight,

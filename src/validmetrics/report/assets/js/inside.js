@@ -75,11 +75,12 @@ function insideCheck(c) {
 
 const yours = data.alone ? "your data" : NOW === "Current" ? "your current data" : NOW;
 function whatToDo(c) {
-  if (!["fail", "warn"].includes(c.status) || !(c.advice || c.fix)) return null;
+  if (!["fail", "warn"].includes(c.status) || !(c.why || c.advice || c.fix)) return null;
   return h(
     "div",
     { class: "advice" },
-    h("h4", {}, "What to do"),
+    c.why && [h("h4", {}, "Why it matters"), h("p", {}, c.why)],
+    (c.advice || c.fix) && h("h4", {}, "What to do"),
     c.advice && h("p", {}, c.advice),
     c.fix && codeBox(`In code, with ${yours} as df:`, c.fix),
   );

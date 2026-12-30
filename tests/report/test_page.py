@@ -9,8 +9,10 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 import validmetrics as vm
-from samples import REPO, ds, frame, frame01, told
+from samples import REPO, ds, frame, frame01, told, with_scores
+from validmetrics.checks import __all__ as checks_named
 from validmetrics.report.gauges import FIGURES, zones
+from validmetrics.report.reasons import REASONS, reason
 from validmetrics.report.story import QUALITY, SAME_PROBLEM, same_cause
 from validmetrics.report.terms import TERMS
 
@@ -51,6 +53,28 @@ def test_overview_numbers():
     now, before = f"{scores['f1']:.3f}", f"{scores['reference_f1']:.3f}"
     assert shown["ClassificationQuality"][0][:3] == [now, "F1 (macro)", before]
     assert shown["ColumnProfile"] == []
+
+
+def test_every_problem_says_why_it_matters():
+    checks = {name: getattr(vm, name) for name in checks_named}
+    judge = {k for k, c in checks.items() if "default_conditions" in vars(c)}
+    # These only judge whether enough rows have a prediction, which has a reason of its own.
+    judge -= {"GainsCurve", "ThresholdExplorer", "SegmentHeatmap", "GroupBy"}
+    assert judge <= set(REASONS) <= set(checks)
+    assert reason("MissingValues.by.region") == REASONS["MissingValues"] and not reason("Yours")
+    assert all(text.endswith(".") and len(text) < 160 for text in REASONS.values())
+    cur, ref = frame(1500, 1, shift=1.2), frame(1500, 2)
+    for c in vm.drift_suite().run(ds(cur), ds(ref))._payload()["checks"]:
+        assert bool(c["why"]) == (c["status"] in ("fail", "warn")), c["id"]
+
+
+def test_a_score_of_some_rows_has_another_reason():
+    now = with_scores(600)
+    now.loc[:200, "p"] = None
+    data = vm.Dataset(now, "y", proba="p", features=["g"])
+    rep = vm.Suite("", [vm.ClassificationQuality().expect("f1", vm.gte(0.1))]).run(data)
+    (page,) = rep._payload()["checks"]
+    assert page["status"] == "warn" and page["why"] == REASONS["MissingPredictions"]
 
 
 def test_problems_lead_to_each_other():
