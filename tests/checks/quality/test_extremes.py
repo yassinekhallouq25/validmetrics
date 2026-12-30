@@ -89,3 +89,13 @@ def test_a_placeholder_too_large_for_32_bits(largest, task):
         rep = vm.full_suite().run(ds(df, prediction="p"), ds(before, prediction="p"))
     assert rep.counts["error"] == 0, rep
     assert "b" in rep["Outliers"].features
+
+
+def test_a_sign_too_many():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"age": rng.integers(18, 80, 1000), "saldo": rng.normal(20, 40, 1000)})
+    assert not vm.Outliers().run(df[["age"]]).rows.any()
+    df.loc[:4, "age"] *= -1
+    res = vm.Outliers().run(df)
+    assert res.status == "warn" and list(res.features) == ["age"]
+    assert np.flatnonzero(res.rows).tolist() == [0, 1, 2, 3, 4]

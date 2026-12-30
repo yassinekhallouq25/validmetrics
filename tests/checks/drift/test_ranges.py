@@ -33,3 +33,12 @@ def test_only_values_that_are_far_off_are_certainly_broken():
     for values, certain in ((winter["t"] + 3, False), (winter["t"] * 100, True)):
         res = vm.OutOfRange().run(pd.DataFrame({"t": values}), winter)
         assert (res.status, res.certain) == ("fail", certain)
+
+
+def test_a_negative_age_is_out_of_range():
+    rng = np.random.default_rng(0)
+    old, now = (pd.DataFrame({"age": rng.integers(18, 80, 1000)}) for _ in range(2))
+    assert vm.OutOfRange().run(now, old).status == "pass"
+    now.loc[:19, "age"] *= -1
+    res = vm.OutOfRange().run(now, old)
+    assert res.status == "warn" and np.flatnonzero(res.rows).tolist() == list(range(20))

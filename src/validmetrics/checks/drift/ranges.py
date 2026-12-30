@@ -64,6 +64,8 @@ class OutOfRange(DriftCheck):
                 continue
             low, high = plausible_range(old, size)
             far = hit & ((now < low) | (now > high))
+            if lo + start >= 0:  # -34 among ages is a sign too many, however close it is to 0
+                far |= now + start < -max(0.0, float(np.quantile(old, 0.25)) + start) - room
             # A few values fall outside any finite sample's range. For unchanged data, how many do
             # follows a beta-binomial distribution, whatever the shape of the data.
             luck = sps.betabinom.sf(hit.sum() - 1, size, 2, len(old) - 1) >= 0.01 / len(cols)

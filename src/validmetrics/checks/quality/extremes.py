@@ -112,6 +112,8 @@ class Outliers(DataCheck):
             if typed:
                 ends = plausible_range(here, len(here), groups=True)
             far = (v < ends[0]) | (v > ends[1])
+            if typed:
+                far |= _wrong_sign(v)
             yield c, v, far, self._usual_range(v[np.isfinite(v) & ~far]), None
 
     def _dates(self, ctx, left_out: dict):
@@ -154,3 +156,15 @@ class Outliers(DataCheck):
             return f"{plural(r.far, 'value')} far beyond the rest{such} {r.furthest}"
         span = f"{fmt_value(r.low)} to {fmt_value(r.high)}"
         return f"{plural(r.values, 'extreme value')} outside {span}"
+
+
+def _wrong_sign(v: np.ndarray) -> np.ndarray:
+    """True for the few negative numbers in a column where all others are above 0 and none is near
+    it, such as an age of -34. Money that comes and goes has amounts close to 0."""
+    below, above = v[v < 0], v[v > 0]
+    if not 0 < len(below) <= 0.05 * len(v) or len(above) < 100 or len(np.unique(above)) <= 10:
+        return np.zeros(len(v), dtype=bool)
+    low, mid = np.quantile(above, [0.01, 0.5])
+    near = ((v > -low) & (v < low) & (v != 0)).mean()
+    odd = low > 0.1 * mid and near <= 0.01 and np.median(below) <= -low
+    return (v < 0) & bool(odd)
