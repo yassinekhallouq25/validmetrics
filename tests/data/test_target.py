@@ -165,7 +165,7 @@ def test_names_that_do_not_match():
 
 def test_values_that_look_like_one_class():
     """1 and '1' are usually the same class, from two files or a CSV. A reader has to know."""
-    df = pd.DataFrame({"a": range(300), "y": [1, "1", 0] * 100, "p": ["1", 1, 0] * 100})
+    df = pd.DataFrame({"a": range(300, 0, -1), "y": [1, "1", 0] * 100, "p": ["1", 1, 0] * 100})
     with pytest.warns(UserWarning, match="'y' holds both 1 and \"1\", which count as the same"):
         rep = vm.performance_suite().run(ds(df, prediction="p"))
     assert rep["ClassificationQuality"].metrics["f1"] == 1

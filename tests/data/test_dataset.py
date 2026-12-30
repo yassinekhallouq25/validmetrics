@@ -225,3 +225,20 @@ def test_a_kind_can_be_chosen_on_either_side():
     assert kinds(chosen, none) == kinds(none, chosen) == {"code": "cat", "note": "text"}
     # When they disagree, the reference decides, as it does for all types.
     assert kinds(chosen, dict(text_features=["code"]))["code"] == "text"
+
+
+def test_a_column_that_only_counts_the_rows():
+    """pandas writes its index into a CSV file, and reads it as a column. In two parts of one table
+    it differs, so everything seems to have drifted."""
+    df = frame(400)
+    whole, name = df.rename_axis("Unnamed: 0").reset_index(), "Unnamed: 0"
+    some = whole.sample(frac=1, random_state=0)
+    for table in (whole, some):
+        with pytest.warns(UserWarning, match="'Unnamed: 0' only counts the rows"):
+            doubts = vm.split_suite().run(ds(table[:200]), ds(table[200:])).meta["doubts"]
+        assert len(doubts) == 1 and f'df.drop(columns="{name}")' in doubts[0]
+    fine = [df, df.assign(day=np.arange(400) // 2), df.assign(k=range(5, 405)), whole.head(30)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert not any(vm.integrity_suite().run(ds(d)).meta["doubts"] for d in fine)
+        vm.integrity_suite().run(ds(whole, index=name))

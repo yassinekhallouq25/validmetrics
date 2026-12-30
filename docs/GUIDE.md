@@ -131,7 +131,7 @@ Of two classes, the last one in order is the positive one, such as "yes" after "
 The first four are the families of a report. For one report per family, run each on the data it is about:
 
 ```python
-raw = vm.Dataset(df, label="churned")
+raw = vm.Dataset(df, label="churned", index="customer_id")
 
 vm.integrity_suite().run(raw).save_html("data-quality.html")         # before you split
 vm.split_suite().run(test, train).save_html("split.html")
@@ -285,7 +285,7 @@ All of this goes for the label too. A value such as 'none' can be a gap in one c
 Long free text, such as comments, is recognised by itself. Drift, outliers, leakage and the other checks see it through 14 numbers, such as its length and how many words it has. You can also say which column is what:
 
 ```python
-vm.Dataset(df, label="churned", text_features=["comment"], cat_features=["postcode"])
+vm.Dataset(df, label="churned", index="customer_id", text_features=["comment"], cat_features=["postcode"])
 ```
 
 ## Rules for rows
@@ -430,7 +430,7 @@ Add `requires = ("label", "predictions")` to the class when it can't do without 
 
 - Default limits are sensible starting points, not standards. Set your own for anything that blocks a release.
 - A mix-up in the input stops the run with a message that says what to do: a label that is also a feature or the prediction, percentages or raw scores instead of probabilities, predictions such as 0.73 or "yes" for a label with 0 and 1, names such as "high" where amounts should be, and two datasets with different tasks.
-- What only looks like a mix-up gives a warning, and the report repeats it on top: probabilities that seem to belong to another class, a label that holds both 1 and "1", and amounts that are stored as text. `report.doubts` has them too.
+- What only looks like a mix-up gives a warning, and the report repeats it on top: probabilities that seem to belong to another class, a label that holds both 1 and "1", amounts that are stored as text, and a feature that only counts the rows. `report.doubts` has them too.
 - A class goes by its name, however it is stored: 1, 1.0 and "1" are the same one, also when the label has one of them and the prediction another. In a label of two classes, so are True and 1. A file or a database often changes the type of a column on the way.
 - When you predict an amount, no score counts a label such as "unknown" or infinity. You get a warning that says how many there are, and `MissingPredictions` keeps them apart from rows whose label has not arrived yet.
 - Dates without a time zone count as UTC, so dates from different time zones compare as they should. `RowOverlap` compares times to the microsecond, because many files keep no more than that.

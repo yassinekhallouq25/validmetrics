@@ -163,6 +163,18 @@ def about_swapped_sides(sides: dict) -> list:
     ]
 
 
+def about_row_numbers(sides: dict) -> list:
+    """What to say when a feature only counts the rows, such as the index that pandas writes into
+    a CSV file. In two parts of one table it differs, and everything looks as if it had drifted."""
+    every = ((ds.df[c], c) for ds in sides.values() for c in ds.features)
+    found = dict.fromkeys(c for s, c in every if len(s) >= 50 and counts_rows(s, c))
+    return [
+        f"{c!r} only counts the rows, and it is among the features. Leave it out: "
+        f"df.drop(columns={source(c)}), or name it as the ID: vm.Dataset(..., index={source(c)})."
+        for c in found
+    ]
+
+
 def counts_rows(s: pd.Series, name) -> bool:
     """Whether a column holds the numbers of the rows. When pandas made up its name, they can be in
     any order."""

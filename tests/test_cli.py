@@ -152,7 +152,7 @@ def test_cli_says_when_two_columns_have_one_name(ending, tmp_path, capsys):
     path, sep = tmp_path / f"twice.{ending}", {"csv": ",", "tsv": "\t"}[ending]
 
     def run(*names):
-        rows = [names, *([str(i), str(i % 2), str(1 - i % 2), str(i % 2)] for i in range(200))]
+        rows = [names, *([f"{i * i}", *(f"{k % 2}" for k in (i, i + 1, i))] for i in range(200))]
         path.write_text("\n".join(map(sep.join, rows)), encoding="utf-8-sig")
         args = ["run", "--current", str(path), "--label", "label", "--prediction", "p"]
         return main([*args, "--suite", "performance"]), capsys.readouterr().err
