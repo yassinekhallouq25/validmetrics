@@ -2,10 +2,27 @@
 
 ## 0.14.3
 
-Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite, missing, very long or very small, batches that come late or empty, messages that get lost. There are no new checks. On ordinary data, all verdicts are the same as before.
+Another search for mistakes, this time at the edges: models that have no answer for some rows, numbers that are infinite, missing, very long or very small, batches that come late or empty, messages that get lost. There are six new checks, for problems that nothing noticed. Some default limits are better ones now, the report says why a problem matters, and there is a live dashboard.
 
 **What can change for you**
 
+- `FeatureDrift` can find drift it missed before: with a small batch next to a large reference, and with `psi`, `kl`, `js`, `hellinger` or `tvd` on numbers with few different values. A named method can also score a little higher on small batches of such numbers.
+- `IdentifierLeakage` looks at the row position unless at least 95% of the rows have a date.
+- `BatchDates` compares with the newest date of all batches before, not only of the last one.
+- Text dates with the month first are read the same way in both datasets when one of them shows the order.
+- A share below 100% is never written as 100%.
+- Text dates with a time such as 2:30 PM are read in one order for the whole column. Before, 13/01/2024 had the day first and 03/02/2024 below it the month. Spaces around a date no longer make it a gap.
+- `rules.has_link` also finds `HTTPS://`. In MLflow, two classes such as `< 10 €` and `> 10 €` each keep their own number.
+- The command line keeps codes in CSV files as they are written: `01234`, and `NA` among short codes in capitals. A saved reference that has them as numbers and gaps still works, and its batches are read the old way. Make it again to use the new way.
+- `GroupFairness` warns when the recall of the positive class differs by 20 points or more between two groups, and chance does not explain it. Accuracy can be the same for both. To allow more: `.expect("recall_gap", vm.lte(0.3))`.
+- `LabelLeakage` also looks at which text a row has, when at least 8 rows have the same one. Before, it only knew texts by numbers such as their length, and missed a text that gives the label away.
+- `StringLengths` is skipped when no column has at least 20 different values. Before, it passed without looking at anything.
+- `BaselineComparison`, `RegressionErrors`, and `ConfusionMatrix` with a limit of yours, warn when fewer than 95% of the rows with a label have a prediction.
+- `UnlabelledSegments` and `WeakSegments` compare a group with "all rows measured", and no longer call it "overall". They measure on half of the rows, so the number can differ a little from that of all data.
+- Numeric answers to custom row rules must be 0 or 1. Custom drift distances must be finite and nonnegative. Missing results retain their existing handling.
+- A binary Brier limit always follows the positive class, even when a new label appears. Training curves preserve small errors on large targets.
+- Row overlap compares numeric strings without rounding away digits. Date rules use the same local calendar for individual timestamps and columns, including the last fraction of a day.
+- Automatic empty-batch alerts use a free check key. Clock tolerance no longer advances the stored freshness date into the next period.
 - **Make your `Reference` again if your model leaves out some rows.** It stored the text "None" where the model had no prediction. That made the scores before too low, so a model that got a lot worse could still pass. Do the same if you use `every=` and one week of your training data has hardly any labels: that week could make any score normal.
 - When fewer than 95% of the rows with a label have a prediction, `GroupFairness`, `QualityOverTime` and `WeakSegments` warn, like the checks that compare a score with a limit. To allow more gaps: `.expect("prediction_coverage", vm.gte(0.8))`.
 - `coverage` of `GroupFairness`, `QualityOverTime` and `GroupBy` is lower when a group or a period could not be judged at all. Before, nobody heard of it.
@@ -15,6 +32,97 @@ Another search for mistakes, this time at the edges: models that have no answer 
 - A table with the columns 1 and "1" is refused, and so is a CSV file with two columns of one name.
 - In `RowRules`, a function of yours that returns nan means "not good", and one that returns a text is an error. For `in_list`, 1 and "1" are the same, and a date without a time is the whole day. In JSON, `true` is not 1.
 - `Report.to_frame()` calls a check by the name that you gave it, and `History.to_frame()` has one more column, `tags`.
+
+- `ModelComparison` refuses two names that read the same, such as 1 and "1". Each model has to answer for all labelled rows, and not only for the 20,000 that are scored. The summary says when those are only a part.
+- `RegressionErrors` gives information and no verdict for a single row. The bias is there, and its p-value has no value.
+- `RowOverlap`, `IndexOverlap`, `NewLabels` and all scores compare numbers exactly. They took 1e12 and 1e12 + 0.5 for the same number when there was a reference.
+
+**What more checks notice**
+
+Real tables were damaged in 42 ways that happen in practice. These are the ones that nothing or no fitting check noticed:
+
+- `SpellingVariants` names likely typos (`likely_typos`), such as 'Marreid' for 'Married'. `NewCategories` says which known category a typo looks like.
+- `MixedTypes` finds rows that repeat the names of the columns (`header_rows`), and offers code that removes them.
+- `BrokenText` finds long numbers that a spreadsheet cut short, such as 1.23457E+11, and errors of formulas, such as #REF!. It looks at the ID too, and the summary shows the worst damage.
+- `SchemaMatch` warns when IDs or codes are written in another way (`changed_formats`), such as 1234 for 01234. That breaks joins without any error.
+- `HiddenMissing` shows a 0 that lies far below all other values, such as a blood pressure of 0, for you to check.
+- `MissingValues` tells which columns are missing in the same rows (`missing_together`), such as after a join that found no match.
+- `Outliers` and `OutOfRange` find a sign too many, such as an age of -34.
+- `DateGaps` finds dates where day and month changed places (`swapped_dates`).
+- `MissingPredictions` finds rows whose class can't come from their probability (`contradicting_rows`).
+
+**Better metrics**
+
+- `Calibration` warns about groups whose probabilities are off (`excess_group_gap`), also when the model is right on average.
+- `RegressionErrors` warns about a model that plays safe: too high for small amounts and too low for large ones (`lean_by_size`).
+- `RegressionQuality` has `wape`, all errors as a share of all amounts. It works when some amounts are 0, where `mape` does not.
+- `WeakSegments` and other checks that search for groups missed weak groups when a column had a different text in nearly every row, such as a name. That is fixed, so they can find more.
+- Probabilities that were rounded to one decimal are accepted, with one column per class too.
+
+**The report**
+
+- More plots: columns that are missing together, disguised gaps, values where one stands out, letters in each value, unusual rows among the others, a total against its parts, rows over time, new categories, suddenly common values, averages that moved, positives in each tenth of the scores, how often each probability comes up, groups where probabilities are off, and the average error from small to large predictions.
+- An open problem says why it matters, above what to do.
+- The advice of a check begins with what to do.
+
+**A live dashboard**
+
+- `vm.Dashboard("runs").serve()`, or `validmetrics dashboard --history runs`, shows all models on a page that updates itself: open alerts, late batches, what was found in each batch, and how the scores and the drift moved. It needs no other package, and only your own computer can open it unless you say otherwise. `save_html()` writes the same page to a file. See [A live dashboard](docs/PRODUCTION.md#a-live-dashboard).
+- `Monitor` stores with every batch how often one comes and which checks can raise an alert, for the dashboard.
+
+**New checks**
+
+A test with 46 kinds of broken data showed what nothing noticed. Each of these warns and never fails by itself:
+
+- `FilledGaps`: gaps that were filled with one value, such as the average.
+- `RepeatedIds`: an ID that stands for more than one row.
+- `BrokenRules`: a total that is not the sum or the product of its parts, or an end before its start. It finds the rules by itself.
+- `DateGaps`: days or weeks without any row.
+- `FutureDates`: a few dates in the future, in a column about the past.
+- `ValueSpikes`: a number that suddenly many rows have, such as from a sensor that got stuck.
+
+`integrity_suite()` has the first five, `drift_suite()` the last one, and `monitoring_suite()` has `RepeatedIds`, `BrokenRules` and `ValueSpikes`.
+
+**Checks that notice more**
+
+- `ClassificationQuality` also compares the ROC AUC with the reference. Probabilities can lose their order while the classes stay as good as they were.
+- `RegressionQuality` also compares the mean absolute error. A few huge errors decided the RMSE, and hid that a typical error had doubled. Both are also compared when you have a limit of your own on `f1` or `rmse`. To judge by your limits alone: `.without_defaults()`.
+- `PowerChange` warns when a feature tells the opposite of before.
+- `MixedTypes` finds numbers with a decimal comma, such as 12,50, that were read as text, and has the code to change them.
+- `RowOverlap` also finds rows that are nearly equal, such as after rounding.
+- `vm.Dataset(..., trained_on=False)` says that the model never saw these rows. Then a drop next to them fails, and the checks no longer guess whether the model knows them by heart.
+- `WeakSegments` expects larger errors on larger amounts. On 40 tables of amounts with nothing wrong in them, it warned about 30, and now about none.
+
+**A pass means more, and code that removes rows is safe**
+
+- A limit has to be a number. `vm.lt(None)` held for everything, so a column without any value passed. None, nan, texts and `vm.between(5, 1)` are an error now.
+- There is code to remove rows only when they are copies. For equal rows that chance explains, there is none any more.
+- `BrokenRules`, `FilledGaps`, `DateGaps` and `ValueSpikes` don't pass when they had nothing to judge, and they say which columns they left out.
+
+**Better limits**
+
+They were measured on 450 simulated tables and 226 real ones with nothing wrong in them, and on tables that were broken on purpose. [How chance is handled](docs/CHECKS.md#how-chance-is-handled) has the numbers.
+
+- `ClassificationQuality`, `RegressionQuality` and `PredictionDrift` warn and no longer fail when the model only knows its reference rows by heart. With their training rows as the reference, 103 of 226 healthy models failed. Now 36 do, and 17 of those also lose against a small tree. To fail as before, set a limit of your own, such as `.expect("f1", vm.no_worse_than_reference(0.15))`.
+- Whether the data got harder to predict, that check asks by the mean absolute error for amounts, and no longer by the RMSE. On the prices of real houses, a few huge ones hid that 15% of the prices were mixed up.
+- `BaselineComparison` fails below a certainty of 10%, and no longer 20%. To be as good as the small tree is a warning, and to be as good as a constant answer still a failure.
+- `WeakSegments` warns about errors in numbers when a segment is below 60% of the average quality, and no longer 70%. The limit for classes is still 80%.
+- `NewMissingValues`, `DuplicateRows` and `OutOfRange` warn above 0.5%, and no longer above 1%. Chance is ruled out before that, so it hardly ever happens in healthy data. To go back: `.expect("max_rise", vm.lte(0.01), severity="warn")`, and in the same way `duplicate_share` and `max_outside_share`.
+- `RegressionErrors` warns when predictions are too high or too low by 30% of a typical error, and no longer 50%.
+- `UnusualRows` warns from 1.5% more unusual rows than normal, and no longer 1%. Most tables have a few.
+- `Outliers` warns when 10% of a column are extreme, and no longer at 5%, which is normal for skewed columns. On the other hand, it now finds groups of up to 10% that lie far away from all other values. Before, 3% of the amounts in cents, or 99 for "not asked", passed.
+- `psi`, `js`, `kl`, `hellinger`, `tvd`, `cramers_v`, `wasserstein` and `energy` also ask whether chance explains the change, unless you give a threshold. PSI flagged 59% of unchanged batches of 150 rows.
+- `RowOverlap` allows one percentage point more than chance explains, in tables where some rows are equal by chance.
+- scipy's remarks about how it calculates a p-value no longer appear.
+
+**What a review of all checks found**
+
+- A reference changed the current data. An RMSE of 0.5 became 0 on amounts around 1e12, IDs and rows that differ were shared, with code to remove them, and new classes were none. Now only drift and categories look past a difference, and only when it is a few steps of rounding.
+- `OutOfRange`, `StatisticsChange` and `FeatureDrift` saw no move of 0.5 in numbers around 1e12 that lie within 0.3 of each other.
+- Whole numbers beyond 2**53 lost their last digits. A model that was wrong by one in every row had an RMSE of 0, `ColumnProfile` showed no spread, and `IdentifierLeakage` missed an ID that gives the label away. Times as nanoseconds since 1970 overlapped in `DateOverlap` when they did not.
+- `DuplicateColumns` had code to drop a column with '1' and '01' beside one with only 1. `MixedTypes` had code that rounded long numbers, or made one of two values.
+- `ModelInfo` showed every setting of a model, also an `api_key`. Now passwords, keys and tokens are hidden, also inside of other settings, and of an object only its type is shown. The file of a `Reference` no longer holds the settings of models that a check compares.
+- Seven checks stopped with an error when a table had both the columns 'note: length' and 'note: text length' beside a text called 'note'.
 
 **No answer is not a good answer**
 
