@@ -4,10 +4,13 @@ numbers are, and code that removes rows only removes copies."""
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 import validmetrics as vm
+
+pytest.importorskip("hypothesis")
+
+from hypothesis import given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 SEEDS = st.integers(0, 10_000)
 
