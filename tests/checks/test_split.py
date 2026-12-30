@@ -116,3 +116,26 @@ def test_small_reference():
     frame = pd.DataFrame({"x": range(1000)})
     assert vm.SampleSize().run(frame, frame.head(1)).status == "warn"
     assert vm.SampleSize().run(frame, frame).status == "pass"
+
+
+@pytest.mark.parametrize(
+    "value,text,same",
+    [
+        (999999999999999, "999999999999999.01", False),
+        (1.0, "1.00000000000000001", False),
+        (1, "001", False),
+        (1e-6, "1e-6", True),
+        (2**53 + 1, "9007199254740993.0", True),
+        (2**53, "9007199254740993.0", False),
+        (-0.0, "+0.00", True),
+    ],
+)
+def test_numeric_text_overlap_preserves_exact_values(value, text, same):
+    def side(v):
+        return vm.Dataset(pd.DataFrame({"x": range(200), "amount": v}))
+
+    for left, right in [(value, text), (text, value)]:
+        result = vm.RowOverlap().run(side(left), side(right))
+        assert result.metrics["overlap_rows"] == (200 if same else 0)
+        if not same:
+            assert result.status == "pass" and not result.fix

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal, InvalidOperation
 from numbers import Number
 from typing import Any, Iterable, Optional, Sequence
 
@@ -134,10 +135,29 @@ def categories(s: pd.Series) -> pd.Series:
     return pd.Series(names[code], index=s.index, dtype=object)
 
 
+_NUMBER_TEXT = re.compile(r"[+-]?(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+
+
+def _number_key(text: str) -> str:
+    """Compare decimal spellings exactly, without rounding long IDs or expanding exponents."""
+    value = text.strip()
+    if not _NUMBER_TEXT.fullmatch(value):
+        return text
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return text
+    if not number:
+        return "0"
+    sign, digits, exponent = number.as_tuple()
+    coefficient = "".join(map(str, digits)).rstrip("0")
+    return f"{'-' if sign else ''}{coefficient}e{exponent + len(digits) - len(coefficient)}"
+
+
 def names_of_numbers(s: pd.Series) -> pd.Series:
     """Like ``categories``, but the text "8.0" has the name of the number 8. The code 007 keeps its
     own."""
-    return categories(s).map(lambda v: name_of(float(v)) if _PLAIN_NUMBER.fullmatch(v) else v)
+    return categories(s).map(_number_key)
 
 
 def name_of_gap(names: Iterable[str]) -> str:
