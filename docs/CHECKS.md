@@ -32,7 +32,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
 | `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
 | `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
-| `MixedTypes` | Does a column mix numbers and words, or store some of its numbers as text? | Columns with mixed types: warns if it is not 0 |
+| `MixedTypes` | Does a column mix numbers and words, or store some of its numbers as text? | Columns with mixed types: warns if it is not 0; Rows that repeat the column names: warns if it is not 0 |
 | `SpellingVariants` | Is one category written several ways? | Categories with several spellings: warns if it is not 0; Rare values one letter away from a common one: warns if it is not 0 |
 | `JunkText` | Do any text values contain nothing but symbols? | Highest share of symbol-only values: warns above 0.1% |
 | `BrokenText` | Did encoding or export problems damage any text? | Highest share of damaged values in a column: warns above 0.2%, fails above 5% |
@@ -64,6 +64,8 @@ In the label of a classification, and in a feature with up to 10 different value
 1.5 and 15, or the grades A- and A, don't count as spellings of one category at all.
 
 `SpellingVariants` also names likely typos, such as 'Marreid' for 'Married': one letter wrong, missing or too many, or two that changed places. The word needs at least 5 letters. The typo is in at most 0.5% of the rows, and the right value in 30 times as many. It only looks where a few categories have at least 95% of the rows, because among names of people or places, two that differ by a letter are often two different ones. There is no code that replaces them, so look first.
+
+`MixedTypes` also finds the names of the columns among the rows. That happens when two CSV files are put together with both of their first lines, and it makes a text of every number.
 
 `LabelLeakage` looks at dates and at gaps too. A column that is only filled in after the outcome, such as the day of a cancellation, gives the label away. A text is judged by numbers that describe it, such as its length. When at least 8 rows have the same text, it is also judged by which text it is.
 

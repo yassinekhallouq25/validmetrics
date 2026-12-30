@@ -216,3 +216,18 @@ def test_likely_typos():
     assert both.metrics["variant_groups"] == 1 and both.metrics["likely_typos"] == 1
 
 
+def test_the_names_of_the_columns_among_the_rows():
+    """Two CSV files that were put together with both of their first lines."""
+    df = people(300).round(3)
+    again = pd.DataFrame([df.columns], columns=df.columns)
+    whole = pd.concat([df, again, df], ignore_index=True)
+    res = vm.MixedTypes().run(whole)
+    assert res.status == "warn" and res.metrics == {"mixed_columns": 0, "header_rows": 1}
+    assert "1 row repeats the column names" in res.summary
+    assert np.flatnonzero(res.rows).tolist() == [300]
+    scope = {"df": whole.copy(), "pd": pd}
+    exec(res.fix, scope)
+    assert len(scope["df"]) == 600 and scope["df"]["age"].dtype.kind == "i"
+    assert vm.MixedTypes().run(scope["df"]).status == "pass"
+
+

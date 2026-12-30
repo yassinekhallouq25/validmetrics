@@ -53,6 +53,15 @@ class _StringCheck(DataCheck):
             raise NotApplicable("Needs a column of strings")
 
 
+def _repeats_header(df: pd.DataFrame) -> np.ndarray:
+    """True for each row that has the names of the columns as its values."""
+    texts = [c for c in df if not pt.is_numeric_dtype(df[c])]
+    if len(texts) < max(2, 0.8 * df.shape[1]):  # such a row makes every column a text
+        return np.zeros(len(df), dtype=bool)
+    same = [[isinstance(v, str) and v == str(c) for v in df[c]] for c in texts]
+    return np.sum(same, axis=0) >= max(2, 0.8 * df.shape[1])
+
+
 # A number such as 12,50 or 1.234,50 or 1 234,50.
 COMMA = r"[-+]?(?:\d{1,3}(?:[\s.]\d{3})+|\d+),\d+"
 WITH_COMMA = "text, because of the comma"
@@ -75,14 +84,23 @@ class MixedTypes(_StringCheck):
         "Look for placeholders such as 'unknown' in a numeric column, then parse the column to one "
         "type. To a model, the number 1 and the text '1' are two categories."
     )
-    labels = {"mixed_columns": ("Columns with mixed types", "int")}
+    labels = {
+        "mixed_columns": ("Columns with mixed types", "int"),
+        "header_rows": ("Rows that repeat the column names", "int"),
+    }
 
     def default_conditions(self, found):
-        return [Condition("mixed_columns", eq(0), WARN)]
+        return [Condition(k, eq(0), WARN) for k in ("mixed_columns", "header_rows")]
 
     def measure(self, ctx):
-        columns, cells = [], {}
+        columns, cells, numeric = [], {}, []
+        header, size = _repeats_header(ctx.current.df), len(ctx.current)
         for c, t in self._columns(ctx, skip_categories=True):
+            if header.any():  # it makes a text of every number in the file
+                cells[c], t = header, t[~header[t.index]]
+                if len(t) and not lost_as_numbers(t).any():
+                    numeric.append(c)
+                    continue
             is_number = pd.to_numeric(t, errors="coerce").notna()
             as_number = is_number & stored_as_numbers(with_places(ctx.current.df[c]))
             as_text, share = is_number & ~as_number, float(is_number.mean())
@@ -108,9 +126,10 @@ class MixedTypes(_StringCheck):
             lost = t[~as_number & lost_as_numbers(t) | self._changed(ctx.current.df[c], t)]
             common = (list(some.value_counts().index[:4]) for some in (odd, lost))
             columns.append(_Mixed(c, share, stored, *common))
-            cells[c] = marked(odd.index, len(ctx.current))
-        rows = Rows.with_cells(len(ctx.current), cells) if columns else None
-        return Measured({"mixed_columns": len(columns)}, rows, columns=columns)
+            cells[c] = marked(odd.index, size) | header
+        rows = Rows.with_cells(size, cells) if cells else None
+        metrics = {"mixed_columns": len(columns), "header_rows": int(header.sum())}
+        return Measured(metrics, rows, columns=columns, numeric=numeric)
 
     @staticmethod
     def _changed(s: pd.Series, t: pd.Series) -> pd.Series:
@@ -125,8 +144,17 @@ class MixedTypes(_StringCheck):
         return changed_as_numbers(s, now) | (ways > 1).reindex(t.index, fill_value=False)
 
     def show(self, found):
+        n, header, fix = found.metrics["header_rows"], "", []
+        if n:
+            header = f"{says(n, 'row', 'repeat')} the column names, such as where two files were "
+            header += "joined."
+            if found.numeric:
+                one = f"df[{source(found.numeric[0])}]"
+                fix = [f"df = df[{one}.astype(str) != {source(str(found.numeric[0]))}]"]
+                fix.append(f"for c in {source(found.numeric)}:\n    df[c] = pd.to_numeric(df[c])")
         if not found.columns:
-            return Shown("Every column has one type.")
+            title = "Rows that repeat the column names"
+            return Shown(header or "Every column has one type.", rows=title, fix="\n".join(fix))
         rows = [
             [str(c), share, ", ".join(rarer) + (f" (as {stored})" if stored else "")]
             for c, share, stored, rarer, _ in found.columns
@@ -142,6 +170,7 @@ class MixedTypes(_StringCheck):
         note = f"There is no code for what would lose values as numbers: {such}."
         return Shown(
             [
+                header,
                 f"{says(words, 'column', 'mix')} numbers and words." if words else "",
                 f"{says(twice, 'column', 'store')} some numbers as text." if twice else "",
                 f"{says(comma, 'column', 'write')} numbers with a comma, so they are only text."
@@ -154,7 +183,7 @@ class MixedTypes(_StringCheck):
                 for c, (*_, values) in zip(found.columns, rows)
             },
             rows="Rows with the rarer type",
-            fix="\n".join(filter(None, map(self._parsed, found.columns[:6]))),
+            fix="\n".join(filter(None, [*fix, *map(self._parsed, found.columns[:6])])),
         )
 
     @staticmethod
