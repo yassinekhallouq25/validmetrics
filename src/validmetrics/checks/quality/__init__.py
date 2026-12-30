@@ -2,7 +2,7 @@
 
 from .columns import ColumnProfile, ConstantColumns
 from .extremes import Outliers
-from .gaps import HiddenMissing, MissingValues
+from .gaps import FilledGaps, HiddenMissing, MissingValues
 from .labels import ClassBalance, ConflictingLabels, UnlabelledSegments
 from .leaks import IdentifierLeakage, LabelLeakage
 from .links import CorrelatedFeatures, DuplicateColumns
@@ -14,6 +14,7 @@ CHECKS = [
     ColumnProfile,
     MissingValues,
     HiddenMissing,
+    FilledGaps,
     DuplicateRows,
     DuplicateColumns,
     ConflictingLabels,

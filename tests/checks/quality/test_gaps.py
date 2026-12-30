@@ -193,3 +193,18 @@ def test_your_own_date_for_a_gap(form):
         scope = dict(df=df.copy(), np=np, pd=pd)
         exec(res.fix, scope)
         assert scope["df"]["seen"].isna().sum() == there.sum()
+
+
+def test_a_value_that_was_filled_in():
+    rng = np.random.default_rng(0)
+    pay = pd.Series(rng.lognormal(3, 1, 1000))
+    assert vm.FilledGaps().run(vm.Dataset(pd.DataFrame({"pay": pay}))).status == "pass"
+    filled = pay.where(pay.index % 20 > 0, pay.mean())
+    res = vm.FilledGaps().run(vm.Dataset(pd.DataFrame({"pay": filled})))
+    assert res.status == "warn" and res.metrics["filled_share"] == 0.05
+    assert list(res.features) == ["pay"] and list(np.flatnonzero(res.rows)[:3]) == [0, 20, 40]
+    for real in (0.0, pay.min(), pay.max()):  # nothing earned, or a limit
+        often = pay.where(pay.index % 20 > 0, real)
+        assert vm.FilledGaps().run(vm.Dataset(pd.DataFrame({"pay": often}))).status == "pass"
+    words = pd.DataFrame({"word": ["a", "b"] * 100})
+    assert vm.FilledGaps().run(vm.Dataset(words)).status == "skip"

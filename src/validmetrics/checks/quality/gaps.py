@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from numbers import Number
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -11,8 +11,9 @@ from pandas.api import types as pt
 
 from ...calc.counts import rare_share
 from ...calc.dates import calendar, day_numbers, holds_dates, stand_ins
+from ...calc.kinds import NUM
 from ...calc.placeholders import can_be_a_gap, can_be_a_name, codes, is_a_gap
-from ...calc.values import as_str, distinct, finite, infinities, strings, with_places
+from ...calc.values import as_str, distinct, finite, infinities, numbers, strings, with_places
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...data import Context
 from ...display import blocks as B
@@ -247,6 +248,91 @@ class HiddenMissing(DataCheck):
         else:
             names = can_be_a_name(strings(value))
         return names & ~hit["sure"]
+
+
+class _Filled(NamedTuple):
+    column: str
+    value: float
+    rows: int
+    share: float
+    next: int  # rows of the next most common value
+    middle: str  # 'average' or 'median', when it is that of the others
+
+
+class FilledGaps(DataCheck):
+    """In a column where hardly any two rows are equal, one value that many rows share is no
+    measurement. Zero, the lowest and the highest value are left alone, because many rows can really
+    have those."""
+
+    name = "Filled gaps"
+    aka = "imputed values, default value, constant fill, mean imputation"
+    question = "Does one value stand out in a column where all others are nearly unique?"
+    advice = (
+        "Ask whether this value was filled in where the real one is unknown. If so, turn it back "
+        "into a gap, or add a column that says which rows were filled."
+    )
+    finds_rows = True
+    labels = {
+        "filled_columns": ("Columns with a value that looks filled in", "int"),
+        "filled_share": ("Highest share of such a value in a column", "pct"),
+    }
+    LEAST = 0.01  # of the rows
+    TIMES = 8  # as common as the next most common value
+
+    def default_conditions(self, found):
+        return [Condition("filled_columns", eq(0), WARN)]
+
+    def measure(self, ctx):
+        ds, columns, cells = ctx.current, [], {}
+        numeric = [c for c in ds.features if ctx.kinds[c] == NUM]
+        if not numeric:
+            raise Unavailable("Needs a feature with numbers")
+        for c in numeric:
+            v = numbers(ds.df[c])
+            found = self._stands_out(v[np.isfinite(v)])
+            if found:
+                columns.append(_Filled(str(c), *found))
+                cells[c] = v == found[0]
+        columns.sort(key=lambda c: -c.share)
+        most = columns[0].share if columns else 0.0
+        return Measured(
+            {"filled_columns": len(columns), "filled_share": most},
+            Rows.with_cells(len(ds), cells) if columns else None,
+            columns=columns,
+        )
+
+    def _stands_out(self, v: np.ndarray) -> Optional[tuple]:
+        """(value, its rows, their share, rows of the next one, what middle it is), if there is."""
+        known, rows = np.unique(v, return_counts=True)
+        if len(v) < 100 or len(known) < 50:
+            return None
+        i = int(rows.argmax())
+        value, top, after = float(known[i]), int(rows[i]), int(np.delete(rows, i).max())
+        if top < max(10, self.LEAST * len(v), self.TIMES * after):
+            return None
+        if value == 0 or i in (0, len(known) - 1):
+            return None
+        rest, middle = v[v != value], ""
+        for name, one in (("average", rest.mean()), ("median", np.median(rest))):
+            if not middle and abs(one - value) < 0.02 * rest.std():
+                middle = name
+        return value, top, top / len(v), after, middle
+
+    def show(self, found):
+        if not found.columns:
+            return Shown("No value stands out.")
+        top = found.columns[0]
+        like = f", about the {top.middle} of all others" if top.middle else ""
+        many = f"{fmt_value(top.value)} is in {plural(top.rows, 'row')} of {top.column}{like}."
+        after = f" No other value is in more than {plural(top.next, 'row')}."
+        head = [("Column", "feature"), ("Value", "num"), ("Rows", "int"), ("Share", "pct")]
+        rows = [[c.column, c.value, c.rows, c.share] for c in found.columns]
+        notes = {
+            c.column: [(f"{fmt_value(c.value)} is in {plural(c.rows, 'row')}", True)]
+            for c in found.columns
+        }
+        table = B.table("Values that stand out", head, rows)
+        return Shown(many + after, [table], notes, rows="Rows with such a value")
 
 
 def _holds_names(ctx: Context, column) -> bool:

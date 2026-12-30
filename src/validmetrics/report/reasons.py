@@ -8,6 +8,14 @@ REASONS = {
     "MissingValues": "Rows with gaps are filled with a guess or dropped, so the model learns less "
     "from this column than it seems.",
     "HiddenMissing": "A model takes these values for real ones, and averages and ranges are wrong.",
+    "FilledGaps": "A value that was filled in looks like a measurement. It hides how much is "
+    "unknown, and it makes the column seem steadier than it is.",
+    "RepeatedIds": "When one case has two rows, it counts twice, and a join on this ID multiplies "
+    "rows.",
+    "BrokenRules": "At least one of these columns is wrong in these rows, and nothing else shows "
+    "which.",
+    "DateGaps": "The model never sees what happened in that time, and totals and trends are off.",
+    "FutureDates": "Such a date can't be right, and every age or duration made of it is wrong too.",
     "DuplicateRows": "Repeated rows count more than others, and scores look better when copies end "
     "up in both training and test data.",
     "DuplicateColumns": "A copy adds no information, and it splits the importance of the feature "
