@@ -25,9 +25,9 @@ from ...calc.values import counted_back, near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_none, gte
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
-from ...wording import fmt_value, not_counted, plural
+from ...wording import fmt_value, plural
 from .base import ModelCheck
-from .scoring import unanswered
+from .scoring import rows_used
 
 
 def _most_common(y: np.ndarray):
@@ -54,7 +54,8 @@ class BaselineComparison(ModelCheck):
     }
 
     def default_conditions(self, found):
-        return [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.2), FAIL)]
+        limits = [Condition("certainty", gte(0.9), WARN), Condition("certainty", gte(0.2), FAIL)]
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         s, classify = ctx.predictions.scored(), ctx.task == "classification"
@@ -80,8 +81,9 @@ class BaselineComparison(ModelCheck):
             "model_score": mine,
             "best_simple_score": best,
             **self._constant_scores(ctx, s, guess, learned),
+            **rows_used(ctx),
         }
-        return Measured(metrics, simple=simple, classify=classify, unanswered=unanswered(ctx))
+        return Measured(metrics, simple=simple, classify=classify)
 
     @staticmethod
     def _tiny_tree(ctx, classify: bool) -> tuple:
@@ -161,7 +163,7 @@ class BaselineComparison(ModelCheck):
         return Shown(
             [
                 f"Your model {verb} the best simple one ({against}).",
-                not_counted(found.unanswered, "prediction"),
+                *self._about_gaps(found),
             ],
             [B.bars("Your model against simple ones", items, fmt, note=f"{word}, {way}.")],
         )

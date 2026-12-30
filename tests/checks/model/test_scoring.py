@@ -118,10 +118,10 @@ def test_every_judged_score_needs_most_of_the_rows():
         data = ds(df.assign(p=said), prediction="p", datetime="when", features=["a", "b", "g"])
         rep = suite.run(data, data)
         judged = [r for r in rep.results if "prediction_coverage" in r.metrics and r.conditions]
-        assert len(judged) == 5
+        assert len(judged) == 6
         return [r for r in judged if "prediction_coverage" in warned(r)]
 
-    assert len(warnings(60)) == 5 and not warnings(50)
+    assert len(warnings(60)) == 6 and not warnings(50)
 
 
 def rated(n, first):
@@ -363,3 +363,22 @@ def test_which_rows_of_the_reference_a_limit_needs():
     assert judged("mine", drop, said=few) == ["prediction_coverage", "scorer_coverage"]
     assert judged("f1", vm.gte(0.9), said=few) == []
     assert judged("f1.yes", drop, said=few) == ["prediction_coverage"]
+
+
+def test_no_limit_holds_on_a_few_predictions():
+    """Two right answers say nothing about the other 998 rows."""
+    df = frame(1000)
+    data = ds(df.assign(p=df["y"].where(df.index % 500 == 0)), prediction="p", features=["a", "b"])
+    plain, table = vm.ConfusionMatrix(), vm.ConfusionMatrix().expect("worst_recall", vm.gte(0.5))
+    assert plain.run(data).status == "info"  # nothing is judged
+    amounts = df.assign(y=df["a"], p=df["a"].where(df.index % 50 == 0))
+    amounts = ds(amounts, prediction="p", task="regression", features=["a", "b"])
+    lean = vm.RegressionErrors()
+    yours = vm.RegressionErrors().expect("relative_bias", vm.lt(0.5))
+    rival = vm.BaselineComparison().expect("certainty", vm.gte(0))
+    for check, given in ((table, data), (lean, amounts), (yours, amounts), (rival, amounts)):
+        res = check.run(given, given)
+        assert res.status == "warn" and warned(res) == ["prediction_coverage"], check.id
+        assert "Find out why these rows got no answer" in res.advice
+        fewer = check.expect("prediction_coverage", vm.gte(0.001))
+        assert fewer.run(given, given).status == "pass", check.id

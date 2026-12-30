@@ -102,7 +102,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25%; Share of labelled rows with a prediction: warns below 95% |
 | `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80%; Share of labelled rows with a prediction: warns below 95% |
 | `SegmentHeatmap` | How does quality vary across two features at once? | For information |
-| `ConfusionMatrix` | Which classes get mistaken for which? | For information |
+| `ConfusionMatrix` | Which classes get mistaken for which? | For information. You can set a limit on `worst_recall` |
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
 | `GainsCurve` | If you act only on the highest scores, how much do you catch? | For information |
 | `Calibration` | When the model says 80%, is it right 80% of the time? | Gap beyond chance: warns at or above 5%; Share of labelled rows with a probability: warns below 95% |
@@ -172,7 +172,7 @@ These checks go through several things, and can't always check all of them. The 
 | `GroupBy` | groups | groups with fewer than 50 rows (`min_rows`), all but the 12 largest (`max_groups`), those that only one side has, and those that the check itself could not judge. `rows_checked` is the share of rows in the others |
 | `RowRules` | rules | rules for a column without any value |
 
-Rows without a label or a prediction don't count for a score. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `GroupFairness`, `WeakSegments`, `SegmentHeatmap` and `QualityOverTime` tell how many rows stand behind theirs, under the same names:
+Rows without a label or a prediction don't count for a score. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality`, `GroupFairness`, `WeakSegments`, `SegmentHeatmap`, `QualityOverTime`, `BaselineComparison`, `RegressionErrors` and `ConfusionMatrix` tell how many rows stand behind theirs, under the same names:
 
 - `total_rows`, `evaluated_rows` and `excluded_rows`: all rows, those that were scored, and those that were left out.
 - `label_coverage`: the share of all rows that have a label.
@@ -183,7 +183,7 @@ Rows without a label or a prediction don't count for a score. `ClassificationQua
 
 `ClassificationQuality`, `RegressionQuality` and `MultilabelQuality` tell the same about the reference, with `reference_` in front: `reference_evaluated_rows`, `reference_prediction_coverage` and so on. `PredictionDrift` needs no label, so there `prediction_coverage` is a share of all rows, on both sides.
 
-`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So all of these also warn when fewer than 95% of the labelled rows are behind a score that they judge, by a limit of yours or their own. `BaselineComparison`, `RegressionErrors` and `ConfusionMatrix` only say how many rows have no prediction. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
+`MissingPredictions` is the check that judges them. But a score that passes has to mean something by itself too. So all of these also warn when fewer than 95% of the labelled rows are behind a score that they judge, by a limit of yours or their own. `ConfusionMatrix` only judges when you set a limit. A limit that compares with the reference needs 95% of the rows there too, and one like `vm.gte(0.8)` holds without them. `PredictionDrift` warns when fewer than 95% of the rows on one side have a prediction. You can move these limits like any other: `.expect("proba_coverage", vm.gte(0.8))`.
 
 A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `MultilabelQuality` and `PowerChange` say so when they had too few: when twice the change that their limit allows could still be chance. `Calibration` does when chance alone makes a gap as large as its limit. `result.weak` has the reason. It is a rule of thumb, and no promise about other passes.
 

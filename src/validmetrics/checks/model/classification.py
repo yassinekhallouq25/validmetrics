@@ -19,8 +19,8 @@ from .scoring import (
     never_learned,
     of_few_rows,
     rows_rated,
+    rows_used,
     true_and_predicted,
-    unanswered,
 )
 
 
@@ -256,6 +256,9 @@ class ConfusionMatrix(ModelCheck):
     requires = NEEDS
     labels = {"worst_recall": ("Lowest recall of any class", "pct")}
 
+    def default_conditions(self, found):
+        return self._on_most_rows(found)
+
     def measure(self, ctx):
         both = _both(ctx)
         every = [v for s in both.values() for v in (s.y, s.pred)]
@@ -267,8 +270,8 @@ class ConfusionMatrix(ModelCheck):
         table = tables["current"].to_numpy()
         total = table.sum(axis=1)
         recall = np.diag(self._shares(table))[total > 0]
-        worst = {"worst_recall": float(recall.min())}
-        return Measured(worst, tables=tables, unanswered=unanswered(ctx))
+        metrics = {"worst_recall": float(recall.min()), **rows_used(ctx)}
+        return Measured(metrics, tables=tables)
 
     @staticmethod
     def _shares(table: np.ndarray) -> np.ndarray:
@@ -319,5 +322,6 @@ class ConfusionMatrix(ModelCheck):
                 " Showing the 15 most frequent current classes. "
                 "The last column groups all other predictions."
             )
-        lost = not_counted(found.unanswered, "prediction")
-        return Shown([summary, lost], [B.beside("Confusion matrix", charts, note=note)])
+        return Shown(
+            [summary, *self._about_gaps(found)], [B.beside("Confusion matrix", charts, note=note)]
+        )

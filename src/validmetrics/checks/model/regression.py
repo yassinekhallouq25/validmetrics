@@ -16,7 +16,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, as_table, marked, spread_out, take
 from ...wording import fmt_value, not_counted, plural
 from .base import ModelCheck
-from .scoring import QualityCheck, if_there, of_few_rows, true_and_predicted, unanswered
+from .scoring import QualityCheck, if_there, of_few_rows, rows_used, true_and_predicted
 
 _NEEDS = ("label", "predictions", "regression")
 DOTS = 400  # of each dataset, at most
@@ -140,9 +140,10 @@ class RegressionErrors(ModelCheck):
     }
 
     def default_conditions(self, found):
+        limits = [Condition("confirmed_relative_bias", lt(0.5), WARN)]
         if any(c.metric == "relative_bias" for c in self._custom):
-            return []
-        return [Condition("confirmed_relative_bias", lt(0.5), WARN)]
+            limits = []
+        return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
         s, r = ctx.predictions.scored(), if_there(ctx.predictions.scored)
@@ -171,6 +172,7 @@ class RegressionErrors(ModelCheck):
                 "bias": float(np.ldexp(bias, power)),
                 "lean_is_real": chance,
                 "heavy_tails": float(sps.kurtosis(near)) if len(err) > 3 and spread else None,
+                **rows_used(ctx),
             },
             no_value=dict.fromkeys(untold, alone) if chance is None else {},
             sure=sure,
@@ -178,7 +180,6 @@ class RegressionErrors(ModelCheck):
             shares=histogram(pd.Series(err), before, NUM),
             groups=self._leaning_groups(ctx, err),
             largest=self._largest(ctx, err) if ctx.examples else {},
-            unanswered=unanswered(ctx),
         )
 
     @staticmethod
@@ -247,4 +248,4 @@ class RegressionErrors(ModelCheck):
                 for side, taken in found.largest.items()
             ]
             blocks.append(B.tabs("Largest errors", views))
-        return Shown([summary, not_counted(found.unanswered, "prediction")], blocks)
+        return Shown([summary, *self._about_gaps(found)], blocks)

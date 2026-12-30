@@ -25,11 +25,6 @@ def if_there(rows: Callable, which: str = "reference") -> Any:
         return None
 
 
-def unanswered(ctx) -> int:
-    """How many rows have a label but no prediction."""
-    return int((ctx.has_label() & ~ctx.predictions.there()).sum())
-
-
 def rows_used(ctx, scored: Optional[int] = None, which: str = "current") -> dict:
     """How many rows stand behind a score, as metrics (see ``rows_behind``)."""
     return rows_behind(ctx.has_label(which), ctx.predictions.there(which), scored)
