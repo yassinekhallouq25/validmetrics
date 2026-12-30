@@ -281,3 +281,15 @@ def test_threshold_that_makes_no_sense():
     assert no_scores.status == "error" and "needs probabilities" in no_scores.summary
     numbers = vm.RegressionQuality().run(ds(df, label="x", prediction="p"), threshold=0.3)
     assert numbers.status == "error" and "two classes" in numbers.summary
+
+
+def test_rounded_probabilities_need_not_add_up_exactly():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(rng.dirichlet([1, 1, 1], 300), columns=["pa", "pb", "pc"])
+    df["y"] = rng.choice(["a", "b", "c"], 300)
+    proba = {"a": "pa", "b": "pb", "c": "pc"}
+    for digits in (1, 2, 3):
+        rounded = vm.Dataset(df.round(digits), "y", proba=proba)
+        assert vm.ClassificationQuality().run(rounded).status != "error"
+    with pytest.raises(ValueError, match="don't add up to 1"):
+        vm.ClassificationQuality().run(vm.Dataset(df.assign(pa=0.0).round(1), "y", proba=proba))

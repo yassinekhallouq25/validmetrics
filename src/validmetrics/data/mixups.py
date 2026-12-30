@@ -248,7 +248,7 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
     """The same numbers, when they can be probabilities. A gap in a row stays a gap.
 
     They have to lie between 0 and 1. With one column per class, each row has to add up to 1, where
-    numbers that were rounded to two decimals are fine. ``name`` starts the message otherwise.
+    numbers that were rounded are fine, also to one decimal. ``name`` starts the message otherwise.
     """
     if not len(p) or np.isnan(p).all():
         return p
@@ -262,7 +262,8 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
             f"1. {hint}"
         )
     total, classes = p.sum(axis=1), p.shape[1]
-    off = np.abs(total - 1) > 0.01 + 0.005 * classes
+    one_decimal = np.nanmax(np.abs(p * 10 - np.round(p * 10))) < 1e-6
+    off = np.abs(total - 1) > 0.01 + (0.05 if one_decimal else 0.005) * classes
     if classes > 1 and off.any():
         raise ValueError(
             f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
