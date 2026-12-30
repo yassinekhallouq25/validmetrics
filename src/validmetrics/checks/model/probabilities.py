@@ -10,6 +10,7 @@ import pandas as pd
 from ...calc.counts import histogram
 from ...calc.kinds import NUM
 from ...calc.scores import Chances, brier, others
+from ...calc.segments import find_segments
 from ...core import WARN, Condition, Measured, Shown, lt
 from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
@@ -260,13 +261,32 @@ class _Gap(NamedTuple):
         return self.size - self.chance if self.size > self.most else 0.0
 
 
+class _Group(NamedTuple):
+    """Rows whose probabilities are off in the same direction."""
+
+    rule: str
+    came: float  # share that is of the positive class
+    told: float  # the average probability of it
+    rows: int
+    chance: float  # how much of the gap can be luck
+
+    @property
+    def gap(self) -> float:
+        return abs(self.came - self.told)
+
+
+def _sure_gap(group: _Group) -> float:
+    return group.gap - group.chance
+
+
 class Calibration(ModelCheck):
     name = "Calibration"
     aka = "calibration score, reliability diagram, Brier score"
     question = "When the model says 80%, is it right 80% of the time?"
     advice = (
         "Calibrate the probabilities on held-out data, for example with scikit-learn's "
-        "CalibratedClassifierCV."
+        "CalibratedClassifierCV. Where only some groups are off, the model misses what is special "
+        "about them, so look for a feature that tells."
     )
     rests_on = "proba_coverage"
     requires = NEEDS
@@ -275,11 +295,15 @@ class Calibration(ModelCheck):
         "chance_gap": ("Gap that chance alone would give", "pct"),
         "excess_gap": ("Gap beyond chance", "pct"),
         "brier": ("Brier score", "num"),
+        "group_gap": ("Largest gap of a group, as measured", "pct"),
+        "excess_group_gap": ("Largest gap of a group, beyond chance", "pct"),
     }
     MUCH = 0.05  # from here on a gap beyond chance counts
 
     def default_conditions(self, found):
         limits = [Condition("excess_gap", lt(self.MUCH), WARN)]
+        if "excess_group_gap" in found.metrics:
+            limits.append(Condition("excess_group_gap", lt(found.much), WARN))
         return limits + self._on_most_rows(found, limits)
 
     def measure(self, ctx):
@@ -297,18 +321,61 @@ class Calibration(ModelCheck):
             right = np.array(classes)[proba.argmax(axis=1)] == y
             gap = self._gap(None, proba.max(axis=1), right, ctx.seed)
             score = brier(y, proba, classes)
+        groups, more, much = {}, {}, 0.1
+        if len(classes) == 2 and not new:
+            yes = (y == classes[1]).astype(float)
+            groups = self._groups(ctx, yes, proba[:, 1])
+            if groups is not None:
+                every = [g for side in groups.values() for g in side]
+                most = max((g.gap for g in every), default=0.0)
+                sure = max((g.gap - g.chance for g in every), default=0.0)
+                # Of a class with 4% of the rows, 5 points are more than twice as many.
+                rate = float(min(yes.mean(), 1 - yes.mean()))
+                much = round(min(0.1, max(0.03, rate)), 2)
+                more = {"group_gap": most, "excess_group_gap": max(0.0, sure)}
         return Measured(
             {
                 "calibration_error": gap.size,
                 "chance_gap": gap.chance,
                 "excess_gap": gap.beyond,
                 "brier": score,
+                **more,
                 **rows_rated(ctx),
             },
             weak=self._weak(gap, len(y)),
             gap=gap,
             new=new,
+            groups=groups or {},
+            much=much,
+            positive=classes[-1],
+            spread=histogram(pd.Series(proba[:, 1]), None, NUM) if len(classes) == 2 else None,
         )
+
+    @staticmethod
+    def _groups(ctx, yes: np.ndarray, said: np.ndarray) -> Optional[dict]:
+        """{"Too low": groups of rows that are positive more often than the model says, and "Too
+        high": those that are less often}. None when there is nothing to search in."""
+        names = ctx.frames.columns()
+        if len(yes) < 200 or not names:
+            return None
+        keep = ctx.has_label() & ctx.predictions.with_proba()
+        pick = np.random.default_rng(ctx.seed).permutation(len(yes))[:20000]
+        frame = ctx.frames.of()[keep][names].iloc[pick]
+        yes, said, half = yes[pick], said[pick], len(pick) // 2
+        out = {}
+        for side, sign in (("Too low", 1), ("Too high", -1)):
+            found, _ = find_segments(frame, ctx.frames.kinds, sign * (yes - said), ctx.seed)
+            groups = []
+            for q in found:
+                inside = q.inside[half:]
+                if q.sure and q.value > 1.64 * q.error:
+                    came, told = float(yes[half:][inside].mean()), float(said[half:][inside].mean())
+                    # What chance alone does to a model that is right, also where all are positive.
+                    rows, sure = max(1, int(inside.sum())), said[half:][inside]
+                    error = max(q.error, float((sure * (1 - sure)).sum()) ** 0.5 / rows)
+                    groups.append(_Group(q.rule, came, told, q.rows, 1.64 * error))
+            out[side] = groups
+        return out
 
     @staticmethod
     def _gap(of, said: np.ndarray, right: np.ndarray, seed: int, rounds: int = 50) -> _Gap:
@@ -348,6 +415,25 @@ class Calibration(ModelCheck):
             series = [{"role": "current", "points": gap.points}]
             axes = what, "Observed frequency", "pct", "pct"
             blocks.append(B.line("Calibration curve", series, *axes, diagonal=True))
+        if found.spread is not None:
+            note = "Where bars are low, the curve rests on few rows."
+            blocks.append(B.dist("How often each probability comes up", found.spread, note))
         size, chance = (fmt_value(v, "pct") for v in (gap.size, gap.chance))
         said = f"The {small(what)} is off by {size} on average. Chance alone would give {chance}."
-        return Shown([said, never_learned(found.new), _unrated(found)], blocks)
+        views, note = [], "Measured on rows that played no part in finding the group."
+        for side, groups in found.groups.items():
+            if groups:
+                items = [B.item(g.rule, g.came, ref=g.told) for g in groups]
+                title = f"Share that is {found.positive}, and what the model says"
+                names = ["Came true", "Predicted"]
+                chart = B.bars(title, items, "pct", legend=True, note=note, names=names)
+                views.append({"name": side, "blocks": [chart]})
+        if views:
+            blocks.append(B.tabs("Groups where the probabilities are off", views))
+        most = max((g for side in found.groups.values() for g in side), default=None, key=_sure_gap)
+        where = ""
+        if most is not None and found.metrics["excess_group_gap"] >= found.much:
+            told, came = (fmt_value(v, "pct") for v in (most.told, most.came))
+            where = f"Where {most.rule}, the model says {told} on average, and {came} are "
+            where += f"{found.positive}."
+        return Shown([said, where, never_learned(found.new), _unrated(found)], blocks)

@@ -73,10 +73,12 @@ def bars(
     legend: bool = False,
     note: str = "",
     features: bool = False,
+    names: Optional[list] = None,
 ) -> dict:
     """Horizontal bars. Items: label, value, and optionally ref, flag, and low/high for an interval.
 
-    With ``features``, labels are feature names and link to their pages.
+    With ``features``, labels are feature names and link to their pages. ``names`` is what value and
+    ref are called, when they are not those of the current data and the reference.
     """
     return {
         "type": "bars",
@@ -88,6 +90,7 @@ def bars(
         "legend": legend,
         "note": note,
         "features": features,
+        **({"names": names} if names else {}),
     }
 
 

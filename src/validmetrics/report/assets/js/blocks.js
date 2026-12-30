@@ -118,7 +118,7 @@ const draw = {
               }),
             b.line != null && h("u", { style: { left: wide(b.line) } }),
           ),
-          barTip(i, b.fmt),
+          barTip(i, b.fmt, b.names),
         ),
         h("div", { class: "val" }, fmt(i.value, b.fmt)),
       ]),
@@ -130,9 +130,10 @@ const draw = {
     if (calm.matches) set();
     else requestAnimationFrame(() => requestAnimationFrame(set));
     const key = [];
-    if (b.legend) key.push(...PAIR);
+    const [now, before] = b.names || [NOW, BEFORE];
+    if (b.legend) key.push([now, "var(--cur)"], [before, "var(--ref)"]);
     if (b.items.some((i) => i.flag))
-      key.push([b.legend ? `${NOW}, outside the limit` : "Outside the limit", "var(--fail)"]);
+      key.push([b.legend ? `${now}, outside the limit` : "Outside the limit", "var(--fail)"]);
     return [
       key.length > 0 && legend(key),
       box,
@@ -479,9 +480,9 @@ function driftNote(it) {
   return `${measured}.`;
 }
 
-function barTip(i, kind) {
-  const lines = [`${i.label}`, (i.ref != null ? `${NOW} ` : "") + fmt(i.value, kind)];
-  if (i.ref != null) lines.push(`${BEFORE} ${fmt(i.ref, kind)}`);
+function barTip(i, kind, [now, before] = [NOW, BEFORE]) {
+  const lines = [`${i.label}`, (i.ref != null ? `${now} ` : "") + fmt(i.value, kind)];
+  if (i.ref != null) lines.push(`${before} ${fmt(i.ref, kind)}`);
   if (i.low != null) lines.push(`Probably from ${fmt(i.low, kind)} to ${fmt(i.high, kind)}`);
   return lines.join("\n");
 }

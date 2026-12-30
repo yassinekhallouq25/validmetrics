@@ -6,7 +6,7 @@ import pytest
 from sklearn.metrics import f1_score
 
 import validmetrics as vm
-from samples import ds, frame, with_scores
+from samples import block, ds, frame, with_scores
 from validmetrics.checks.model.probabilities import _shortest
 
 
@@ -159,3 +159,34 @@ def test_brier_follows_positive_class_even_when_the_other_gap_is_worse(positive,
     assert result.metrics["brier"] == pytest.approx(expected)
     assert result.metrics["calibration_error"] == pytest.approx(0.04)
     assert result.status == ("fail" if expected > 0.15 else "pass")
+
+
+def by_shop(off=0.0, n=4000, seed=0):
+    """Right on average. In shop u the model says too little, and in shop v too much."""
+    rng = np.random.default_rng(seed)
+    p, shop = rng.uniform(0.3, 0.7, n), rng.choice(["u", "v"], n)
+    real = p + np.where(shop == "u", off, -off)
+    y = (rng.random(n) < real).astype(int)
+    return ds(pd.DataFrame({"x": rng.random(n), "shop": shop, "p": p, "y": y}), proba="p")
+
+
+def test_groups_whose_probabilities_are_off():
+    res = vm.Calibration().run(by_shop(0.2))
+    assert res.status == "warn" and res.metrics["excess_gap"] < 0.05
+    assert res.metrics["group_gap"] > 0.15
+    assert "Where shop is" in res.summary
+    low, high = block(res, "Groups where")["items"]
+    assert low["name"] == "Too low" and low["blocks"][0]["items"][0]["label"] == "shop is u"
+    assert high["name"] == "Too high" and high["blocks"][0]["items"][0]["label"] == "shop is v"
+    found = [vm.Calibration().run(by_shop(seed=s)).status for s in range(20)]
+    assert found.count("warn") <= 1
+
+
+def test_few_rows_that_all_came_true_prove_little():
+    """90% said and 100% came true is what a good model often gets for some rows."""
+    df = frame(400)
+    df["p"] = np.where(df["y"] == "yes", 0.9, 0.1)
+    res = vm.Calibration().run(ds(df, proba="p", features=["a", "b"]))
+    assert res.metrics["excess_group_gap"] < 0.05 < res.metrics["group_gap"]
+
+
