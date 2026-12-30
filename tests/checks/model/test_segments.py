@@ -189,3 +189,18 @@ def test_a_column_of_names_hides_nothing():
     for data in (df.drop(columns="name"), df):
         res = vm.WeakSegments().run(ds(data, prediction="p", task="classification"))
         assert res.status in ("warn", "fail") and "c is x" in res.summary
+
+
+def test_a_group_that_is_hardly_worse():
+    """The sentence starts with the good news, and gives no error that is lower than the average."""
+    rng = np.random.default_rng(0)
+    d = pd.DataFrame({"x": rng.uniform(0, 1, 6000), "z": rng.normal(size=6000)})
+    d["y"] = np.where(d["x"] > 0.5, 1000.0, 10.0)
+    noise = rng.normal(size=6000) * np.where(d["x"] > 0.5, 10, 1)
+    for slack, seen in ((1.0, False), (0.8, True)):
+        p = d["y"] + noise * np.where(d["z"] > 0.5, 1.0, slack)
+        res = vm.WeakSegments().run(ds(d.assign(p=p), prediction="p", task="regression"))
+        assert res.status == "pass" and res.summary.startswith("No segment is")
+        said = re.search(r"error is ([\d.]+) where .* against ([\d.]+) in all", res.summary)
+        assert (said is not None) == seen, res.summary
+        assert not said or float(said[1]) > float(said[2])

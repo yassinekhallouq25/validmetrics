@@ -238,6 +238,8 @@ class WeakSegments(ModelCheck):
         word, fmt, as_share = found.stick
         rows = "rows looked at" if found.looked_at else "rows"
         overall, top = found.metrics["overall"], segments[0]
+        # Next to amounts of its own size, one can be off by more than others, but still by little.
+        worse = top.score < overall if as_share else top.score > overall
         said = (
             f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
             f"against {fmt_value(overall, fmt)} in all {rows}."
@@ -262,7 +264,8 @@ class WeakSegments(ModelCheck):
         sizes = [[s.rule, s.score, s.share, s.rows] for s in segments]
         return Shown(
             [
-                said,
+                "" if top.is_weak else "No segment is much worse than the average.",
+                said if top.is_weak or worse else "",
                 by_size,
                 where,
                 lost,
