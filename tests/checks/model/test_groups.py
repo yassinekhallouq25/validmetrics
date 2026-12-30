@@ -29,7 +29,7 @@ def test_groups_are_only_compared_at_the_same_level():
     df["shop"] = np.where(df.index % 4 == 0, "both", df["shop"])
     res = vm.GroupFairness("g", control="shop").run(ds(df, prediction="p"))
     assert res.status == "fail" and res.metrics["worst_gap"] == 0.5
-    assert res.left_out == dict.fromkeys(("A, a", "B, b"), "no other group to compare it with")
+    assert res.left_out == dict.fromkeys(("A in a", "B in b"), "no other group to compare it with")
 
 
 def test_a_small_group_counts_for_the_average():

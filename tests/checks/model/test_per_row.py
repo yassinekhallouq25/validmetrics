@@ -51,7 +51,7 @@ def test_the_text_missing_is_no_missing_value():
     assert found == {"(missing)": 1.0, "(missing value)": 0.0, "other": 0.5}
     assert res.status == "fail" and "weakest for (missing value), at 0%" in res.summary
     control = vm.GroupFairness("other", control="g").run(told_apart(other=["u", "v"] * 150))
-    assert {row[0].split(", ")[1] for row in control.blocks[1]["rows"]} == {*found}
+    assert {row[0].split(" in ")[1] for row in control.blocks[1]["rows"]} == {*found}
     segment = vm.WeakSegments(min_share=0.1).run(told_apart(1200))
     assert "where g is (missing value)" in segment.summary
     grid = vm.SegmentHeatmap("g", "x", bins=3).run(told_apart(x=np.arange(300.0)))

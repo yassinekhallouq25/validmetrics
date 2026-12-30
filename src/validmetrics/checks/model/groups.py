@@ -37,7 +37,7 @@ class _Apart(NamedTuple):
 
 
 def _called(name: str, level: str) -> str:
-    return f"{name}, {level}" if level else name
+    return f"{name} in {level}" if level else name
 
 
 class GroupFairness(ModelCheck):
