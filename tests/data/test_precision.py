@@ -1,6 +1,8 @@
 """A probability is compared with a threshold as the decimal number that it was stored for, whatever
 the type of its column. What has to hold for any probabilities, with 16, 32 and 64 bits."""
 
+import itertools
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -13,6 +15,8 @@ from validmetrics.data.mixups import (
     as_probabilities,
     corrected,
     left_over,
+    most_likely,
+    tells_no_class,
 )
 
 pytest.importorskip("hypothesis")
@@ -134,6 +138,64 @@ def test_rounded_rows_count_alike_with_any_type(seed, classes, places, less):
             # A row that adds up stays as it is, with the noise of its type.
             assert np.abs(np.diff(made, axis=0)).max() < 5e-4
             assert np.abs(np.sum(made, axis=1) - 1).max() < 1e-5
+
+
+def with_types(p, types):
+    return Given.of(pd.DataFrame({str(k): v.astype(t) for k, (v, t) in enumerate(zip(p.T, types))}))
+
+
+def every_way(p, seed):
+    """The same rows with other types for the columns. All ways for three classes, some for more."""
+    n = p.shape[1]
+    ways = [*itertools.product(BITS, repeat=n)]
+    if n > 3:
+        ways = [ways[k] for k in np.random.default_rng(seed).integers(0, len(ways), 25)]
+    return [with_types(p, types) for types in ways]
+
+
+@given(st.integers(0, 10**6), st.integers(3, 6), st.integers(1, 3))
+def test_types_of_the_columns_change_no_rounded_row(seed, classes, places):
+    p = np.random.default_rng(seed).dirichlet(np.full(classes, 2.0), 6).round(places)
+    p = p[[can_be_probabilities(row[None]) for row in p]]
+    if len(p):
+        exact, off = corrected(as_probabilities(Given.of(p), "p"))
+        for mixed in every_way(p, seed):
+            found, changed = corrected(as_probabilities(mixed, "p"))
+            assert np.abs(found - exact).max() < 1e-7 and (changed == off).all()
+            assert (most_likely(found) == most_likely(exact)).all()
+            assert (tells_no_class(found) == tells_no_class(exact)).all()
+
+
+@given(st.lists(st.integers(0, 9), min_size=3, max_size=6), st.integers(0, 10**6))
+@example([1, 1, 1], 0)
+@example([3, 3, 1], 0)
+@example([5, 5, 2, 2], 0)  # with 16 bits, the errors of 5/14 and 2/14 make up for each other
+@example([9, 9, 7, 7], 0)  # and those of 9/32 = 0.28125, which is printed as 0.2812
+def test_classes_that_share_the_first_place_do_so_with_any_type(shares, seed):
+    """As from the leaf of a tree with 3, 3 and 1 rows of each class."""
+    top = np.array(shares) == max(shares)
+    shares = np.array(shares) + (max(shares) == 0)
+    p = (shares / shares.sum())[None]
+    for mixed in every_way(p, seed):
+        assert (most_likely(corrected(as_probabilities(mixed, "p"))[0])[0] == top).all()
+
+
+@given(st.integers(0, 10**6), st.integers(3, 6), st.sampled_from([3, 4, 6, 17]))
+def test_real_differences_stay_with_any_type(seed, classes, places):
+    """What differs by more than 16 bits lose keeps its order, and columns with 32 and 64 bits keep
+    every difference that 32 bits can hold."""
+    p = np.random.default_rng(seed).dirichlet(np.full(classes, 2.0), 6).round(places)
+    p[:, 0] = np.maximum(0, 1 - p[:, 1:].sum(axis=1))
+    p /= p.sum(axis=1, keepdims=True)
+    for mixed in every_way(p, seed):
+        found = corrected(as_probabilities(mixed, "p"))[0]
+        assert np.abs(found.sum(axis=1) - 1).max() < 1e-5
+        half = np.array([t.itemsize == 2 for t in mixed.stored])
+        for i, j in itertools.combinations(range(classes), 2):
+            apart = p[:, i] - p[:, j]
+            least = 2.0**-9 * np.maximum(p[:, i], p[:, j]) if half[i] or half[j] else 1e-7
+            clear = np.abs(apart) > least
+            assert (np.sign(found[:, i] - found[:, j]) == np.sign(apart))[clear].all()
 
 
 @given(st.data(), stored(least=4, most=20), st.booleans())

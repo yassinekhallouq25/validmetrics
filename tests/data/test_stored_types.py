@@ -1,6 +1,8 @@
 """The type of a column tells which decimal numbers its probabilities stand for. These are examples,
 and ``test_precision`` has what holds for any probabilities."""
 
+import itertools
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,6 +17,7 @@ from validmetrics.data.mixups import (
     as_threshold,
     corrected,
     left_over,
+    most_likely,
 )
 
 
@@ -69,6 +72,58 @@ def test_rounded_rows_are_accepted_with_any_type(bits, value, classes):
     table.iloc[:, : classes // 2 + 1] = np.array(0, dtype=bits)  # too few are left to make 1
     with pytest.raises(ValueError, match="120 of 120 rows don't add up to 1"):
         vm.Calibration().run(vm.Dataset(table, "y", proba=names, features=[]))
+
+
+@pytest.mark.parametrize(
+    "p, accuracy, rebuilt",
+    [
+        ((0.3, 0.3, 0.3), None, 120),
+        ((0.33, 0.33, 0.33), None, 120),
+        ((0.4, 0.4, 0.2), 118 / 120, 0),  # the first of those that share the first place counts
+        ((0.2, 0.4, 0.4), 1 / 120, 0),
+        ((0.35, 0.33, 0.32), 118 / 120, 0),
+        ((0.332, 0.333, 0.335), 1 / 120, 0),
+    ],
+)
+def test_the_types_of_the_columns_choose_no_class(p, accuracy, rebuilt):
+    for types in itertools.product(BITS, repeat=3):
+        columns = {k: np.full(120, v, dtype=t) for k, v, t in zip("ABC", p, types)}
+        table = pd.DataFrame(columns).assign(y=["a"] * 118 + ["b", "c"])
+        data = vm.Dataset(table, "y", proba=dict(zip("abc", "ABC")), features=[])
+        quality = vm.ClassificationQuality().expect("accuracy", vm.gte(0.95)).run(data)
+        missing = vm.MissingPredictions().run(data)
+        if accuracy is None:
+            assert (quality.status, missing.status) == ("skip", "fail"), types
+        else:
+            assert quality.metrics["accuracy"] == accuracy and missing.status == "pass", types
+        assert vm.Calibration().run(data).metrics["rebuilt_probas"] == rebuilt, types
+
+
+def test_shares_of_a_whole_have_the_same_winners_with_any_types():
+    """Every row with 0 to 12 of each of three classes, such as 3/7, 3/7 and 1/7."""
+    counts = np.array([*itertools.product(range(13), repeat=3)][1:])
+    p, top = counts / counts.sum(axis=1)[:, None], counts == counts.max(axis=1)[:, None]
+    for types in itertools.product(BITS, repeat=3):
+        table = pd.DataFrame({k: v.astype(t) for k, v, t in zip("ABC", p.T, types)})
+        found, _ = corrected(as_probabilities(Given.of(table), "p"))
+        assert (most_likely(found) == top).all(), types
+
+
+def test_decimals_that_add_up_are_those_that_were_meant():
+    """0.4 and 0.3999 are the same number with 16 bits. The sum tells that this one was 0.4."""
+    assert np.float16(0.4) == np.float16(0.3999)
+    for a, b, c in itertools.permutations([(0.4, "float16"), (0.3999, float), (0.2001, float)]):
+        table = pd.DataFrame({k: np.array([v], dtype=t) for k, (v, t) in zip("ABC", (a, b, c))})
+        found, off = corrected(as_probabilities(Given.of(table), "p"))
+        assert found[0].tolist() == [a[0], b[0], c[0]] and not off[0]
+
+
+@pytest.mark.parametrize("bits", BITS)
+def test_two_rounded_classes_that_add_up_are_not_corrected(bits):
+    table = pd.DataFrame({"n": np.full(40, 0.3, dtype=bits), "p": np.full(40, 0.7, dtype=bits)})
+    table["y"] = ["no", "yes"] * 20
+    data = vm.Dataset(table, "y", proba={"no": "n", "yes": "p"}, features=[])
+    assert vm.Calibration().run(data).metrics["rebuilt_probas"] == 0
 
 
 @pytest.mark.parametrize("bits", BITS)

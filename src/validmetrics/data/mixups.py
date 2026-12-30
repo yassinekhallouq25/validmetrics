@@ -381,8 +381,9 @@ def as_probabilities(given: Given, name: str) -> Given:
             f"1. {hint}"
         )
     p = np.clip(p.astype(float), 0, 1)
-    if p.shape[1] > 1:
-        off = ~_room(p, 1 - p.sum(axis=1), given.stored)[2] & ~np.isnan(p).any(axis=1)
+    off = ~_adds_up(p) & ~np.isnan(p).any(axis=1)
+    if p.shape[1] > 1 and off.any():
+        off &= ~_room(*_as_meant(p, given.stored), p, given.stored)[2]
         if off.any():
             raise ValueError(
                 f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
@@ -397,8 +398,9 @@ def corrected(given: Given) -> tuple:
     on the same ones, and what is told about them comes from here as well.
 
     Each number moves by the same share of what rounding could have done to it, and by no more. So
-    0.3 stays between 0.25 and 0.35, and the order in a row stays too. A row that is off by the
-    noise of its numbers stays as it is. One with a gap has none.
+    0.3 stays between 0.25 and 0.35, and the order in a row stays too. That starts from the numbers
+    that were meant (see ``_as_meant``), so the types of the columns make no class the likelier one.
+    A row that is off by the noise of its numbers stays as it is. One with a gap has none.
 
     With two classes, one of them is what the other leaves over. That of the positive class counts
     as it came, because a threshold is about that. That of the other only steps in for a gap. Both
@@ -406,18 +408,56 @@ def corrected(given: Given) -> tuple:
     """
     p = given.p
     if p.shape[1] == 2:
-        off = ~(np.abs(p.sum(axis=1) - 1) <= NOISE)  # also with a gap
         no, yes = (as_decimals(v, t) for v, t in zip(p.T, given.stored))
+        off = ~(_adds_up(p) | _adds_up(np.column_stack([no, yes])))  # also with a gap
         yes = np.where(np.isnan(yes), left_over(no), yes)
         return np.column_stack([1 - yes, yes]), off & ~np.isnan(yes)
     p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
-    lack = 1 - p.sum(axis=1)
+    meant, twin = _as_meant(p, given.stored)
+    lack = 1 - meant.sum(axis=1)
     off = np.abs(lack) > NOISE
     if off.any():
-        down, up, _ = _room(p[off], lack[off], given.stored)
+        down, up, _ = _room(meant[off], twin[off], p[off], given.stored)
         room = np.where(lack[off, None] > 0, up, down)
-        p[off] += (lack[off] / room.sum(axis=1))[:, None] * room
-    return p, off
+        meant[off] += (lack[off] / room.sum(axis=1))[:, None] * room
+    return meant, off & ~_adds_up(p)
+
+
+def _adds_up(p: np.ndarray) -> np.ndarray:
+    """True for each row that adds up to 1, apart from the noise of its numbers."""
+    return np.abs(p.sum(axis=1) - 1) <= NOISE
+
+
+def _as_meant(p: np.ndarray, stored: tuple) -> tuple:
+    """(the numbers that the columns stand for, whatever the type of each; True for each one that
+    comes from a more exact one beside it). Both are new arrays.
+
+    Beside a 0.3 with 64 bits, one with 16 is 0.30004883, and would make its class the most likely
+    one. So both are read as the decimal number. A longer one such as 1/3 or 3/7 becomes another
+    decimal in each type. So in a row with more decimals than a type can hold, or with decimals that
+    don't add up, a number counts as the same as a more exact one beside it, if that would have been
+    stored like it. When all have 32 or all have 64 bits, equal numbers are equal.
+    """
+    twin = np.zeros(p.shape, dtype=bool)
+    if len({*stored}) == 1 and stored[0].itemsize > 2:
+        return p.copy(), twin
+    meant = np.column_stack([as_decimals(v, t) for v, t in zip(p.T, stored)])
+    off = np.abs(meant.sum(axis=1) - 1) > 1e-12
+    longer = {
+        size: off | (np.abs(meant - meant.round(places)) > 1e-12).any(axis=1)
+        for size, places in ((2, 4), (4, 6))
+    }
+    for j in np.argsort([t.itemsize for t in stored], kind="stable"):  # the most exact comes last
+        for k, own in enumerate(stored):
+            if own.itemsize < stored[j].itemsize:
+                same = longer[own.itemsize] & (p[:, j].astype(own) == p[:, k])
+                meant[same, k], twin[same, k] = meant[same, j], True
+    # Long numbers with 16 bits can add up only as they are stored. Beside a twin, that is chance,
+    # as long as they have the room to add up without it.
+    room = _by_half_floats(p * [t.itemsize == 2 for t in stored])[0].sum(axis=1)
+    chance = twin.any(axis=1) & (np.abs(p.sum(axis=1) - 1) <= room)
+    kept = _adds_up(p) & ~_adds_up(meant) & ~chance
+    return np.where(kept[:, None], p, meant), twin & ~kept[:, None]
 
 
 def as_threshold(v: Any) -> Any:
@@ -468,29 +508,32 @@ def tells_no_class(p: np.ndarray) -> np.ndarray:
     return p.max(axis=1) - p.min(axis=1) < 1e-12
 
 
-def _room(p: np.ndarray, lack: np.ndarray, stored: tuple) -> tuple:
+def _room(p: np.ndarray, twin: np.ndarray, came: np.ndarray, stored: tuple) -> tuple:
     """(how much lower and how much higher each number can have been before it was rounded, and True
     for each row that can have added up to 1 then). One that adds up as it is needs no room.
 
-    lack:   what each row falls short of 1
-    stored: the type of each column
+    p, twin: the numbers that were meant, as ``_as_meant`` returns them
+    came:    the numbers as they were stored
+    stored:  the type of each column
     """
-    half_floats = np.array([t.itemsize == 2 for t in stored])
-    down, up, fine = np.zeros(p.shape), np.zeros(p.shape), np.abs(lack) <= NOISE
-    if fine.all():
-        return down, up, fine
-    written = p.copy()  # with 16 bits, 0.3 is 0.30004883, which doesn't look rounded
-    for k in np.flatnonzero(half_floats):
-        written[:, k] = as_decimals(p[:, k], stored[k])
-    for way in (_by_decimals, _by_digits, _by_half_floats):
+    half_floats = np.array([t.itemsize == 2 for t in stored]) & np.ones(p.shape, dtype=bool)
+    down, up, fine = np.zeros(p.shape), np.zeros(p.shape), _adds_up(p)
+    lack = 1 - p.sum(axis=1)
+    # A number with a more exact twin only moves when the others don't explain it.
+    for way, which in (
+        (_by_decimals, None),
+        (_by_digits, None),
+        (_by_half_floats, half_floats & ~twin),
+        (_by_half_floats, half_floats),
+    ):
         rest = np.flatnonzero(~fine)
         if not len(rest):
             break
-        if way is _by_half_floats:
-            lower, higher = way(p[rest] * half_floats)
-        else:  # the room is around the number as it was written, so it starts from there
-            lower, higher = way(written[rest])
-            beside = p[rest] - written[rest]
+        if which is None:
+            lower, higher = way(p[rest])
+        else:  # this room is around the number as it was stored
+            lower, higher = way(came[rest] * which[rest])
+            beside = (p[rest] - came[rest]) * which[rest]
             lower, higher = lower + beside, higher - beside
         lower, higher = np.minimum(lower, p[rest]), np.minimum(higher, 1 - p[rest])
         fits = (lack[rest] >= -lower.sum(axis=1) - STORED) & (
@@ -500,7 +543,7 @@ def _room(p: np.ndarray, lack: np.ndarray, stored: tuple) -> tuple:
         fine[rest[fits]] = True
     empty = lack == 1
     if empty.any():  # a row of zeros doesn't tell how it was rounded, and the complete others do
-        others, _ = _by_decimals(written[~empty & ~np.isnan(lack)])
+        others, _ = _by_decimals(p[~empty & ~np.isnan(lack)])
         fine[empty] = len(others) > 0 and others.min() * p.shape[1] >= 1 - STORED
     return down, up, fine
 

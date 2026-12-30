@@ -183,10 +183,11 @@ class Predictions:
                 said = self._said_by_model(table)
             else:
                 classes = np.array(self._target.classes, dtype=object)
-                said, none = classes[proba.argmax(axis=1)], mixups.tells_no_class(proba)
+                top, none = mixups.most_likely(proba), mixups.tells_no_class(proba)
+                said = classes[top.argmax(axis=1)]  # the first of those that share it
                 made_from = np.where(none[:, None], np.nan, proba)
                 if len(classes) > 2:
-                    tied = mixups.most_likely(proba).sum(axis=1) > 1
+                    tied = top.sum(axis=1) > 1
             pred, there = self.in_one_form(said, made_from)
             self._raw[which], self._given[which] = (pred, proba, there), given
             self._rebuilt[which], self._tied[which] = rebuilt, tied
