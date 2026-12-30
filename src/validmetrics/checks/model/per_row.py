@@ -6,6 +6,7 @@ from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
+from scipy import stats as sps
 
 from ...calc.counts import name_of_rest
 from ...calc.kinds import NUM
@@ -53,6 +54,29 @@ def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarra
         found = f"It returned {odd[0]} for {len(odd):,} of {len(each):,}"
         raise ValueError(f"{wanted}, finite and not below 0. {found}")
     return each
+
+
+def usual_error(ctx, cost: Optional[Callable], errors: np.ndarray) -> np.ndarray:
+    """How large the error of each row would be if the model was equally good everywhere, where 1 is
+    the average. Large amounts have larger errors than small ones, and that is no weak spot.
+
+    Errors that grow faster than the amounts are one, so they count as usual only up to that.
+    """
+    same = np.ones(len(errors))
+    if ctx.task == "classification" or cost is not None:
+        return same
+    said = ctx.predictions.scored().as_given()
+    true, said = (np.asarray(v, dtype=float) for v in said)
+    if len(errors) < 200 or true.min() < 0 or not errors.any():
+        return same  # below zero, nothing tells what a large amount is
+    size = np.maximum(np.nan_to_num(said), 0)
+    groups = [g for g in np.array_split(np.argsort(size, kind="stable"), 10) if errors[g].any()]
+    a, b = (np.array([v[g].mean() for g in groups]) for v in (size, errors))
+    if len(groups) < 5 or a[0] <= 0 or a[-1] < 1.5 * a[0]:
+        return same
+    power = float(np.clip(sps.theilslopes(np.log(b), np.log(a))[0], 0, 1))
+    usual = np.maximum(size, a[0]) ** power
+    return usual / usual.mean()
 
 
 def _as_labelled(ctx, values: np.ndarray) -> np.ndarray:

@@ -11,13 +11,14 @@ from sklearn.tree import DecisionTreeRegressor
 from ...calc.encode import Unit, encode
 from ...calc.kinds import CAT, KIND_WORDS, NUM
 from ...calc.segments import find_segments
+from ...calc.values import near_one
 from ...core import WARN, Condition, Measured, Shown, gte
 from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...wording import fmt_value, not_counted
 from .base import ModelCheck
-from .per_row import Yardstick, each_row, levels, named_column, yardstick
+from .per_row import Yardstick, each_row, levels, named_column, usual_error, yardstick
 from .scoring import rows_used, true_and_predicted
 
 # ---- quality across two features ----
@@ -125,21 +126,23 @@ class WeakSegments(ModelCheck):
         limit = 0.8 if stick.is_share else 0.6
         values = each_row(ctx, self.cost)
         error = 1 - values if stick.is_share else values
+        usual = usual_error(ctx, self.cost, error)
         cols = [c for c in frames.columns() if frames.of()[c].notna().any()]
         order = np.random.default_rng(ctx.seed).permutation(len(error))[: self.sample]
         if len(order) < 200 or not cols:
             raise Unavailable("Needs at least 200 labelled rows and one feature")
         frame = frames.of()[cols][ctx.predictions.kept()].iloc[order]
         found, overall = find_segments(
-            frame, frames.kinds, error[order], ctx.seed, self.min_share, self.max_features
+            frame, frames.kinds, (error / usual)[order], ctx.seed, self.min_share, self.max_features
         )
         found = [q for q in found if q.sure]
-        segments = [self._described(q, overall, stick, limit, frames) for q in found]
+        tested = error[order][len(order) // 2 :]  # the rows that played no part in the search
+        segments = [self._described(q, overall, tested, stick, limit, frames) for q in found]
         weak = [q for q, s in zip(found, segments) if s.is_weak]
         metrics = {
             "worst_ratio": segments[0].ratio if segments else 1.0,
             "weak_segments": len(weak),
-            "overall": 1 - overall if stick.is_share else overall,
+            "overall": float(1 - tested.mean() if stick.is_share else tested.mean()),
             **rows_used(ctx, len(order)),
         }
         searched = self.max_features if len(cols) > self.max_features else None
@@ -154,16 +157,21 @@ class WeakSegments(ModelCheck):
             around=self._around((weak or found)[:4], frame, values[order], frames.kinds),
             stick=stick,
             limit=limit,
+            by_size=bool(np.ptp(usual) > 0),
             looked_at=len(order) if len(order) < len(error) else None,
         )
 
     @staticmethod
-    def _described(q, overall: float, stick: Yardstick, limit: float, frames) -> _Weak:
+    def _described(q, overall: float, tested, stick: Yardstick, limit: float, frames) -> _Weak:
         def score(e):
             """The score people know: the share of right answers, or the error itself."""
             return 1 - e if stick.is_share else e
 
-        ends = score(q.value - 1.96 * q.error), score(q.value + 1.96 * q.error)
+        here = tested[q.inside[-len(tested) :]]
+        (near,), power = near_one(here)
+        value, error = (np.ldexp(v, power) for v in (near.mean(), near.std(ddof=1)))
+        value, error = float(value), float(error / np.sqrt(len(here)))
+        ends = score(value - 1.96 * error), score(value + 1.96 * error)
         high = min(1.0, max(ends)) if stick.is_share else max(ends)
         if stick.is_share:
             ratio = (1 - q.value) / (1 - overall) if overall < 1 else 1.0
@@ -172,7 +180,7 @@ class WeakSegments(ModelCheck):
         return _Weak(
             q.rule,
             list(dict.fromkeys(map(frames.base, q.columns))),
-            score(q.value),
+            score(value),
             max(0.0, min(ends)),
             high,
             q.share,
@@ -219,6 +227,10 @@ class WeakSegments(ModelCheck):
     def show(self, found):
         segments, where = found.segments, ""
         lost = not_counted(found.metrics["missing_predictions"], "prediction")
+        by_size = "Larger errors on larger amounts are not counted as weak."
+        by_size = (
+            by_size if found.metrics.get("weak_segments") and found.data.get("by_size") else ""
+        )
         if found.searched:
             where = f"Searched in the {found.searched} features that errors depend on most."
         if not segments:
@@ -247,6 +259,7 @@ class WeakSegments(ModelCheck):
             [
                 f"{word} is {fmt_value(top.score, fmt)} where {top.rule}, "
                 f"against {fmt_value(overall, fmt)} in all rows measured.",
+                by_size,
                 where,
                 lost,
             ],

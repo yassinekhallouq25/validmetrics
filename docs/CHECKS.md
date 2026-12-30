@@ -135,6 +135,8 @@ A forest or a boosted model is often nearly perfect on the rows it learned from.
 
 The order of the probabilities can get lost while the classes stay as good as they were, so `ClassificationQuality` compares the ROC AUC too, when the reference has probabilities. And a few huge errors can hide that all others got larger, so `RegressionQuality` compares the mean absolute error beside the RMSE. Once you set a limit of your own on `f1` or `rmse`, only that one counts. To compare the other score as well: `.expect("roc_auc", vm.no_worse_than_reference(0.05))`.
 
+`WeakSegments` expects larger errors on larger amounts. So expensive houses are only a weak spot when the model is worse there than their price explains. That goes for amounts that are never below 0, and not with a cost function of yours.
+
 `BaselineComparison` fails when the model is probably no better than the simple one: it wins on fewer than 10% of the resampled tables. To be exactly as good as the small tree counts as half a win. To be as good as a constant answer counts as none.
 
 F1, precision and recall are averages over every class that occurs in the labels or the predictions, as in scikit-learn. A class that the model never learned counts as 0, and the report says how many rows have it.

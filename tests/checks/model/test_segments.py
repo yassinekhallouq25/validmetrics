@@ -125,3 +125,20 @@ def test_rows_without_a_finite_number_are_called_what_they_are(odd, said):
     assert names == {
         "(missing)" if v is None else "infinity" if v > 0 else "-infinity" for v in odd
     }
+
+
+def test_larger_errors_on_larger_amounts_are_usual():
+    """Predictions that are off by 10% everywhere are no worse for expensive houses."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"size": rng.lognormal(4, 0.8, 3000), "g": rng.choice(list("xyz"), 3000)})
+    df["y"] = 50 * df["size"]
+    df["p"] = df["y"] * rng.normal(1, 0.1, 3000)
+
+    def found(data):
+        data = vm.Dataset(data, "y", prediction="p", features=["size", "g"], task="regression")
+        return vm.WeakSegments().run(data)
+
+    assert found(df).status == "pass"
+    bad = df.assign(p=df["p"].where(df["g"] != "x", df["y"] + 3 * (df["p"] - df["y"])))
+    res = found(bad)
+    assert res.status == "warn" and "g" in res.features
