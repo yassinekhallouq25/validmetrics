@@ -8,6 +8,7 @@ Another search for mistakes, this time at the edges: models that have no answer 
 
 - `trained_on` takes True, False or None, also those of NumPy. 0 and 1 give an error.
 - `MissingValues` and `NewMissingValues` count sparse columns correctly with pandas 2. Before, 60% missing could be told as 100%, and a rise from 0% to 60% as none. A sparse label works with every check.
+- Checks work with a dense copy of a sparse column, so pandas no longer warns about slow or changing ways to join them. A model still gets the table as you gave it.
 - The WAPE of very large whole numbers rests on the amounts themselves, and no longer on their distance to the smallest one.
 - Whether rounded probabilities add up to 1 is judged row by row, by what rounding can do to each number with its decimals or digits. What can't come from it is refused, however small the difference is. Other rows are corrected, and no probability leaves the range that its rounding allows. The checks tell how many rows were corrected (`rebuilt_probas`) and which scores use them. With two classes, the positive one counts as you gave it, also where the other one is missing. Before, such a row was left out, and a wrong prediction with it.
 - When every class of a row has the same probability, the row has no prediction, and `MissingPredictions` tells why (`undecided_rows`). Before, the first class counted as the prediction. That made perfect scores out of rows that were rounded to nothing but zeros. `tied_rows` tells where some of the classes share the first place.

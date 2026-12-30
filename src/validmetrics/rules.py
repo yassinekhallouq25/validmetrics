@@ -20,7 +20,7 @@ from pandas.api import types as pt
 from pandas.api.types import is_list_like
 
 from .calc.dates import date_of, timestamps
-from .calc.storage import plain, with_columns
+from .calc.storage import plain, with_columns, without_sparse
 from .calc.text import LINK
 from .calc.values import EXACT, categories, name_of
 from .errors import lacking
@@ -510,6 +510,7 @@ def judge(df: pd.DataFrame, rules: List[Listed]) -> pd.DataFrame:
     lost = [r.column for r in rules if r.column not in df.columns]
     if lost:
         raise lacking("column", f"Columns not found: {list(dict.fromkeys(lost))}")
+    df = without_sparse(df)
     return pd.DataFrame({r.name: _judged(df, r) for r in rules}, index=df.index)
 
 

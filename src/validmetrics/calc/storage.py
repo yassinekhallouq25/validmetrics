@@ -61,9 +61,22 @@ def plain(s: pd.Series) -> Optional[pd.Series]:
     return s if arrow and found is None else found
 
 
+def without_sparse(df: pd.DataFrame) -> pd.DataFrame:
+    """The table with dense columns in place of its sparse ones."""
+    kinds = dict(zip(df.columns, df.dtypes))
+    sparse = [c for c, kind in kinds.items() if isinstance(kind, pd.SparseDtype)]
+    return with_columns(df, {c: df[c].sparse.to_dense() for c in sparse})
+
+
 def in_full(s: pd.Series) -> pd.Series:
-    """The same column, unless it holds complex numbers. Those with an imaginary part become texts:
-    no check has an order for them, and without that part, different ones would look the same."""
+    """The same column, unless it is a sparse one or holds complex numbers.
+
+    A sparse column becomes a dense one, because each version of pandas counts and joins those in a
+    way of its own. Numbers with an imaginary part become texts: no check has an order for them, and
+    without that part, different ones would look the same.
+    """
+    if isinstance(s.dtype, pd.SparseDtype):
+        s = s.sparse.to_dense()
     return _from_complex(s) if s.dtype.kind == "c" else s
 
 

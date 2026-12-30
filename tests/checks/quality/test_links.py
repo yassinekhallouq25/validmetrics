@@ -192,7 +192,6 @@ def test_true_is_not_the_number_1(truth, number):
     assert 'columns=["same"]' in res.fix
 
 
-@pytest.mark.filterwarnings("error:Casting complex")
 @pytest.mark.parametrize("as_objects", [False, True])
 def test_numbers_that_differ_in_their_imaginary_part_are_no_copies(as_objects):
     """A float would make the same column of both, and the code would delete one of them."""

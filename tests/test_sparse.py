@@ -110,6 +110,14 @@ def test_every_check_reads_sparse_columns_like_dense_ones(roles, way):
         assert got[check][2] == pytest.approx(metrics, nan_ok=True), check
 
 
+def test_a_model_gets_the_columns_as_you_gave_them():
+    df = sparse(table(1, 0.0, False), WAYS["zeros left out"])
+    data = vm.Dataset(df, features=FEATURES, **ROLES["model"])
+    assert not any(isinstance(kind, pd.SparseDtype) for kind in data.df.dtypes)
+    assert (data.given.dtypes == df.dtypes).all()
+    assert (data.df.dtypes[FEATURES] == table(1, 0.0, False).dtypes[FEATURES]).all()
+
+
 @pytest.mark.parametrize("fill", [0.0, np.nan, 1.0])
 def test_gaps_in_sparse_columns_are_counted(fill):
     """With pandas 2, a column that is 60% missing was told as 100%, and 0 of its rows had a gap."""

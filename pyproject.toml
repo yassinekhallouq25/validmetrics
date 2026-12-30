@@ -34,6 +34,13 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src", "tests"]
 addopts = "--import-mode=importlib"
+# Each of these once came from this package, for a column that was read in a wasteful or wrong way.
+filterwarnings = [
+    "error:Casting complex",
+    "error:Concatenating sparse arrays",
+    "error:The behavior of .astype from SparseDtype",
+    "error:In a future version, passing a SparseArray",
+]
 
 [tool.ruff]
 line-length = 100

@@ -150,7 +150,6 @@ def rare_types(n=300, seed=0):
     return df.assign(p=df["y"], **columns)
 
 
-@pytest.mark.filterwarnings("error:Casting complex")
 @pytest.mark.parametrize("levels", [1, 2])
 def test_columns_of_a_rare_type_stop_nothing(levels):
     """levels: of the names of the columns, which are two after a pivot"""
