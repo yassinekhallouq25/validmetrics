@@ -67,7 +67,10 @@ def rare_share(classes: int) -> float:
 
 def binned(ref: np.ndarray, cur: np.ndarray, bins: int = 10):
     """Counts per bin on both sides. Each bin holds about the same number of reference rows."""
-    edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)))
+    ends = np.quantile(ref, np.linspace(0, 1, bins + 1))
+    edges = np.unique(ends)
+    if len(edges) >= 3 and ends[-2] == ends[-1]:
+        edges = np.append(edges, np.inf)  # a common largest value has a bin of its own
     if len(edges) < 3:
         edges = np.linspace(min(ref.min(), cur.min()), max(ref.max(), cur.max()) + 1e-9, bins + 1)
     edges = edges.astype(float)

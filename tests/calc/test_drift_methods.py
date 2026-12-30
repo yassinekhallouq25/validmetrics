@@ -286,3 +286,14 @@ def test_custom_distance_must_be_finite_and_nonnegative(value):
         measure_drift(a, a, "num", lambda x, y: value, threshold=1)
     result = vm.FeatureDrift(method=lambda x, y: value, threshold=1).run(a.to_frame(), a.to_frame())
     assert result.status == "error"
+
+
+@pytest.mark.parametrize("method", ["psi", "kl", "js", "hellinger", "tvd"])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_common_largest_value_is_not_mixed_with_the_next_one(method, sign):
+    """Most rows went from 2 to 1, and no other value changed."""
+    ref = pd.Series(sign * np.repeat([0, 1, 2], [900, 660, 440]))
+    cur = pd.Series(sign * np.repeat([0, 1, 2], [900, 1080, 20]))
+    found = measure_drift(ref, cur, "num", method)
+    assert found.drifted and found.score > 0.1
+    assert measure_drift(ref, ref, "num", method).score == 0
