@@ -29,6 +29,7 @@ class Predictions:
         self._sides, self._model, self._target = sides, model, target
         self.threshold = threshold
         self._raw: dict = {}
+        self._given: dict = {}
         self._truth: dict = {}
         self._scored: dict = {}
         self._chances: dict = {}
@@ -66,6 +67,18 @@ class Predictions:
     def there(self, which: str = "current") -> np.ndarray:
         """True for each row that has a prediction."""
         return self._every_row(which)[2]
+
+    def as_given(self, which: str = "current") -> Optional[np.ndarray]:
+        """The probabilities before rounded ones were made to add up to 1."""
+        self._every_row(which)
+        return self._given[which]
+
+    def rebuilt(self, which: str = "current") -> np.ndarray:
+        """True for each row whose probabilities don't add up to 1 as you gave them."""
+        given = self.as_given(which)
+        if given is None:
+            return np.zeros(len(self._raw[which][0]), dtype=bool)
+        return mixups.rebuilt(given)
 
     def with_proba(self, which: str = "current") -> np.ndarray:
         """True for each row that has probabilities."""
@@ -148,12 +161,13 @@ class Predictions:
             if not self.known(which):
                 raise Unavailable("Needs a model or a prediction column")
             table = None if self._model is None else ds.given[ds.inputs]
-            proba, made_from = None, None
+            given, proba, made_from = None, None, None
             if self._target.task == "classification":
-                proba = self._from_model(table) if ds.proba is None else self._from_columns(ds)
-            if proba is not None:  # a row that lacks one of them has none
-                whole = np.isfinite(proba).all(axis=1, keepdims=True)
-                proba = np.where(whole, proba, np.nan)
+                given = self._from_model(table) if ds.proba is None else self._from_columns(ds)
+            if given is not None:  # a row that lacks one of them has none
+                whole = np.isfinite(given).all(axis=1, keepdims=True)
+                given = np.where(whole, given, np.nan)
+                proba = mixups.add_up(given)
             if self.threshold is not None:
                 said, made_from = self._decided(proba), proba
             elif ds.prediction is not None:
@@ -165,7 +179,7 @@ class Predictions:
                 classes, made_from = np.array(self._target.classes, dtype=object), proba
                 said = classes[proba.argmax(axis=1)]
             pred, there = self.in_one_form(said, made_from)
-            self._raw[which] = pred, proba, there
+            self._raw[which], self._given[which] = (pred, proba, there), given
         return self._raw[which]
 
     def _labels(self, which: str) -> tuple:
@@ -219,14 +233,14 @@ class Predictions:
             wanted = f"{len(table):,} rows and one column for each of {own}"
             raise ValueError(f"predict_proba returned the shape {p.shape}, not {wanted}")
         p = mixups.as_probabilities(p, "What predict_proba returned")
-        return mixups.add_up(p[:, [own.index(c) for c in classes]])
+        return p[:, [own.index(c) for c in classes]]
 
     def _from_columns(self, ds: Dataset) -> np.ndarray:
         by_class = self._by_class(ds)
         if len(by_class) == 1:
             p = self._read(ds, [*by_class.values()])[:, 0]
             return np.column_stack([1 - p, p])
-        return mixups.add_up(self._read(ds, [by_class[c] for c in self._target.classes]))
+        return self._read(ds, [by_class[c] for c in self._target.classes])
 
     def _by_class(self, ds: Dataset) -> dict:
         """{class: its column}. A single column is that of the positive one of two."""

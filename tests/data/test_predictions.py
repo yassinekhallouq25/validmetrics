@@ -297,7 +297,19 @@ def test_rounded_probabilities_need_not_add_up_exactly():
 
 
 @pytest.mark.parametrize(
-    "values", [[0.0] * 20, [0.1] * 20, [1.0, 1.0] + [0.0] * 18, [0.6, 0.6, 0.0, 0.0]]
+    "values",
+    [
+        [0.0] * 20,
+        [0.0] * 60,  # in each row, so nothing tells how they were rounded
+        [1.0, 1.0] + [0.0] * 18,
+        [1.0, 0.1, 0.1],
+        [0.6, 0.6, 0.0, 0.0],
+        [0.2] * 10,
+        [0.34, 0.34, 0.34],  # at least 1.005
+        [0.4, 0.4, 0.0],  # at most 0.95
+        [0.0, 0.0],
+        [0.7, 0.5],
+    ],
 )
 def test_impossible_probability_totals(values):
     columns = {str(i): f"p{i}" for i in range(len(values))}
@@ -306,6 +318,33 @@ def test_impossible_probability_totals(values):
     )
     with pytest.raises(ValueError, match="don't add up to 1"):
         vm.ClassificationQuality().run(vm.Dataset(df, "y", proba=columns))
+
+
+def test_a_row_of_zeros_needs_enough_classes_for_its_neighbours():
+    """60 classes can all be below 0.05, and not all below 0.005."""
+    one, two = np.zeros((2, 60)), np.zeros((2, 60))
+    one[0, :2], two[0, :3] = 0.5, [0.25, 0.25, 0.5]
+    assert add_up(as_probabilities(one, "p"))[1] == pytest.approx(1 / 60)
+    with pytest.raises(ValueError, match="don't add up to 1"):
+        as_probabilities(two, "p")
+
+
+@pytest.mark.parametrize("classes", [3, 5, 10, 40, 150])
+@pytest.mark.parametrize("places", [1, 2, 3])
+def test_no_probability_leaves_its_rounding(classes, places):
+    """What comes back could have been rounded to what you gave, and is in the same order."""
+    rng, half = np.random.default_rng(classes), 0.5 / 10**places
+    exact = np.vstack([rng.dirichlet(np.full(classes, a), 1500) for a in (0.1, 0.5, 5)])
+    given = exact.round(places)
+    p = add_up(as_probabilities(given, "p"))
+    assert p.sum(axis=1) == pytest.approx(1)
+    assert np.abs(p - given).max() <= half + 1e-9 and p.min() >= 0 and p.max() <= 1
+    order = np.argsort(given, axis=1, kind="stable")
+    assert (np.diff(np.take_along_axis(p, order, 1), axis=1) >= -1e-12).all()
+    uneven = np.abs(given.sum(axis=1) - 1) > 1e-9
+    if uneven.any():  # and is closer to the truth than what you gave
+        off, before = (((v - exact)[uneven] ** 2).mean() for v in (p, given))
+        assert off < before
 
 
 @pytest.mark.parametrize("classes, places", [(5, 1), (20, 1), (60, 1), (100, 2), (300, 2)])
@@ -330,13 +369,15 @@ def test_rows_with_a_gap_have_no_sum():
     assert np.array_equal(add_up(as_probabilities(p, "p")), p, equal_nan=True)
 
 
-def test_what_rounding_took_goes_back_where_it_was():
-    """Dividing by the sum alone would make the 0.2 of the second row a 1."""
+def test_what_rounding_took_is_shared_by_all():
+    """0.3, 0.3, 0.3 and 0 can't be 0.3, 0.3, 0.3 and 0.1, because that is no 0 after rounding. And
+    dividing by the sum would make a 1 of the lone 0.2."""
     p = np.zeros((3, 21))
-    p[0, :2], p[1, 0], p[2, :3] = 0.5, 0.2, 0.4
+    p[0, :2], p[1, 0], p[2, :20] = 0.5, 0.2, 0.1
     one, two, three = add_up(p)
-    assert (one == p[0]).all() and three[:3] == pytest.approx(1 / 3)
-    assert two == pytest.approx([0.2, *[0.04] * 20])
+    assert (one == p[0]).all() and three == pytest.approx([0.05] * 20 + [0])
+    assert two == pytest.approx([0.2 + 0.8 / 21, *[0.8 / 21] * 20])
+    assert add_up(np.array([[0.3, 0.3, 0.3, 0]]))[0] == pytest.approx([0.325] * 3 + [0.025])
 
 
 def test_a_threshold_is_about_the_probability_you_gave():

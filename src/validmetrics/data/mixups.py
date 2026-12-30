@@ -26,6 +26,7 @@ from ..calc.values import (
 from ..snippets import source
 from ..wording import capital, clip, plural, some
 
+NOISE = 1e-3  # how far the sum of numbers with few bits is from 1, such as those of a float16
 FEW = 20  # rows. With fewer, a poor model explains what looks like a mix-up
 _SIDES = ("current", "reference")
 _HELD_OUT = ("test", "valid")  # how the name of such a dataset starts
@@ -342,58 +343,73 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
             f"{name}: values go from {low:.3g} to {high:.3g}, and a probability lies between 0 and "
             f"1. {hint}"
         )
+    p = np.clip(p, 0, 1)
     if p.shape[1] > 1:
-        total = p.sum(axis=1)
-        off = _beyond_rounding(p, total)
-        if not (total > 0).any():  # a few rows can be rounded to nothing but 0, and not all of them
-            off |= total == 0
+        off = _impossible(p)
         if off.any():
             raise ValueError(
                 f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
-                f"{total[off][0]:.3g}. Give one column for every class, or divide each row by its "
-                "sum."
+                f"{p[off][0].sum():.3g}. Give one column for every class, or divide each row by "
+                "its sum."
             )
-    return np.clip(p, 0, 1)
+    return p
 
 
 def add_up(p: np.ndarray) -> np.ndarray:
     """Rounded probabilities that add up to 1 again, so that all scores rest on the same ones.
 
-    What a row lacks belongs to the classes that were rounded to 0 first. With 40 classes, dividing
-    a lone 0.2 by its sum would make it 1. With two classes, that of the positive one stays as it
-    is, because a threshold is about that.
+    Each number moves by the same amount, and none by more than rounding can explain: 0.3 stays
+    between 0.25 and 0.35. So the order in a row stays too. With two classes, that of the positive
+    one stays as it is, because a threshold is about that. A second column changes nothing then.
     """
-    total = p.sum(axis=1)
-    uneven = np.abs(total - 1) > 1e-9  # less is noise, and would make a difference of equal ones
+    uneven = np.abs(p.sum(axis=1) - 1) > 1e-9  # less is noise, which would part equal ones
     if not uneven.any():
         return p
     p, rows = p.copy(), p[uneven]
     if p.shape[1] == 2:
-        p[uneven, 0] = 1 - p[uneven, 1]
+        p[uneven, 0] = 1 - rows[:, 1]
         return p
-    none = rows == 0
-    lack = np.maximum(1 - total[uneven], 0) / np.maximum(none.sum(axis=1), 1)
-    rows = np.where(none, np.minimum(lack, _half_a_step(rows))[:, None], rows)
-    p[uneven] = rows / rows.sum(axis=1, keepdims=True)
+    lack, half = 1 - rows.sum(axis=1), _half_a_step(rows)
+    down, up = _room(rows, half)
+    room = np.where(lack[:, None] > 0, up, down)
+    known = half > 0  # the others were not rounded, and are off by next to nothing
+    room[~known] = rows[~known]
+    p[uneven] = rows + (lack / room.sum(axis=1))[:, None] * room
     return p
 
 
-def _beyond_rounding(p: np.ndarray, total: np.ndarray) -> np.ndarray:
-    """True for each row whose sum is further from 1 than rounded numbers get by chance.
+def rebuilt(p: np.ndarray) -> np.ndarray:
+    """True for each row of rounded numbers that don't add up to 1."""
+    if p.shape[1] == 1:
+        return np.zeros(len(p), dtype=bool)
+    return (np.abs(p.sum(axis=1) - 1) > 5e-7) & (_half_a_step(p) > 0)
 
-    Each number is off by up to half a step, up or down, and most of that cancels out. But with many
-    classes, a row can add up to much less than 1: whatever was rounded to 0 was above it.
+
+def _impossible(p: np.ndarray) -> np.ndarray:
+    """True for each row that no probabilities can become by rounding, whatever they were.
+
+    Each number was at most half a step higher or lower. When even the lowest that they can have
+    been add up to more than 1, or the highest to less, there is no way.
     """
-    half, some = _half_a_step(p), (p > 0).sum(axis=1)
-    by_chance = half * np.minimum(some, 4 * np.sqrt(some / 3))
-    return (total > 1.01 + by_chance) | (total < 0.99 - half * p.shape[1])
+    total, half = p.sum(axis=1), _half_a_step(p)
+    down, up = _room(p, half)
+    off = (total - down.sum(axis=1) > 1 + NOISE) | (total + up.sum(axis=1) < 1 - NOISE)
+    # A row of zeros doesn't tell how it was rounded. The others do.
+    empty, finest = total == 0, half[total > 0].min(initial=0.5)
+    return off | empty & (finest * p.shape[1] < 1 - NOISE or not (total > 0).any())
+
+
+def _room(p: np.ndarray, half: np.ndarray) -> tuple:
+    """How much (lower, higher) each number can have been before it was rounded."""
+    half = half[:, None]
+    return np.minimum(half, p), np.minimum(half, 1 - p)
 
 
 def _half_a_step(p: np.ndarray) -> np.ndarray:
     """How far rounding can move the numbers of each row, or 0 for numbers that were not rounded.
     Rows can come from places that round differently."""
     half = np.zeros(len(p))
-    for places in (4, 3, 2, 1):
+    for places in (6, 5, 4, 3, 2, 1):
         steps = p * 10**places
         half[(np.abs(steps - np.round(steps)) < 1e-3).all(axis=1)] = 0.5 / 10**places
     return half
