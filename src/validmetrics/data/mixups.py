@@ -23,7 +23,7 @@ from ..calc.values import (
     strings,
 )
 from ..snippets import source
-from ..wording import capital, clip, plural
+from ..wording import capital, clip, plural, some
 
 FEW = 20  # rows. With fewer, a poor model explains what looks like a mix-up
 _SIDES = ("current", "reference")
@@ -161,6 +161,38 @@ def about_swapped_sides(sides: dict) -> list:
         f"{current} is judged against {reference}. For a train/test split you probably want the "
         "other way round: run(test, train)."
     ]
+
+
+def about_forgotten_roles(sides: dict, model) -> list:
+    """What to say when one dataset knows what a column is for, and the other one has the column
+    too, but wasn't told. There it would be a feature, and most checks would have nothing to do."""
+    if len(sides) < 2:
+        return []
+    found, both = [], [("reference", "current"), ("current", "reference")]
+    for one, other in both:
+        theirs = {c for _, c in sides[other]._roles()}
+        roles = [(role, c) for role, c in sides[one]._roles() if c in sides[other].df]
+        roles = [(role, c) for role, c in roles if c not in theirs]
+        if roles:
+            said = some([f"{c!r} is {role}" for role, c in roles])
+            found.append(
+                f"In the {one} data {said}, but the {other} data doesn't say so. Add "
+                f"{_as_arguments(sides[one], [c for _, c in roles])} to its vm.Dataset(...)."
+            )
+    answered = {k: ds.prediction is not None or bool(ds.proba) for k, ds in sides.items()}
+    if answered["reference"] and not answered["current"] and model is None and not found:
+        found.append(
+            "The reference data has predictions and the current data has none, so nothing is said "
+            "about how the model does now. Pass model=..., or a table with its predictions."
+        )
+    return found
+
+
+def _as_arguments(ds, columns: Sequence) -> str:
+    """The roles of these columns, the way they are written in ``vm.Dataset``."""
+    roles = [(r, getattr(ds, r)) for r in ("label", "prediction", "proba", "datetime", "index")]
+    held = [(r, v, ds.proba_columns if r == "proba" else [v]) for r, v in roles]
+    return ", ".join(f"{r}={source(v)}" for r, v, cs in held if any(c in columns for c in cs))
 
 
 def about_row_numbers(sides: dict) -> list:

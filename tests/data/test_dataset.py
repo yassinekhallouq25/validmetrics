@@ -1,5 +1,6 @@
 """Datasets, and the roles of their columns."""
 
+import re
 import warnings
 from decimal import Decimal
 
@@ -9,6 +10,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01
+from validmetrics.snippets import source
 
 
 def test_dataset_rejects_bad_input():
@@ -242,3 +244,33 @@ def test_a_column_that_only_counts_the_rows():
         warnings.simplefilter("error")
         assert not any(vm.integrity_suite().run(ds(d)).meta["doubts"] for d in fine)
         vm.integrity_suite().run(ds(whole, index=name))
+
+
+def test_a_role_that_only_one_dataset_knows():
+    """The other one would take the column for a feature, and skip most checks without a word."""
+    df = frame(400).assign(when=pd.date_range("2024-01-01", periods=400))
+    label = ds(df).label
+    df["pred"] = df[label]
+    known = vm.Dataset(df, label=label, prediction="pred", datetime="when")
+    want = f'Add label="{label}", prediction="pred", datetime="when" to its'
+    for sides, one in (((df, known), "reference"), ((known, df), "current")):
+        with pytest.warns(UserWarning, match="doesn't say so"):
+            said = vm.drift_suite().run(*sides).meta["doubts"]
+        assert len(said) == 1 and want in said[0] and f"In the {one} data" in said[0]
+
+    split = {"no": "p_no", "yes": "p_yes"}
+    df = df.assign(p_no=0.4, p_yes=0.6)
+    for proba in (split, "p_yes"):
+        known = vm.Dataset(df, label=label, proba=proba, datetime="when")
+        with pytest.warns(UserWarning, match=re.escape(f"proba={source(proba)} to its")):
+            vm.split_suite().run(vm.Dataset(df, label=label, datetime="when"), known)
+    known = vm.Dataset(df, label=label, prediction="pred", datetime="when")
+
+    # Without the predictions, what a monitor says would be about the data only.
+    later = vm.Dataset(df.drop(columns="pred"), label=label, datetime="when")
+    with pytest.warns(UserWarning, match="current data has none"):
+        vm.performance_suite().run(later, known)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        vm.integrity_suite().run(known, known)
+        vm.drift_suite().run(later.with_df(later.df.drop(columns=label)).df, later.df)

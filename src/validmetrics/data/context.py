@@ -15,7 +15,7 @@ from ..errors import Unavailable
 from ..wording import Names
 from .dataset import Dataset
 from .frames import Frames
-from .mixups import about_row_numbers, about_swapped_sides
+from .mixups import about_forgotten_roles, about_row_numbers, about_swapped_sides
 from .predictions import Predictions
 from .target import Target
 
@@ -70,6 +70,7 @@ class Context:
         current, reference = _as_dataset(current), _as_dataset(reference)
         ctx = cls(current, reference, model, *settings)
         found = [*about_swapped_sides(ctx.sides), *ctx.target.doubts, *ctx.predictions.check()]
+        found += about_forgotten_roles(ctx.sides, model)
         found += about_row_numbers(ctx.sides)
         ctx.doubts = [*dict.fromkeys(found)]
         for text in ctx.doubts:
