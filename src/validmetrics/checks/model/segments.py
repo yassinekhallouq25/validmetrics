@@ -122,7 +122,7 @@ class WeakSegments(ModelCheck):
     def measure(self, ctx):
         stick, frames = yardstick(ctx, self.cost), ctx.frames
         # How far below the average a segment may fall. Errors vary more than shares.
-        limit = 0.8 if stick.is_share else 0.7
+        limit = 0.8 if stick.is_share else 0.6
         values = each_row(ctx, self.cost)
         error = 1 - values if stick.is_share else values
         cols = [c for c in frames.columns() if frames.of()[c].notna().any()]

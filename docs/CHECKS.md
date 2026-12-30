@@ -102,7 +102,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `RegressionQuality` | How good are the predictions, and do they hold up against the reference? | RMSE: warns 10% worse than the reference, fails 30% worse than the reference; Share of labelled rows with a prediction, on both sides: warns below 95% |
 | `BaselineComparison` | Does the model beat something trivial? | Certainty that your model is better: warns below 90%, fails below 10% |
 | `QualityOverTime` | Does quality hold up from the first rows to the last? | Fitted loss of quality, relative to the average: warns at or above 10%, fails at or above 25%; Share of labelled rows with a prediction: warns below 95% |
-| `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80%; Share of labelled rows with a prediction: warns below 95% |
+| `WeakSegments` | Where does the model fail more than its average suggests? | Weakest segment relative to the average: warns below 80%, and for errors in numbers below 60%; Share of labelled rows with a prediction: warns below 95% |
 | `SegmentHeatmap` | How does quality vary across two features at once? | For information |
 | `ConfusionMatrix` | Which classes get mistaken for which? | For information. You can set a limit on `worst_recall` |
 | `ThresholdExplorer` | What do you gain and lose by moving the decision threshold? | For information |
