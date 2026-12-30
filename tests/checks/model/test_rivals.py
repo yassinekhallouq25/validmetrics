@@ -1,6 +1,7 @@
 """Against simple models, and models against each other."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import validmetrics as vm
@@ -174,3 +175,34 @@ def test_what_a_constant_scores_is_only_scores():
     metrics = vm.BaselineComparison().run(amounts, amounts).metrics
     assert metrics["constant.mape"] > 0
     assert not [k for k in metrics if k.startswith("constant.mape_")]
+
+
+class Plus:
+    """Off by so much, and without an answer for the row with x = ``gap``."""
+
+    def __init__(self, by, gap=None):
+        self.by, self.gap = by, gap
+
+    def predict(self, X):
+        said = X["x"].to_numpy(dtype=float) + self.by
+        return said if self.gap is None else np.where(X["x"] == self.gap, np.nan, said)
+
+
+def test_two_models_need_two_names():
+    with pytest.raises(ValueError, match="1 and '1' read the same"):
+        vm.ModelComparison({1: Plus(0), "1": Plus(2)})
+
+
+def test_a_model_has_to_answer_for_all_rows_and_not_only_for_the_sample():
+    df = pd.DataFrame({"x": range(30_000), "y": np.arange(30_000.0)})
+    data = vm.Dataset(df, "y", task="regression")
+    seen = {*df.sample(20_000, random_state=0)["x"]}
+    outside = next(k for k in range(30_000) if k not in seen)
+    models = {"hole": Plus(0, gap=outside), "always": Plus(0.001), "worse": Plus(1)}
+    res = vm.ModelComparison(models, rounds=5).run(data)
+    assert res.metrics["score.hole"] is None and "hole" in res.left_out
+    assert res.summary.startswith("always beats worse")
+    assert "Scored on 20,000 random rows of the 30,000 with a label." in res.summary
+    assert (res.metrics["labelled_rows"], res.metrics["evaluated_rows"]) == (30_000, 20_000)
+    few = vm.ModelComparison({"a": Plus(0), "b": Plus(1)}, rounds=5).run(data.rows(np.arange(200)))
+    assert "random rows" not in few.summary

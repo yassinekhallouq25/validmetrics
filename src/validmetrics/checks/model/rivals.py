@@ -181,7 +181,9 @@ class ModelComparison(ModelCheck):
         "best_score": ("Best score", "num"),
         "lead": ("Lead over the runner-up", "num"),
         "lead_is_real": ("Confidence that the lead is real", "pct"),
+        "labelled_rows": ("Rows with a label", "int"),
     }
+    SAMPLE = 20000  # rows to score at most. Each model has to answer for all of them
 
     def __init__(self, models: dict, scorer: Optional[Callable] = None, rounds: int = 300):
         """scorer: function of (true, predicted), higher is better.
@@ -191,13 +193,23 @@ class ModelComparison(ModelCheck):
         super().__init__()
         if len(models) < 2:
             raise ValueError("Pass at least two models")
+        known: dict = {}
+        for name in models:  # a report calls a model by its name as a text
+            other = known.setdefault(str(name), name)
+            if other is not name:
+                raise ValueError(
+                    f"The names {other!r} and {name!r} read the same in a report. Give one of the "
+                    "two models another name"
+                )
         self.models, self.scorer, self.rounds = models, scorer, rounds
 
     def measure(self, ctx):
         if ctx.model is None:  # a model tells the task and the classes, so take the first
             ctx = ctx.with_model(next(iter(self.models.values())))
-        classify, X = ctx.task == "classification", ctx.sample(ctx.inputs(labelled=True), 20000)
-        y = ctx.target.comparable(ctx.sample(ctx.labelled(), 20000)[ctx.label])
+        classify, X = ctx.task == "classification", ctx.inputs(labelled=True)
+        # The same length and seed on both, so the same rows.
+        y = ctx.target.comparable(ctx.sample(ctx.labelled(), self.SAMPLE)[ctx.label])
+        picked = ctx.sample(pd.Series(np.arange(len(X))), self.SAMPLE).to_numpy()
         answers, broken, speed = {}, {}, {}
         for name, m in self.models.items():
             start = time.perf_counter()
@@ -208,7 +220,7 @@ class ModelComparison(ModelCheck):
                 raise lacking(getattr(e, "lacks", ""), why) from e
             speed[name] = (time.perf_counter() - start) / len(X) * 1e6
             if there.all():
-                answers[name] = said
+                answers[name] = said[picked]
             else:  # nobody knows how good it would be there, and these are often the hard rows
                 gaps = plural(int((~there).sum()), "row")
                 broken[name] = f"no {'prediction' if classify else 'finite number'} for {gaps}"
@@ -237,6 +249,8 @@ class ModelComparison(ModelCheck):
             "best_score": scores[ranked[0]] * flip,
             **self._lead(ranked, scores, draws),
             **{f"score.{k}": rows[k][0] for k in speed},
+            "labelled_rows": len(X),
+            "evaluated_rows": len(y),
         }
         no_value = {f"score.{k}": "the model has none" for k in broken}
         no_value["lead_is_real"] = "most random samples of the rows have no score"
@@ -314,6 +328,10 @@ class ModelComparison(ModelCheck):
             summary = f"{a} and {b} do equally well."
         elif sure is not None and sure >= 0.95:
             summary = f"{a} beats {b} with {fmt_value(sure, 'pct')} confidence."
+        rows, every = (found.metrics[k] for k in ("evaluated_rows", "labelled_rows"))
+        if rows < every:
+            some = f"Scored on {rows:,} random rows of the {every:,} with a label."
+            summary = f"{summary} {some}"
         items = [
             B.item(str(k), score, low=low, high=high, muted=i > 0)
             for i, (k, score, low, high, _) in enumerate(table.itertuples())
