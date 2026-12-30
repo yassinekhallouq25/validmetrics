@@ -219,8 +219,10 @@ def test_a_score_needs_most_rows_of_each_side_that_it_rests_on(data, kind, alone
     for name in {*shares} & {*res.metrics}:
         assert res.metrics[name] in (None, pytest.approx(shares[name])), name
 
-    needs = set()
-    for metric, compares in {usual: True, score: compare}.items():  # the check itself compares
+    needs, compared = set(), {usual: True, score: compare}  # the check itself compares
+    if kind == "classification" and shares.get("reference_proba_coverage", 0) >= 0.95:
+        compared.setdefault("roc_auc", True)
+    for metric, compares in compared.items():
         share = f"{rests_on.get(metric, 'prediction')}_coverage"
         if not compares:
             needs.add(share)
