@@ -29,7 +29,7 @@ from validmetrics import rules as r
         (r.ends_with("a"), ["ba"], ["ab"]),
         (r.matches(r"^\d+$"), ["12"], ["1a"]),
         (r.matches(r"\d+", whole=True), ["12"], ["1a"]),
-        (r.has_link(), ["see https://a.b/c"], ["see a.b"]),
+        (r.has_link(), ["see https://a.b/c", "HTTPS://A.B"], ["see a.b"]),
         (r.is_json(), ['{"a": 1}', "3", "null"], ["{a: 1}", "", "NaN", '{"a": -Infinity}']),
         (
             r.has_json_keys({"a": "integer"}),

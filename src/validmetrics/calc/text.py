@@ -9,7 +9,7 @@ import pandas as pd
 
 from .values import strings
 
-LINK = r"https?://\S+|www\.\S+"
+LINK = r"(?i:https?://\S+|www\.\S+)"
 EMAIL = r"[\w.+-]+@[\w-]+\.[\w.-]+"
 WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _SENTENCE = re.compile(r"[.!?…。！？]+(?:\s|$)|\n+")
