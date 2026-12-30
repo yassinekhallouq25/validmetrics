@@ -92,7 +92,7 @@ def test_a_range_of_dates(form):
 @pytest.mark.parametrize(
     "answer,good",
     [
-        *((v, True) for v in (True, np.True_, 1, 2.5, ["x"], re.match("x", "x"))),
+        *((v, True) for v in (True, np.True_, 1, 1.0, ["x"], re.match("x", "x"))),
         *((v, False) for v in (False, np.False_, 0, None, np.nan, pd.NA, pd.NaT, [], ())),
     ],
 )
@@ -332,3 +332,25 @@ def test_rules_without_values_to_judge():
     assert gate.status == "fail" and "because its column has no values" in gate.summary
     present = vm.RowRules({"y": [r.in_range(0, 9), r.not_null()]}).run(df)
     assert present.summary == "50% of rows follow every rule."  # not_null judges every gap
+
+
+@pytest.mark.parametrize("answer", [np.inf, -np.inf, -1, 2, 2.5, Decimal("Infinity"), b"False"])
+def test_invalid_numeric_or_byte_answers_are_errors(answer):
+    rule = r.custom("invalid", lambda _: answer)
+    with pytest.raises(TypeError, match="True or False"):
+        r.broken(1, rule)
+    assert vm.RowRules({"x": rule}).run(pd.DataFrame({"x": [1]})).status == "error"
+
+
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "America/New_York", "UTC", None])
+@pytest.mark.parametrize("day", ["2026-03-08", "2026-11-01"])
+def test_whole_local_day_agrees_for_one_value_and_a_batch(day, zone):
+    start = pd.Timestamp(day)
+    end = start + pd.Timedelta(days=1)
+    values = pd.DatetimeIndex([start, end - pd.Timedelta(1, "ns"), end]).tz_localize(zone)
+    frame = pd.DataFrame({"t": values})
+    rule = r.in_range(day, day)
+    expected = [True, True, False]
+    assert r.apply(frame, {"t": rule}).iloc[:, 0].tolist() == expected
+    assert [not r.broken(value, rule) for value in values] == expected
+    assert r.broken(values[1], r.in_range(day, day + " 23:59:59"))

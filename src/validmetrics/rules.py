@@ -62,9 +62,11 @@ def _verdicts(answers) -> np.ndarray:
 
 def _is_good(answer) -> bool:
     """To Python, nan and the text "False" would both count as True."""
-    if isinstance(answer, str):
+    if _is_gap(answer):
+        return False
+    if isinstance(answer, (str, bytes)) or (isinstance(answer, Number) and answer not in (0, 1)):
         raise TypeError(f"a rule has to say True or False, and not {str(answer)!r}")
-    return not _is_gap(answer) and bool(answer)
+    return bool(answer)
 
 
 def _is_gap(v) -> bool:
@@ -157,16 +159,20 @@ def _between_dates(low, high) -> Rule:
     for end, read in ((low, first), (high, last)):
         if end is not None and read is None:
             raise ValueError(f"in_range takes numbers or dates, not {end!r}")
-    if _is_day(high):
-        last += pd.Timedelta(1, "D") - pd.Timedelta(1, "us")
+    whole_day = _is_day(high)
+    if whole_day:
+        last += pd.Timedelta(1, "D")
 
     def fn(df, c):
-        when = timestamps(df[c])
+        series = df[c]
+        dates = plain(series) if series.dtype == object else None
+        when = timestamps(dates if pt.is_datetime64_any_dtype(dates) else series)
         good = when.notna()
         if first is not None:
             good &= when >= _on_clock_of(when, first)
         if last is not None:
-            good &= when <= _on_clock_of(when, last)
+            end = _on_clock_of(when, last)
+            good &= when < end if whole_day else when <= end
         return good.to_numpy()
 
     return Rule(_range(low, high), fn)
@@ -217,7 +223,7 @@ def _is_one_of_dates(when: pd.Series, values: list) -> np.ndarray:
 
 def custom(name: str, fn: Callable) -> Rule:
     """``fn`` takes one value and returns True when it is good. None and nan are not good, and a
-    text is an error, because "False" would count as good too."""
+    text is an error. Numeric answers must be 0 or 1."""
     return Rule(name, lambda df, c: [_is_good(fn(v)) for v in df[c]])
 
 
