@@ -7,6 +7,7 @@ from typing import NamedTuple
 from pandas.api import types as pt
 
 from ...calc.kinds import DATE, KIND_WORDS, NUM
+from ...calc.text import new_format
 from ...calc.values import is_number, is_yes_or_no
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
@@ -34,12 +35,14 @@ class SchemaMatch(DriftCheck):
         "missing_columns": ("Missing columns", "int"),
         "new_columns": ("Unexpected columns", "int"),
         "changed_types": ("Columns with a changed type", "int"),
+        "changed_formats": ("IDs or codes that are written in another way", "int"),
     }
 
     def default_conditions(self, found):
         return [
             Condition("missing_columns", eq(0), FAIL),
             Condition("changed_types", eq(0), WARN),
+            Condition("changed_formats", eq(0), WARN),
             Condition("new_columns", eq(0), WARN),
         ]
 
@@ -56,23 +59,46 @@ class SchemaMatch(DriftCheck):
             before, after = self._type(old, c), self._type(now, c)
             if before != after and {before, after} != {"category", "text"}:
                 retyped.append(_Retyped(str(c), before, after))
+        both = None not in (old.index, now.index) and self._looks_at(now.index)
+        ids = [now.index] if both else []
+        rewritten = [
+            _Retyped(str(c), *change)
+            for c, d in [*((c, c) for c in ctx.shared_features), *((c, old.index) for c in ids)]
+            if str(c) not in {r.column for r in retyped}
+            and (change := new_format(old.df[d], now.df[c]))
+        ]
         metrics = {
             "missing_columns": len(lost),
             "new_columns": len(new),
             "changed_types": len(retyped),
+            "changed_formats": len(rewritten),
         }
-        return Measured(metrics, lost=lost, new=new, retyped=retyped, expected=len(old.features))
+        return Measured(
+            metrics,
+            lost=lost,
+            new=new,
+            retyped=retyped,
+            rewritten=rewritten,
+            expected=len(old.features),
+        )
 
     def show(self, found):
         rows = [[str(c), "missing", ""] for c in found.lost]
         rows += [[str(c), "unexpected", ""] for c in found.new]
         rows += [[c, "type changed", f"{before} to {now}"] for c, before, now in found.retyped]
+        rows += [
+            [c, "written in another way", f"such as {now}, before {before}"]
+            for c, before, now in found.rewritten
+        ]
         if not rows:
             return Shown(f"All {found.expected} columns match the reference.")
         cols = [("Column", "feature"), ("Problem", "str"), ("Detail", "str")]
         summary = [f"{says(len(rows), 'column', 'differ')} from the reference."]
         if found.lost:
             summary.append(f"Missing: {some(found.lost, 3)}.")
+        if found.rewritten:
+            c, before, now = found.rewritten[0]
+            summary.append(f"{c} is written in another way: {now} instead of {before}.")
         return Shown(summary, [B.table("Differences", cols, rows)])
 
     @staticmethod

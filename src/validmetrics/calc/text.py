@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 import numpy as np
 import pandas as pd
 
-from .values import strings
+from .values import as_str, strings
 
 LINK = r"(?i:https?://\S+|www\.\S+)"
 EMAIL = r"[\w.+-]+@[\w-]+\.[\w.-]+"
@@ -71,3 +72,37 @@ def describe_text(s: pd.Series) -> pd.DataFrame:
         out.loc[here, :] = np.column_stack([descriptors, *counts])
     out.index = s.index
     return out
+
+
+def new_format(old: pd.Series, now: pd.Series) -> Optional[tuple]:
+    """(a value before, a value now) when IDs or codes are no longer written in the one way they
+    had, such as 1234 for 01234. None when nothing changed, or when there was no such way.
+
+    A number that grew by a digit, such as 10000 after 9999, is still the same.
+    """
+    if pd.api.types.is_numeric_dtype(old) or pd.api.types.is_datetime64_any_dtype(old):
+        return None  # a number has no zeros in front that can get lost
+    before, after = (as_str(s.dropna().head(20000).astype(object)) for s in (old, now))
+    before, after = (pd.Series(v, dtype=object) for v in (before, after))
+    if before.nunique() < 50 or len(after) < 20:
+        return None
+    form = _form(before)
+    usual = form.mode()[0]
+    if "9" not in usual or (form == usual).mean() < 0.99:
+        return None
+    new = _form(after)
+    longer = (new.str.len() > len(usual)) & (
+        _RUN.sub(r"\1", usual) == new.str.replace(_RUN, r"\1", regex=True)
+    )
+    other = after[(new != usual) & ~longer]
+    if len(other) < 0.1 * len(after):
+        return None
+    return str(before[form == usual].iloc[0]), str(other.iloc[0])
+
+
+_RUN = re.compile(r"(.)\1+")
+
+
+def _form(t: pd.Series) -> pd.Series:
+    """How each value is written: AA-9999 for DE-0042."""
+    return t.str.replace(r"\d", "9", regex=True).str.replace(r"[^\W\d_]", "A", regex=True)

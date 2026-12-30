@@ -37,3 +37,30 @@ def test_gaps_are_no_other_type(column):
             assert res.status == "pass", f"{other}: {res.blocks[0]['rows']}"
     as_text = vm.SchemaMatch().run(vm.Dataset(df.assign(**{column: df[column].map(str)})), df)
     assert as_text.metrics["changed_types"] == (column != "group")
+
+
+def codes(form, n=400, start=1):
+    return pd.DataFrame({"id": [form.format(i) for i in range(start, start + n)], "x": range(n)})
+
+
+@pytest.mark.parametrize(
+    "before, now, changed",
+    [
+        ("{:05d}", "{}", True),  # a spreadsheet took the zeros away
+        ("DE-{:04d}", "DE{:04d}", True),
+        ("DE-{:04d}", "FR-{:04d}", False),
+        ("{:05d}", "{:05d}", False),
+    ],
+)
+@pytest.mark.parametrize("role", ["index", None])
+def test_codes_that_are_written_in_another_way(before, now, changed, role):
+    old, new = (vm.Dataset(codes(f), index=role and "id") for f in (before, now))
+    res = vm.SchemaMatch().run(new, old)
+    assert res.metrics["changed_formats"] == changed
+    assert res.status == ("warn" if changed else "pass")
+    assert ("id is written in another way" in res.summary) == changed
+
+
+def test_numbers_that_grew_are_written_as_before():
+    old, new = codes("A{}", start=1000), codes("A{}", start=9900)
+    assert vm.SchemaMatch().run(new, old).status == "pass"
