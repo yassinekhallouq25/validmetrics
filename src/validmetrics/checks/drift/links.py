@@ -8,14 +8,21 @@ import numpy as np
 import pandas as pd
 
 from ...calc.kinds import CAT, NUM
-from ...calc.relations import associations, column_power, least_change, link_noise, shared_rows
+from ...calc.relations import (
+    associations,
+    column_power,
+    least_change,
+    link_noise,
+    shared_rows,
+    turned_around,
+)
 from ...calc.significance import beyond_chance, dealt_again
 from ...calc.values import as_str, categories, distinct
 from ...core import WARN, WEAK, Condition, Coverage, Measured, Shown, eq, lt
 from ...display import blocks as B
 from ...display.examples import pairs_to_draw
 from ...errors import Unavailable
-from ...wording import fmt_value, numbered, plural, rows_of, unnoticed
+from ...wording import fmt_value, numbered, plural, rows_of, some, unnoticed
 from ..shared.links import how_measured, with_label
 from .base import SIDES, DriftCheck
 
@@ -210,11 +217,17 @@ class PowerChange(DriftCheck):
         "weak now, it may have leaked the label or changed its meaning."
     )
     requires = ("label", "reference_label")
-    labels = {"max_change": ("Largest change in single-feature power", "pct")}
+    labels = {
+        "max_change": ("Largest change in single-feature power", "pct"),
+        "turned_features": ("Features whose link with the label turned around", "int"),
+    }
     MUCH = 0.2  # from here on a change counts
 
     def default_conditions(self, found):
-        return [Condition("max_change", lt(self.MUCH), WARN)]
+        return [
+            Condition("max_change", lt(self.MUCH), WARN),
+            Condition("turned_features", eq(0), WARN),
+        ]
 
     def measure(self, ctx):
         frames = ctx.frames
@@ -232,14 +245,24 @@ class PowerChange(DriftCheck):
         # A change counts only when it exceeds the noise of both measurements.
         clear = [c for c in cols if abs(gap[c]) > 3 * np.hypot(old_error[c], error[c])]
         real = {c: gap[c] for c in self._hold(ctx, sides, clear)}
+        told = [c for c in cols if old[c] > 3 * old_error[c] and now[c] > 3 * error[c]]
+        turned = self._turned(ctx, sides, told)
         moved = [
             _Moved(c, frames.base(c), frames.aspect(c), old[c], now[c], real.get(c, 0.0))
             for c in cols
         ]
         moved.sort(key=lambda m: (-abs(m.change), -abs(m.now - m.before)))
         weak = self._weak(*(label for _, label in sides), ctx.task)
-        change = {"max_change": abs(moved[0].change)}
-        return Measured(change, coverage=coverage, weak=weak, columns=moved)
+        change = {"max_change": abs(moved[0].change), "turned_features": len(turned)}
+        return Measured(change, coverage=coverage, weak=weak, columns=moved, turned=turned)
+
+    @staticmethod
+    def _turned(ctx, sides: list, columns: list) -> list:
+        """The features that tell something about the label on both sides, and now the opposite."""
+        if not columns:
+            return []
+        before, now = ((table[columns], label) for table, label in sides)
+        return turned_around(before, now, ctx.frames.kinds, ctx.task, ctx.seed)
 
     def _weak(self, before: pd.Series, now: pd.Series, task: str) -> str:
         """Why a pass says little: when twice the change that counts can be chance."""
@@ -286,6 +309,9 @@ class PowerChange(DriftCheck):
             for m in columns
             if abs(m.change) >= self.MUCH
         }
+        names = list(dict.fromkeys(str(m.feature) for m in columns if m.column in found.turned))
+        for name in names:
+            notes.setdefault(name, []).append(("Its link with the label turned around", True))
         summary = "No feature changed beyond the noise of the measurement."
         if top.change:
             summary = f"{top.column} went from {went(top)}, the largest change."
@@ -295,7 +321,10 @@ class PowerChange(DriftCheck):
             "pct",
             legend=True,
             features=True,
-            note="This compares how much a feature tells, not what. A relation that turned around "
-            "and is as strong as before shows in the quality of your model, not here.",
+            note="This compares how much a feature tells. When it tells the opposite of before, "
+            "the text above says so.",
         )
-        return Shown(summary, [chart], notes)
+        turned = f"The link with the label turned around for {some(names)}." if names else ""
+        if turned and not top.change:
+            summary = ""
+        return Shown([turned, summary], [chart], notes)

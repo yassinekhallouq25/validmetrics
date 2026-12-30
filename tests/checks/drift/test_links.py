@@ -23,7 +23,7 @@ def test_changed_relations():
     assert grid["details"][i][j].startswith("0.9") and " before, " in grid["details"][i][j]
     assert len(grid["pairs"]["current"]["twin"]) == len(grid["pairs"]["reference"]["twin"]) == 300
     power = vm.PowerChange().run(ds(cur), ds(ref))
-    assert "A relation that turned around" in power.blocks[0]["note"]
+    assert "tells the opposite of before" in power.blocks[0]["note"]
     assert power.status == "warn" and list(power.features) == ["twin"]
 
 
@@ -99,3 +99,15 @@ def test_a_pass_that_could_not_see_a_change_says_so():
     few, many = (vm.PowerChange().run(ds(batch(n, 1, limit=0.9)), ref) for n in (120, 4000))
     assert few.status == many.status == "pass" and not many.weak
     assert "only a change of" in few.weak and few.weak in few.summary
+
+
+@pytest.mark.parametrize("task", ["classes", "amounts"])
+def test_a_link_that_turned_around(task):
+    """It tells as much as before, so its strength shows nothing."""
+    cur, ref = frame(seed=1), frame(seed=2)
+    if task == "amounts":
+        cur, ref = (d.assign(y=d["a"] + d["b"]) for d in (cur, ref))
+    assert vm.PowerChange().run(ds(cur), ds(ref)).metrics["turned_features"] == 0
+    res = vm.PowerChange().run(ds(cur.assign(a=-cur["a"])), ds(ref))
+    assert res.status == "warn" and res.metrics["turned_features"] == 1
+    assert list(res.features) == ["a"] and "turned around for a." in res.summary

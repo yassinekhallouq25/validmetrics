@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy import stats as sps
 from sklearn.base import BaseEstimator
 from sklearn.metrics import r2_score
 from sklearn.model_selection import KFold, StratifiedKFold, cross_val_predict
@@ -152,6 +153,37 @@ def column_power(X: pd.DataFrame, label: pd.Series, kinds: dict, task: str, seed
         # The model itself also varies between samples; this roughly doubles the noise of the score.
         noise[c] = float(1.5 * error)
     return power, noise
+
+
+def turned_around(before: tuple, now: tuple, kinds: dict, task: str, seed: int) -> list:
+    """The columns that now say the opposite about the label. What a small tree learned from one of
+    them before is wrong more often than guessing.
+
+    before, now: (table with these columns, label) of each side
+    """
+    (old, was), (new, label) = before, now
+    X = encode(pd.concat([old, new], ignore_index=True), kinds, gaps_apart=True)
+    size = dict(max_depth=4, min_samples_leaf=5, random_state=seed)
+    if task == "classification":
+        was, label = (as_str(y).astype(str) for y in (was, label))
+        tree = DecisionTreeClassifier(class_weight="balanced", **size)
+        if len(np.unique(label)) < 2 or len(np.unique(was)) < 2:
+            return []
+    else:
+        was, label = (pd.Series(y).rank().to_numpy() for y in (was, label))
+        tree = DecisionTreeRegressor(**size)
+    need, out = max(3.0, float(sps.norm.isf(0.001 / len(X.columns)))), []
+    for i, c in enumerate(old.columns):
+        model = _SameValue(task == "classification") if kinds[c] == TEXT else tree
+        said = model.fit(X[[i]][: len(old)], was).predict(X[[i]][len(old) :])
+        if task == "classification":
+            score, error = _recall_beyond_chance(label, said)
+        else:
+            score = float(np.corrcoef(said, label)[0, 1]) if np.ptp(said) else 0.0
+            error = 1 / np.sqrt(len(label))
+        if score < -need * error:
+            out.append(c)
+    return out
 
 
 class _SameValue(BaseEstimator):

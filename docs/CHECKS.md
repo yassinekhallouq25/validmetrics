@@ -102,7 +102,7 @@ Rows are nearly equal when all categories are the same and no number is off by m
 | `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 0.5%, fails above 10% |
 | `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
-| `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20% |
+| `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20%; Features whose link with the label turned around: warns if it is not 0 |
 | `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2; Share of rows with a prediction, on both sides: warns below 95% |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
 
@@ -510,4 +510,4 @@ Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 50
 
 So with fewer than about 50 rows of a class, a pass of these two says little. The result says so itself: in the batches where they noticed less than half, every pass came with "A smaller change can go unnoticed", and where they noticed all, none did. This is one simulated table. How much you can notice in yours depends on the model and on what changes.
 
-`PowerChange` compares how much a feature tells about the label, not what it tells. When a relation turns around and stays as strong, this check passes, and `ClassificationQuality` or `RegressionQuality` shows it, if your model uses the feature.
+`PowerChange` compares how much a feature tells about the label. It also warns when a feature tells the opposite of before, such as when a sign was lost.
