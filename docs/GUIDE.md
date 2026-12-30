@@ -196,6 +196,8 @@ suite["FeatureDrift"].expect("drifted_share", vm.lt(0.5))
 
 An expectation replaces the defaults on that metric. The *All conditions* table of a report has the defaults and the names of their metrics, and `check.run(...).metrics` has every metric. Comparisons: `lt`, `lte`, `gt`, `gte`, `eq`, `between`, `near_reference`, `no_worse_than_reference`, `no_more_than_chance`.
 
+A method that you name, such as `psi`, decides by size alone. Small batches differ by chance, and PSI counts that as drift: of 120 batches of 150 rows in which nothing had changed, 71 got a warning, against 4 with the default method. Below about 1,000 rows, leave out `method`. The default also asks whether chance explains the change.
+
 ## Adjust a check
 
 ```python
