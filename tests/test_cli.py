@@ -4,11 +4,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 import validmetrics as vm
 from samples import frame01, weekly
-from validmetrics.cli import main
+from validmetrics.cli import _File, main
 
 
 def test_cli(tmp_path, capsys):
@@ -168,3 +169,68 @@ def test_cli_knows_its_version(capsys):
     with pytest.raises(SystemExit) as end:
         main(["--version"])
     assert end.value.code == 0 and capsys.readouterr().out == f"validmetrics {vm.__version__}\n"
+
+
+def written(path, countries, codes, n=300):
+    """A file with a country and a code in each row."""
+    rows = [f"{countries[i % len(countries)]},{codes[i % len(codes)]},{i % 7}" for i in range(n)]
+    path.write_text("\n".join(["country,zip,x", *rows]), encoding="utf-8")
+    return str(path)
+
+
+def results(tmp_path, *args):
+    main([*args, "--json", str(tmp_path / "out.json")])
+    out = json.loads((tmp_path / "out.json").read_text(encoding="utf-8"))
+    return {c["id"]: c for c in out["checks"]}
+
+
+def test_cli_reads_codes_as_they_are_written(tmp_path):
+    ref = written(tmp_path / "ref.csv", ["NA", "DE", "US"], ["01234", "1234", "75001"])
+    cur = written(tmp_path / "cur.csv", ["DE", "US"], ["75001", "99999"])  # no code tells here
+    found = results(tmp_path, "run", "--current", cur, "--reference", ref)
+    assert found["SchemaMatch"]["status"] == "pass"
+    assert "1 column contains" in found["NewCategories"]["summary"]  # only zip, with 99999
+    found = results(tmp_path, "run", "--current", ref)
+    assert found["MissingValues"]["status"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "column, gap",
+    [
+        (["NA", "DE", "US"], False),
+        (["NA", "EMEA", "APAC", ""], False),
+        (["NA", "Paris", "Rome"], True),
+        (["NA", "1", "2.5"], True),
+        (["NA", "YES", "NO"], True),
+        (["NA", "None"], True),
+    ],
+)
+def test_na_is_a_gap_unless_it_is_a_code(column, gap, tmp_path):
+    path = written(tmp_path / "a.csv", column, ["0", "10"])
+    df = _File(path).table([])
+    assert df["country"].isna().iloc[0] == gap and df["zip"].dtype == "int64"
+    assert _File(path).table(["country"])["country"].isna().iloc[0]  # such as a label
+
+
+def test_a_batch_is_read_like_its_reference(tmp_path):
+    path = written(tmp_path / "a.csv", ["NA", "DE", "US"], ["01234", "75001"])
+    new = _File(path).table([])
+    assert new["zip"].iloc[0] == "01234" and new["country"].iloc[0] == "NA"
+    batch = _File(written(tmp_path / "b.csv", ["NA", "DE"], ["75001"]))
+    assert batch.table([], new)["zip"].iloc[0] == "75001"
+    # One that an older version made has the number and the gap.
+    old = pd.DataFrame({"country": [None, "DE"], "zip": [1234, 75001]})
+    same = _File(path).table([], old)
+    assert same["zip"].iloc[0] == 1234 and pd.isna(same["country"].iloc[0])
+
+
+def test_cli_monitors_codes(tmp_path):
+    train = written(tmp_path / "a.csv", ["NA", "DE", "US"], ["01234", "75001", "20095"])
+    batch = written(tmp_path / "b.csv", ["DE", "US", "NA"], ["75001", "20095"])
+    saved = str(tmp_path / "ref.json.gz")
+    assert main(["reference", "--data", train, "--out", saved]) == 0
+    args = ["monitor", "--reference", saved, "--history", str(tmp_path / "runs")]
+    main([*args, "--current", batch, "--at", "2026-01-01"])
+    run = vm.History(tmp_path / "runs").runs()[-1]
+    status = {c["id"]: c["status"] for c in run["checks"]}
+    assert status["SchemaMatch"] == status["NewCategories"] == status["NewMissingValues"] == "pass"

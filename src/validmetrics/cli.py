@@ -9,7 +9,7 @@ import argparse
 import sys
 import warnings
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import pandas as pd
 
@@ -23,6 +23,12 @@ from .suites import SUITES
 from .version import __version__
 
 SEPARATORS = {",": "a comma", ";": "a semicolon", "\t": "a tab", "|": "a vertical bar"}
+SEPARATED = {".csv": ",", ".tsv": "\t", ".txt": ","}
+# What pandas takes for a gap in a file.
+GAPS = {
+    *("", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN"),
+    *("<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null"),
+}
 
 
 def main(argv=None) -> int:
@@ -169,7 +175,8 @@ def _history(a) -> int:
 
 
 def _reference(a) -> int:
-    data = Dataset(_read(a.data), a.label, name=Path(a.data).name, **_given(a))
+    df = _File(a.data).table(_answers(a))
+    data = Dataset(df, a.label, name=Path(a.data).name, **_given(a))
     settings = dict(every=a.every, rows=a.rows, positive=a.positive, threshold=a.threshold)
     print(f"Saved {Reference(data, **settings).save(a.out)}")
     return 0
@@ -178,7 +185,11 @@ def _reference(a) -> int:
 def _monitor(a) -> int:
     settings = dict(every=a.every, after=a.after, examples=a.examples)
     monitor = Monitor(a.reference, history=a.history, **settings)
-    result = monitor.check(_read(a.current), at=a.at, about=_remembered(a.about))
+    # As in the reference, because every batch has to be read the same way.
+    known = monitor.reference.dataset
+    answers = [known.label, known.prediction, *known.proba_columns, known.datetime]
+    batch = _File(a.current).table(answers, known.df)
+    result = monitor.check(batch, at=a.at, about=_remembered(a.about))
     print(result.message())
     if a.html:
         print(f"Saved {result.report.save_html(a.html)}")
@@ -248,11 +259,13 @@ def _given(a) -> dict:
 
 
 def _datasets(a) -> tuple:
-    roles = _given(a)
-    current = Dataset(_read(a.current), a.label, name=Path(a.current).name, **roles)
-    if not a.reference:
+    roles, files = _given(a), [_File(path) for path in (a.current, a.reference) if path]
+    codes = _Codes.all_of([file.codes(_answers(a)) for file in files])
+    now, *old = (file.as_written(codes) for file in files)
+    current = Dataset(now, a.label, name=Path(a.current).name, **roles)
+    if not old:
         return current, None
-    df = _read(a.reference)
+    df = old[0]
     # A training file often has no predictions yet; every other role must be there.
     for role in ("prediction", "proba"):
         if roles[role] not in df.columns:
@@ -260,10 +273,81 @@ def _datasets(a) -> tuple:
     return current, Dataset(df, a.label, name=Path(a.reference).name, **roles)
 
 
+def _answers(a) -> list:
+    """The columns where NA is a gap and 01 a number, whatever else is in them."""
+    return [a.label, a.prediction, a.proba, a.datetime]
+
+
+class _Codes(NamedTuple):
+    """Columns that pandas would not read as they are written."""
+
+    zeros: set  # codes such as 01234, which are no number
+    na: set  # short codes, among which NA is Namibia or North America, and no gap
+
+    @classmethod
+    def all_of(cls, several: list) -> _Codes:
+        return cls(*(set().union(*columns) for columns in zip(*several)))
+
+    @classmethod
+    def of(cls, texts: pd.DataFrame, but: list) -> _Codes:
+        """``texts``: every cell as text. ``but``: columns to leave out."""
+        found = {c: _written(texts[c]) for c in texts if c not in but}
+        return cls({c for c, (z, _) in found.items() if z}, {c for c, (_, n) in found.items() if n})
+
+
+def _written(s: pd.Series) -> tuple:
+    """(whether a column has codes such as 01234, whether NA is one of its codes)."""
+    known = pd.Series(s.dropna().unique(), dtype=object)
+    known = known[known.map(lambda v: isinstance(v, str))].astype(str)
+    said = known[~known.isin(GAPS)]
+    if not len(said):
+        return False, False
+    zeros = said.str.fullmatch(r"\d+").all() and said.str.match(r"0\d").any()
+    short = said.str.fullmatch(r"[A-Z]{2,5}").all() and not {*said} <= {"YES", "NO"}
+    return bool(zeros), bool(short and known.eq("NA").any())
+
+
+class _File:
+    """A file with data, and how its cells are written when it is one of texts."""
+
+    def __init__(self, path: str):
+        self.df, self.texts = _read(path), None
+        ext = Path(path).suffix.lower()
+        if ext in SEPARATED:
+            self.texts = pd.read_csv(path, sep=SEPARATED[ext], dtype=str, keep_default_na=False)
+
+    def codes(self, but: list) -> _Codes:
+        return _Codes.of(self.df if self.texts is None else self.texts, but)
+
+    def table(self, but: list, known: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+        """``known``: a table that decides for the columns that it has."""
+        codes = self.codes(but)
+        if known is not None:
+            theirs = _Codes.of(known, but)
+            gaps = {c for c in known if known[c].isna().any()}  # where NA may have been one
+            codes = _Codes(
+                {c for c in codes.zeros if c not in known} | theirs.zeros,
+                {c for c in codes.na if c not in gaps} | theirs.na,
+            )
+        return self.as_written(codes)
+
+    def as_written(self, codes: _Codes) -> pd.DataFrame:
+        if self.texts is None:
+            return self.df
+        new = {}
+        for c in self.df:
+            s = self.texts[c]
+            if c in codes.zeros and s[~s.isin(GAPS)].str.fullmatch(r"\d+").all():
+                new[c] = s.where(~s.isin(GAPS))
+            elif c in codes.na and s.eq("NA").any():
+                new[c] = s.where(~s.isin(GAPS - {"NA"}))
+        return with_columns(self.df, new)
+
+
 def _read(path: str) -> pd.DataFrame:
     ext = Path(path).suffix.lower()
-    if ext in (".csv", ".tsv", ".txt"):
-        return _read_text(path, "\t" if ext == ".tsv" else ",")
+    if ext in SEPARATED:
+        return _read_text(path, SEPARATED[ext])
     if ext in (".parquet", ".pq"):
         try:
             return pd.read_parquet(path)
