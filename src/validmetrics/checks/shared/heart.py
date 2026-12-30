@@ -42,11 +42,12 @@ def knows_by_heart(ctx, same_answers: bool = False) -> bool:
     half, end = len(old.y) // 2, len(old.y)
     tree, unit = _small_tree(X.iloc[:half], old.y[:half], now.classify, ctx.seed)
     said = unit.back(tree.predict(X.iloc[half:]))
-    before, some = old.loss(said[: end - half], slice(half, None))
-    after, more = now.loss(said[end - half :])
+    answers = said[end - half :]
+    before, some = old.typical_loss(said[: end - half], slice(half, None))
+    after, more = now.typical_loss(answers)
     least = 0.05 * (1 - before if now.classify else before)
     harder = after - before > max(least, 1.64 * np.hypot(some, more))
-    if harder or now.loss(now.said)[0] >= after:
+    if harder or now.loss(now.said)[0] >= now.loss(answers)[0]:
         return False
     return not (same_answers and _drifted(tree, X.iloc[half:end], X.iloc[end:]))
 
@@ -80,6 +81,14 @@ class _Side(NamedTuple):
             return 1 - f1(y, said), f1_noise(y, said, self.seed)
         scores = regression_scores(Scored(y, said, None))
         return scores["rmse"], scores.get("noise.rmse", 0.0)
+
+    def typical_loss(self, said: np.ndarray, rows: slice = slice(None)) -> tuple:
+        """The same, but the mean absolute error for numbers. The RMSE of prices is up to a few
+        huge ones, which hide that all others got harder, or make it look so by chance."""
+        if self.classify:
+            return self.loss(said, rows)
+        off = np.abs(self.y[rows] - said)
+        return float(off.mean()), float(off.std() / len(off) ** 0.5)
 
 
 def _dropped(old: _Side, now: _Side) -> bool:

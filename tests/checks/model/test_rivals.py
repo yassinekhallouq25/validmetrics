@@ -179,7 +179,10 @@ def test_as_good_as_a_small_tree_is_no_failure():
     assert res.metrics["gain"] == 0 and 0 < res.metrics["best_simple_score"] < 1
     assert res.status == "warn" and "is not clearly better than" in res.summary
     # To say the same about every row is still worth nothing.
-    lazy = [ds(d.assign(p="n", y=d["y"].sample(frac=1).to_numpy()), prediction="p") for d in sides]
+    lazy = [
+        ds(d.assign(p="n", y=d["y"].sample(frac=1, random_state=4).to_numpy()), prediction="p")
+        for d in sides
+    ]
     assert vm.BaselineComparison().run(*lazy).status == "fail"
 
 

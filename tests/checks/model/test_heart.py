@@ -87,3 +87,22 @@ def test_being_surer_about_known_rows_is_no_failure():
     # When the answers of the small tree move as well, it is the data that moved.
     res = vm.PredictionDrift().run(ds(moved), ds(train), model=model, positive="yes")
     assert res.status == "fail" and SAID not in res.summary
+
+
+def test_a_few_huge_values_hide_nothing():
+    """The RMSE of prices depends on a few houses, so it can miss that all others got harder."""
+
+    def houses(seed):
+        d = table(seed, amount=True, rows=2000)
+        return d.assign(y=np.exp(12 + 0.25 * d["y"]))
+
+    found = []
+    for seed in range(4):
+        train, now = houses(100 + seed), houses(seed)
+        model = RandomForestRegressor(30, random_state=0).fit(train[list("abcde")], train["y"])
+        mixed = np.random.default_rng(0).choice(len(now), len(now) // 5, replace=False)
+        wrong = now.copy()
+        wrong.loc[mixed, "y"] = np.random.default_rng(1).permutation(now.loc[mixed, "y"])
+        for d in (now, wrong):
+            found.append(vm.RegressionQuality().run(ds(d), ds(train), model=model).status)
+    assert found == ["warn", "fail"] * 4
