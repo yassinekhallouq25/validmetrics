@@ -36,8 +36,9 @@ def numbers(s: pd.Series) -> np.ndarray:
 
 
 def is_number(s: pd.Series) -> bool:
-    """Whether the column is stored as numbers. True and False are none."""
-    return pt.is_numeric_dtype(s) and not pt.is_bool_dtype(s)
+    """Whether the column is stored as numbers. True and False are none, and neither are complex
+    numbers, because a float would lose a part of them."""
+    return pt.is_numeric_dtype(s) and not pt.is_bool_dtype(s) and s.dtype.kind != "c"
 
 
 def is_yes_or_no(s: pd.Series) -> bool:

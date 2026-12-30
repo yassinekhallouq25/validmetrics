@@ -47,6 +47,10 @@ def with_columns(df: pd.DataFrame, new: dict) -> pd.DataFrame:
 def plain(s: pd.Series) -> Optional[pd.Series]:
     """Numbers stored as numbers, dates as dates, and texts without half characters. None when the
     column is plain already, or can't be."""
+    full = in_full(s)
+    if full is not s:
+        found = plain(full)
+        return full if found is None else found
     arrow = isinstance(s.dtype, getattr(pd, "ArrowDtype", ())) and s.dtype.kind not in "iufbU"
     if arrow:  # pandas can do little with its dates, decimals and lists
         import pyarrow
@@ -55,6 +59,12 @@ def plain(s: pd.Series) -> Optional[pd.Series]:
     of_python = s.dtype == object or getattr(s.dtype, "storage", "") == "python"
     found = _from_objects(s) if of_python else None
     return s if arrow and found is None else found
+
+
+def in_full(s: pd.Series) -> pd.Series:
+    """The same column, unless it holds complex numbers. Those with an imaginary part become texts:
+    no check has an order for them, and without that part, different ones would look the same."""
+    return _from_complex(s) if s.dtype.kind == "c" else s
 
 
 def _from_objects(s: pd.Series) -> Optional[pd.Series]:
@@ -72,6 +82,8 @@ def _as_numbers(s: pd.Series) -> Optional[pd.Series]:
     values = s[there].map(_whole).astype(object)
     whole = pt.infer_dtype(values) == "integer"
     values = pd.to_numeric(values).to_numpy()
+    if values.dtype.kind == "c":
+        return _from_complex(s)
     if values.dtype.kind not in ("iu" if whole else "iuf"):
         return None
     if there.all():
@@ -80,6 +92,18 @@ def _as_numbers(s: pd.Series) -> Optional[pd.Series]:
     if whole and np.abs(values.astype(float)).max(initial=0) >= EXACT:
         out = pd.array([pd.NA] * len(s), dtype="Int64" if values.dtype.kind == "i" else "UInt64")
     out[there] = values
+    return pd.Series(out, index=s.index)
+
+
+def _from_complex(s: pd.Series) -> pd.Series:
+    there = s.notna().to_numpy()
+    values = s[there].to_numpy(dtype=complex)
+    if not values.imag.any():  # they are plain numbers
+        out = np.full(len(s), np.nan)
+        out[there] = values.real
+    else:
+        out = np.full(len(s), None, dtype=object)
+        out[there] = [f"{v}" for v in values]
     return pd.Series(out, index=s.index)
 
 

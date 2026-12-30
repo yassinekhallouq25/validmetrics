@@ -190,3 +190,32 @@ def test_true_is_not_the_number_1(truth, number):
     res = vm.DuplicateColumns().run(df)
     assert (res.metrics["duplicate_columns"], res.metrics["equivalent_columns"]) == (1, 1)
     assert 'columns=["same"]' in res.fix
+
+
+@pytest.mark.filterwarnings("error:Casting complex")
+@pytest.mark.parametrize("as_objects", [False, True])
+def test_numbers_that_differ_in_their_imaginary_part_are_no_copies(as_objects):
+    """A float would make the same column of both, and the code would delete one of them."""
+    x = np.arange(100) % 3
+    df = pd.DataFrame({"a": x + 1j, "b": x + 2j, "c": np.arange(100)})
+    df = df.astype(object) if as_objects else df
+    res = vm.DuplicateColumns().run(df)
+    assert res.metrics["duplicate_columns"] == 0 and "drop" not in res.fix
+    assert res.metrics["equivalent_columns"] == 1
+    same = vm.DuplicateColumns().run(df.assign(b=df["a"]))
+    assert same.metrics["duplicate_columns"] == 1 and "drop" in same.fix
+
+
+def test_complex_numbers_without_an_imaginary_part_are_plain_ones():
+    x = pd.Series([1.5, np.nan, 3.0] * 40)
+    df = pd.DataFrame({"a": x, "b": x.astype(complex), "c": range(120)})
+    assert vm.DuplicateColumns().run(df).metrics["duplicate_columns"] == 1
+    assert (
+        vm.DuplicateRows().run(df.assign(c=0)).metrics
+        == vm.DuplicateRows().run(df.assign(b=x, c=0)).metrics
+    )
+
+
+def test_rows_that_differ_in_an_imaginary_part_are_no_repeats():
+    df = pd.DataFrame({"a": np.arange(100) * 1j, "b": 1.0})
+    assert vm.DuplicateRows().run(df).metrics["duplicate_rows"] == 0

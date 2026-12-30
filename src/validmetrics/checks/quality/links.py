@@ -11,6 +11,7 @@ import pandas as pd
 
 from ...calc.relations import associations
 from ...calc.rows import row_keys
+from ...calc.storage import in_full
 from ...calc.values import EXACT, changed_as_numbers, distinct, is_number
 from ...core import WARN, Condition, Coverage, Measured, Shown, eq
 from ...display import blocks as B
@@ -31,6 +32,7 @@ class _Coded(NamedTuple):
 
     @classmethod
     def of(cls, s: pd.Series) -> _Coded:
+        s = in_full(s)
         if not is_number(s) and s.dtype.kind != "M":
             s = cls._as_numbers(s)
         values = row_keys(s.to_frame()).to_numpy()
