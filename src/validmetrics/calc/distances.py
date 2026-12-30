@@ -69,6 +69,17 @@ def link_with_side(a, b) -> float:
 # ---- between values ----
 
 
+def _usual_range(a: np.ndarray, b: np.ndarray) -> tuple:
+    """Where all but a few absurd values lie. What a twentieth of one side has is not absurd,
+    however few rows that side has next to the other."""
+    lo, hi = np.quantile(np.concatenate([a, b]), [0.001, 0.999])
+    for side in (a, b):
+        few = (len(side) - 1) // 20
+        ends = np.partition(side, [few, len(side) - 1 - few])
+        lo, hi = min(lo, ends[few]), max(hi, ends[len(side) - 1 - few])
+    return lo, hi
+
+
 def in_spreads(distance: Callable) -> Callable:
     """Measure a distance in spreads of the reference, so that units don't matter. The largest
     numbers have to be near one (see ``near_one``), and counted from their middle when they are far
@@ -76,7 +87,7 @@ def in_spreads(distance: Callable) -> Callable:
 
     def measure(a, b):
         # A single absurd value would otherwise decide the result. The Outliers check reports those.
-        lo, hi = np.quantile(np.concatenate([a, b]), [0.001, 0.999])
+        lo, hi = _usual_range(a, b)
         a, b = np.clip(a, lo, hi), np.clip(b, lo, hi)
         if lo == hi:
             return 0.0

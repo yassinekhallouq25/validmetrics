@@ -297,3 +297,16 @@ def test_a_common_largest_value_is_not_mixed_with_the_next_one(method, sign):
     found = measure_drift(ref, cur, "num", method)
     assert found.drifted and found.score > 0.1
     assert measure_drift(ref, ref, "num", method).score == 0
+
+
+@pytest.mark.parametrize("method", ["auto", "wasserstein", "energy"])
+@pytest.mark.parametrize("changed", [100, 50, 30])
+def test_a_small_batch_counts_next_to_a_large_reference(method, changed):
+    """A column that is nearly always 0, and in this batch is often 50."""
+    ref = pd.Series(np.zeros(300_000))
+    ref[:60] = 50.0
+    cur = pd.Series(np.where(np.arange(100) < changed, 50.0, 0.0))
+    assert measure_drift(ref, cur, "num", method).drifted
+    assert measure_drift(cur, ref, "num", method).drifted
+    one = pd.Series(np.where(np.arange(100) < 1, 1e9, 0.0))  # one absurd value still says nothing
+    assert not measure_drift(ref, one, "num", method).drifted
