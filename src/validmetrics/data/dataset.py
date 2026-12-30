@@ -77,7 +77,7 @@ class Dataset:
         self.task = task
         self.name = name
 
-        roles = [c for _, c in self._roles()]
+        roles = self.role_columns
         self.features = (
             [c for c in df.columns if c not in roles] if features is None else as_names(features)
         )
@@ -93,6 +93,11 @@ class Dataset:
     def proba_columns(self) -> list:
         """The columns with probabilities, however ``proba`` names them."""
         return as_names(self.proba.values() if isinstance(self.proba, dict) else self.proba)
+
+    @property
+    def role_columns(self) -> list:
+        """The columns that are no features by default: the label, the ID and so on."""
+        return [c for _, c in self._roles()]
 
     def _roles(self) -> list:
         """(role, column) for each column that is no feature. The answers come first."""

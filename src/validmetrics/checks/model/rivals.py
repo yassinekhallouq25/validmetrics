@@ -21,7 +21,7 @@ from ...calc.scores import (
     regression_scores,
     rmse,
 )
-from ...calc.values import near_one
+from ...calc.values import counted_back, near_one
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, finite_or_none, gte
 from ...display import blocks as B
 from ...errors import Unavailable, lacking
@@ -140,7 +140,7 @@ class BaselineComparison(ModelCheck):
             scores = classification_scores(fixed, ctx.classes, chances, ctx.seed)
             scores = {k: v for k, v in scores.items() if "." not in k}  # not those of each class
         else:
-            scores = regression_scores(Scored(s.y, guess, None))
+            scores = regression_scores(Scored(s.y, guess, None, s.start))
         same = ("mape_coverage", "mape_excluded_rows")  # as those of any other model
         return {f"constant.{k}": v for k, v in scores.items() if k not in same}
 
@@ -213,7 +213,7 @@ class ModelComparison(ModelCheck):
                 gaps = plural(int((~there).sum()), "row")
                 broken[name] = f"no {'prediction' if classify else 'finite number'} for {gaps}"
 
-        score, score_rows = self._scorers(y, answers, classify)
+        score, score_rows = self._scorers(y, answers, classify, ctx.target.start)
         scores = {
             k: by_your_function(score, (y, p), f"The score of the model {k!r}")
             for k, p in answers.items()
@@ -267,14 +267,22 @@ class ModelComparison(ModelCheck):
         known = draws[np.isfinite(draws)]
         return list(np.quantile(known, [0.025, 0.975])) if len(known) else [np.nan, np.nan]
 
-    def _scorers(self, y, answers: dict, classify: bool) -> tuple:
-        """(score of all rows, score of one model on some rows)."""
+    def _scorers(self, y, answers: dict, classify: bool, start: int) -> tuple:
+        """(score of all rows, score of one model on some rows).
+
+        start: see ``Target.start``. Your own function gets the numbers as they are
+        """
         if classify and self.scorer is None:
             # Repeated hundreds of times, so F1 is computed on integer codes.
             known, *coded, k = codes(y, *answers.values())
             coded = dict(zip(answers, coded))
             return f1, lambda name, i: fast_f1(known[i], coded[name][i], k)
         score = self.scorer or (lambda t, p: -rmse(t, p))
+        if self.scorer and start:
+
+            def score(t, p):
+                return self.scorer(counted_back(t, start), counted_back(p, start))
+
         return score, lambda name, i: score(y[i], answers[name][i])
 
     def _resample(self, names: list, size: int, score_rows: Callable, seed: int) -> dict:

@@ -17,7 +17,7 @@ from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...snippets import replacing
 from ...wording import MAY_DIFFER, fmt_value, says
-from .base import DriftCheck
+from .base import SIDES, DriftCheck
 
 
 class _New(NamedTuple):
@@ -70,7 +70,7 @@ class NewCategories(DriftCheck):
             raise Unavailable("Needs a categorical feature")
         columns, gone, left_out = [], [], {}
         for c in cols:
-            sides = [with_places(ds.df[c]) for ds in (ctx.reference, ctx.current)]
+            sides = [with_places(ctx.frames.of(side)[c]) for side in SIDES]
             old, now = (pd.Series(as_str(s), index=s.index, dtype=object) for s in sides)
             if now.empty:
                 left_out[c] = "no values in the current data"

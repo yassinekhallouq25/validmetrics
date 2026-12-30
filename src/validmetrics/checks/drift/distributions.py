@@ -8,7 +8,7 @@ from typing import NamedTuple, Optional
 import pandas as pd
 
 from ...calc.counts import histogram
-from ...calc.describe import statistics
+from ...calc.describe import move_of_average, statistics
 from ...calc.drift import Drift, class_change, measure_drift
 from ...calc.kinds import CAT, DATE, NUM
 from ...calc.values import as_str
@@ -304,10 +304,9 @@ class StatisticsChange(StatisticsCheck, DriftCheck):
             metrics.update({f"{k}.{c}": v for k, v in here.items()})
             metrics.update({f"reference_{k}.{c}": v for k, v in before.items()})
             if "mean" in here and "mean" in before:
-                move = 0.0
-                if not math.isclose(here["mean"], before["mean"], rel_tol=1e-12):
-                    far = here["mean"] - before["mean"]
-                    move = far / before["std"] if before["std"] else None
+                move = move_of_average(old[c], now[c])
+                if move:
+                    move = move / before["std"] if before["std"] else None
                 metrics[f"mean_shift.{c}"] = None if move is None else abs(move)
                 spreads = before["std"], here["std"]
                 averages.append(_Average(str(c), before["mean"], here["mean"], move, *spreads))

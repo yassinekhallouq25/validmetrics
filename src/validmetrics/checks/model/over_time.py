@@ -95,7 +95,9 @@ class QualityOverTime(ModelCheck):
             periods=starts,
             weakest=starts[lowest],
             before=before,
-            averages={name: average(v[dated]) for name, v in both.items()},
+            averages={
+                name: [[k, v + s.start] for k, v in average(v[dated])] for name, v in both.items()
+            },
             no_date=int((~dated).sum()),
         )
 

@@ -150,3 +150,19 @@ def test_dates_that_are_centuries_apart():
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # such as one about a chart that failed
         assert vm.drift_suite().run(data, data).features["g"]["time"]
+
+
+@pytest.mark.parametrize("dtype", ["int64", "Int64", "uint64"])
+def test_whole_numbers_keep_their_last_nanosecond(dtype):
+    start = pd.Timestamp("2026-03-08").value
+    t = pd.Series(start + np.arange(200), index=[7] * 200).astype(dtype)
+    when = timestamps(t)
+    assert when.index.equals(t.index)
+    assert list(when) == list(pd.to_datetime(start + np.arange(200), utc=True))
+    if dtype == "Int64":
+        t = t.reset_index(drop=True)
+        t[3] = pd.NA
+        assert timestamps(t).isna().tolist() == [k == 3 for k in range(200)]
+    old, now = (pd.DataFrame({"x": range(100), "t": t.iloc[k : k + 100]}) for k in (0, 100))
+    res = vm.DateOverlap().run(*(vm.Dataset(df, datetime="t") for df in (now, old)))
+    assert res.status == "pass" and res.metrics == {"earlier_share": 0, "shared_share": 0}

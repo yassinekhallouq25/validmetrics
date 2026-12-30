@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 from pandas.api import types as pt
 
-from .values import finite, near_one, tally
+from .values import counted_from, from_the_smallest, long_start, near_one, tally
 
 
 def statistics(s: pd.Series, quantiles=()) -> dict:
@@ -21,20 +23,41 @@ def statistics(s: pd.Series, quantiles=()) -> dict:
     }
     if not pt.is_numeric_dtype(s) or pt.is_bool_dtype(s):
         return out
-    v = finite(s)
+    start = long_start(s)
+    v = counted_from(s, start)
+    v = v[np.isfinite(v)]
     if len(v):
         (near,), power = near_one(v)
         spread = near.std(ddof=1) if v.min() < v.max() else 0.0  # no 1e-17 by rounding
         out.update(
-            mean=float(np.ldexp(near.mean(), power)),
+            mean=float(_plus(start, np.ldexp(near.mean(), power))),
             std=float(np.ldexp(spread, power)),
-            min=float(v.min()),
-            max=float(v.max()),
-            sum=float(v.sum()),
-            median=float(np.median(v)),
+            min=_plus(start, v.min()),
+            max=_plus(start, v.max()),
+            sum=float(_plus(start * len(v), v.sum())),
+            median=_plus(start, np.median(v)),
         )
-        out.update(zip(quantile_names(quantiles), map(float, np.quantile(v, quantiles))))
+        ends = (_plus(start, q) for q in np.quantile(v, quantiles))
+        out.update(zip(quantile_names(quantiles), ends))
     return out
+
+
+def _plus(start: int, v: float):
+    """A number that was counted from ``start``. A long whole one keeps all of its digits."""
+    v = float(v)
+    if not start:
+        return v
+    return start + int(v) if v.is_integer() else start + v
+
+
+def move_of_average(before: pd.Series, now: pd.Series) -> float:
+    """How far the average of a column of numbers moved, and 0 when that is only rounding."""
+    (a, b), power = near_one(*from_the_smallest(before, now))
+    span = np.ptp(np.concatenate([a, b]))
+    old, new = float(a.mean()), float(b.mean())
+    if math.isclose(old, new, rel_tol=1e-12, abs_tol=1e-12 * span):
+        return 0.0
+    return float(np.ldexp(new - old, power))
 
 
 def quantile_names(quantiles) -> list:

@@ -208,7 +208,7 @@ class TrainingCurve(ModelCheck):
             # Allow two rounding steps per observation. One large target must never
             # hide errors on smaller rows or turn a measurable decline into a perfect fit.
             if score and not classify:
-                target = np.asarray(y, dtype=float)
+                target = np.asarray(y, dtype=float) + ctx.target.start
                 noise = 2 * np.abs(target - np.nextafter(target, 0.0))
                 if np.all(np.abs(p - y) <= noise):
                     score = 0.0

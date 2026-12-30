@@ -15,7 +15,7 @@ from ..errors import Unavailable
 from .distances import cramers_v
 from .encode import Unit, encode
 from .kinds import NUM
-from .values import as_str, categories, numbers
+from .values import as_str, categories, counted_from, long_start, numbers
 
 REST = "\ue000rest\ue000"  # stands for all rare categories. No text of yours is that
 
@@ -33,7 +33,8 @@ def associations(df: pd.DataFrame, kinds: dict, pairs: Optional[Sequence] = None
     size = df.shape[1]
     pairs = [(i, j) for i in range(size) for j in range(i)] if pairs is None else pairs
     used = {k: df.iloc[:, k] for k in sorted({int(k) for pair in pairs for k in pair})}
-    nums = {k: pd.Series(numbers(s)) for k, s in used.items() if kinds[s.name] == NUM}
+    nums = {k: s for k, s in used.items() if kinds[s.name] == NUM}
+    nums = {k: pd.Series(counted_from(s, long_start(s))) for k, s in nums.items()}
     codes = {k: _codes(s) for k, s in used.items() if k not in nums}
     ranks = {k: s.rank().to_numpy() for k, s in nums.items()}
     both = pd.DataFrame(nums).corr(method="spearman", min_periods=20) if nums else None
@@ -130,7 +131,8 @@ def column_power(X: pd.DataFrame, label: pd.Series, kinds: dict, task: str, seed
         tree, judge = DecisionTreeClassifier(class_weight="balanced", **size), _recall_beyond_chance
         folds = StratifiedKFold
     else:
-        y = label.to_numpy(dtype=float)
+        start = long_start(label)
+        y = counted_from(label, start) if start else label.to_numpy(dtype=float)
         y = Unit.of(y).put(y)
         if len(y) < 30:
             raise Unavailable("Needs at least 30 labelled rows")

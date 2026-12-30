@@ -9,7 +9,7 @@ from typing import Any, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from ..calc.storage import alike, like_known, with_columns
+from ..calc.storage import alike, with_columns, yes_as_one
 from ..errors import Unavailable
 from ..wording import Names
 from .dataset import Dataset
@@ -200,16 +200,21 @@ class Context:
 
 
 def _stored_alike(current: Dataset, reference: Dataset) -> tuple:
-    """Both datasets, with the same value stored the same way on both sides."""
+    """Both datasets, with the same value stored the same way on both sides.
+
+    What is scored, or tells rows apart, keeps every digit. Otherwise a reference could change how
+    good the current predictions are, or which IDs there are. Only True becomes 1 there.
+    """
     now, old = current.df, reference.df
-    pairs = {c: c for c in now.columns if c in old.columns}
-    roles = ((getattr(ds, role) for ds in (current, reference)) for role in ("label", "prediction"))
-    pairs.update((c, d) for c, d in roles if c is not None and d is not None)
-    ours = {c: alike(now[c], old[d]) for c, d in pairs.items()}
-    theirs = {d: alike(old[d], now[c]) for c, d in pairs.items()}
-    for c, d in pairs.items():
-        if ours[c] is None and theirs[d] is None:
-            ours[c] = like_known(now[c], old[d])
+    exact = {*current.role_columns, *reference.role_columns}
+    ours, theirs = {}, {}
+    for c in now.columns:
+        if c in old.columns and c not in exact:
+            ours[c], theirs[c] = alike(now[c], old[c]), alike(old[c], now[c])
+    for role in ("label", "prediction"):
+        c, d = getattr(current, role), getattr(reference, role)
+        if c is not None and d is not None:
+            ours[c], theirs[d] = yes_as_one(now[c], old[d]), yes_as_one(old[d], now[c])
     return (
         current.with_df(with_columns(now, ours), current.given),
         reference.with_df(with_columns(old, theirs), reference.given),

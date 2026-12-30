@@ -12,7 +12,15 @@ from pandas.api.types import is_list_like
 from sklearn.base import is_regressor
 
 from ..calc.storage import plain
-from ..calc.values import as_str, distinct, has_decimals, in_order, is_number, numbers
+from ..calc.values import (
+    as_str,
+    counted_from,
+    distinct,
+    has_decimals,
+    in_order,
+    is_number,
+    long_start,
+)
 from . import mixups
 from .dataset import Dataset
 
@@ -26,6 +34,8 @@ class Target:
     doubts:  sentences for the reader, such as when the task is only a guess
     classes: their names as strings, with the positive one last when there are two. When the model
              tells which ones it has learned, only those, because a label can hold others
+    start:   what ``comparable`` takes away from amounts. It is 0, but for whole numbers so long
+             that a float would lose their last digits, and with them small errors
     """
 
     def __init__(self, sides: Dict[str, Dataset], model: Any = None, positive=None):
@@ -36,11 +46,14 @@ class Target:
         self._sides, self._model, self._positive = list(sides.values()), model, positive
         self._labels, self._predictions = self._values("label"), self._values("prediction")
         self.doubts: list = []
+        self.start = 0
         self.task = self._infer_task()
         if self.task == "classification":
             self.doubts += filter(None, map(mixups.about_one_class_twice, self._labels))
         elif self.task == "regression":
             self.doubts += mixups.about_odd_amounts(sides)
+            self.start = long_start(*map(_read, self._labels or self._predictions))
+            self.doubts += filter(None, map(mixups.about_long_amounts, self._labels))
 
     def _values(self, role: str) -> list:
         """What this column holds in each dataset. A new batch often has no labels yet."""
@@ -116,10 +129,11 @@ class Target:
     # ---- labels and predictions in one form ----
 
     def comparable(self, values) -> np.ndarray:
-        """Labels or predictions: classes as strings, or numbers."""
+        """Labels or predictions: classes as strings, or numbers less ``start``."""
         if self.task == "classification":
             return self.named(np.ravel(values))
-        return numbers(pd.Series(np.ravel(values)))
+        s = values if isinstance(values, pd.Series) else pd.Series(np.ravel(values))
+        return counted_from(s, self.start)
 
     def usable(self, labels: pd.Series) -> np.ndarray:
         """True for each label that can be used. An amount has to be a finite number."""
@@ -209,6 +223,11 @@ def classes_of(model: Any) -> Any:
     empty list of them."""
     own = getattr(model, "classes_", None)
     return None if own is None or not len(own) else own
+
+
+def _read(s: pd.Series) -> pd.Series:
+    """Amounts as numbers, also when they came as text."""
+    return s if is_number(s) else pd.to_numeric(s, errors="coerce")
 
 
 def _names(columns: list) -> set:

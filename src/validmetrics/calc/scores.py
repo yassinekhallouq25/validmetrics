@@ -7,7 +7,7 @@ from typing import Callable, NamedTuple, Optional
 import numpy as np
 from sklearn import metrics as M
 
-from .values import in_order, near_one, number_or_none
+from .values import counted_back, in_order, near_one, number_or_none
 
 
 class Scored(NamedTuple):
@@ -16,6 +16,11 @@ class Scored(NamedTuple):
     y: np.ndarray
     pred: np.ndarray
     proba: Optional[np.ndarray]  # one column per class, with gaps in the rows that have none
+    start: int = 0  # what was taken away from long whole numbers (see ``Target.start``)
+
+    def as_given(self) -> tuple:
+        """(true values, predictions) as they are in the data, to show or to pass on."""
+        return counted_back(self.y, self.start), counted_back(self.pred, self.start)
 
 
 class Chances(NamedTuple):
@@ -142,7 +147,7 @@ def classification_scores(
             known = i is not None and (score == "precision" or held[i])
             out[f"{score}.{c}"] = values[i] if known else None
     out["noise.f1"] = f1_noise(y, p, seed)
-    return {**_floats(out), **_yours(scorers, for_scorers(s))}
+    return {**_floats(out), **_yours(scorers, for_scorers(s)[:3])}
 
 
 def for_scorers(s: Scored) -> Scored:
@@ -150,7 +155,9 @@ def for_scorers(s: Scored) -> Scored:
     if s.proba is None:
         return s
     sure = np.isfinite(s.proba).all(axis=1)
-    return Scored(*(v[sure] for v in s)) if sure.any() else s._replace(proba=None)
+    if not sure.any():
+        return s._replace(proba=None)
+    return s._replace(y=s.y[sure], pred=s.pred[sure], proba=s.proba[sure])
 
 
 def _of_each_class(y: np.ndarray, classes: list) -> np.ndarray:
@@ -211,7 +218,8 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
     """scorers: extra metrics by name, as functions of (true, predicted)."""
     (y, pred), power = near_one(s.y, s.pred)  # so that no square leaves the range of a float
     err = pred - y
-    size, some = np.abs(err), s.y != 0
+    actual = s.y + float(s.start)
+    size, some = np.abs(err), actual != 0
 
     def back(v):
         return np.ldexp(v, power)
@@ -225,7 +233,7 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         # exploding.
         "mape_coverage": some.mean(),
         "mape_excluded_rows": (~some).sum(),
-        "mape": np.abs((s.pred - s.y)[some] / s.y[some]).mean() if some.any() else None,
+        "mape": np.abs((s.pred - s.y)[some] / actual[some]).mean() if some.any() else None,
         "r2": M.r2_score(y, pred) if len(y) > 1 else None,
         "bias": back(err.mean()),
     }
@@ -234,7 +242,7 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         out["noise.mae"] = back(size.std(ddof=1) / root)
         spread = (err**2).std(ddof=1) / root
         out["noise.rmse"] = back(spread / (2 * rmse(y, pred))) if out["rmse"] else 0.0
-    return {**_floats(out), **_yours(scorers, (s.y, s.pred))}
+    return {**_floats(out), **_yours(scorers, s.as_given())}
 
 
 def _yours(scorers: Optional[dict], rows: tuple) -> dict:

@@ -71,13 +71,16 @@ def link_with_side(a, b) -> float:
 
 def in_spreads(distance: Callable) -> Callable:
     """Measure a distance in spreads of the reference, so that units don't matter. The largest
-    numbers have to be near one (see ``near_one``)."""
-    noise = 1e-12  # a smaller spread is only rounding, as in shares that add up to 1
+    numbers have to be near one (see ``near_one``), and counted from their middle when they are far
+    from zero (see ``from_the_smallest``)."""
 
     def measure(a, b):
         # A single absurd value would otherwise decide the result. The Outliers check reports those.
         lo, hi = np.quantile(np.concatenate([a, b]), [0.001, 0.999])
         a, b = np.clip(a, lo, hi), np.clip(b, lo, hi)
+        if lo == hi:
+            return 0.0
+        noise = 1e-12 * (hi - lo)  # a smaller spread is only rounding
         spread = next((s for s in map(np.std, (a, b)) if s > noise), 0.0)
         if spread:
             return float(distance(a / spread, b / spread))

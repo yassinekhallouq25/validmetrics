@@ -112,3 +112,13 @@ def test_the_last_digit_of_a_number_says_nothing():
     many = pd.Series(np.random.default_rng(0).random(5000))
     assert like_known(many + 1e-14, many) is None  # no list of categories
     assert like_known(ours, pd.Series([np.nan, np.nan])) is None
+
+
+def test_nearly_the_same_is_a_step_of_rounding_and_no_more():
+    known = pd.Series([1e12, 1e12 + 4])
+    for by in (0.5, 0.01):
+        assert like_known(known + by, known) is None
+    assert like_known(pd.Series([1e12 + 0.0001]), known).tolist() == [1e12]
+    assert like_known(pd.Series([1e15 + 0.5]), pd.Series([1e15])) is None  # that is a half
+    close = pd.Series([1.0, 1 + 2**-50])  # they tell such numbers apart themselves
+    assert like_known(pd.Series([1 + 2**-51]), close) is None

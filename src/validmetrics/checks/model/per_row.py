@@ -43,7 +43,7 @@ def each_row(ctx, cost: Optional[Callable], which: str = "current") -> np.ndarra
     if cost is None:
         return (s.y == s.pred).astype(float) if classify else np.abs(s.pred - s.y)
     table = ctx.side(which).given[ctx.predictions.kept(which)]
-    true, said = (_as_labelled(ctx, v) if classify else v for v in (s.y, s.pred))
+    true, said = (_as_labelled(ctx, v) if classify else v for v in s.as_given())
     each = np.asarray(cost(true, said, table), dtype=float)
     wanted = "cost must return one number for each row"
     if each.shape != true.shape:

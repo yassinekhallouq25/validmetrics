@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from itertools import chain, count
 from typing import Any, Optional
 
 import pandas as pd
 
 from ..calc.kinds import CAT, NUM, TEXT, infer_kind
+from ..calc.storage import like_known
 from ..calc.text import describe_text
 from ..errors import Unavailable
 
 
 class Frames:
-    """The features of both datasets as numbers and categories. Dates are left out."""
+    """The features of both datasets as numbers and categories. Dates are left out.
+
+    A number of the current data that is only a rounding step away from one of the reference counts
+    as that one, so that it is no drift and no new category.
+    """
 
     def __init__(self, sides: dict, kinds: dict, texts: Optional[dict] = None):
         """sides: {"current": Dataset}, and "reference" when there is one
@@ -34,12 +40,36 @@ class Frames:
             for c in ds.features:
                 kind = self._feature_kinds.get(c)
                 if kind in (NUM, CAT):
-                    parts.append(ds.df[[c]])
+                    parts.append(self._as_known(which, c))
                 elif kind == TEXT:
                     parts.append(self._described(which, c))
             empty = pd.DataFrame(index=ds.df.index)
             self._tables[which] = pd.concat(parts, axis=1) if parts else empty
         return self._tables[which]
+
+    def _as_known(self, which: str, column) -> pd.DataFrame:
+        """One column as it is, but for steps of rounding away from the reference."""
+        s, known = self._sides[which].df[column], self._sides.get("reference")
+        if which == "current" and known is not None and column in known.df:
+            near = like_known(s, known.df[column])
+            s = s if near is None else near
+        return s.to_frame(column)
+
+    @property
+    def prefixes(self) -> dict:
+        """{text feature: how the names of the numbers that describe it start}, such as 'note: '
+        for 'note: length'. When you have columns that start like this, it is 'note: text ', and
+        then 'note: text 2 ' and so on. So none of these names is ever that of a column of yours,
+        or of a number about another text."""
+        if self._prefixes is None:
+            yours, self._prefixes = {str(c) for ds in self._sides.values() for c in ds.df}, {}
+            for column in (c for c, kind in self._feature_kinds.items() if kind == TEXT):
+                tries = chain(["", "text "], (f"text {k} " for k in count(2)))
+                starts = (f"{column}: {more}" for more in tries)
+                self._prefixes[column] = next(
+                    start for start in starts if not any(c.startswith(start) for c in yours)
+                )
+        return self._prefixes
 
     def _described(self, which: str, column) -> pd.DataFrame:
         """The numbers that describe a text column, such as 'note: length'. When you have columns

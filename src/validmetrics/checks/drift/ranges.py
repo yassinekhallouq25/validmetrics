@@ -7,8 +7,7 @@ from scipy import stats as sps
 
 from ...calc.kinds import NUM
 from ...calc.ranges import plausible_range
-from ...calc.storage import noise
-from ...calc.values import finite, numbers
+from ...calc.values import counted_from, float_type, long_start, rounding
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display.examples import Rows
 from ...errors import Unavailable
@@ -52,14 +51,17 @@ class OutOfRange(DriftCheck):
         outside, odd = [], []  # odd: the columns where chance doesn't explain it
         cells, behind, left_out = {}, {}, {}
         for c in cols:
-            old, now = finite(ctx.reference.df[c]), numbers(ctx.current.df[c])
+            sides = ctx.reference.df[c], ctx.current.df[c]
+            start = long_start(*sides)
+            old, now = (counted_from(s, start) for s in sides)
+            old = old[np.isfinite(old)]
             size = int(np.isfinite(now).sum())
             if len(old) < self.FEW or not size:
                 few = f"fewer than {self.FEW} values in the reference"
                 left_out[c] = few if size else "no values in the current data"
                 continue
             lo, hi = old.min(), old.max()
-            room = noise(ctx.reference.df[c]) * max(abs(lo), abs(hi))  # 100.00000000000001 is 100
+            room = max(rounding([lo, hi], float_type(sides[0])))  # 100.00000000000001 is 100
             hit = (now < lo - room) | (now > hi + room)
             if not hit.any():
                 continue
@@ -68,7 +70,7 @@ class OutOfRange(DriftCheck):
             # A few values fall outside any finite sample's range. For unchanged data, how many do
             # follows a beta-binomial distribution, whatever the shape of the data.
             luck = sps.betabinom.sf(hit.sum() - 1, size, 2, len(old) - 1) >= 0.01 / len(cols)
-            outside.append(Outside.of(c, now, hit, far, lo, hi))
+            outside.append(Outside.of(c, now + start, hit, far, lo + start, hi + start))
             cells[c] = hit
             if far.any() or not luck:
                 odd.append(outside[-1])

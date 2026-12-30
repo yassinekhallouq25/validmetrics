@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .kinds import NUM
-from .values import categories, numbers
+from .values import categories, counted_from, long_start
 
 LARGEST = 1e37  # scikit-learn calculates trees in 32 bits, which end soon after
 
@@ -46,9 +46,11 @@ class Unit(NamedTuple):
 def for_trees(s: pd.Series) -> tuple:
     """(the numbers of a column as a tree gets them, their unit). A placeholder such as 1.8e308 is
     only a very large one."""
-    v = numbers(s)
+    start = long_start(s)
+    v = counted_from(s, start)
     unit = Unit.of(v)
-    return np.clip(unit.put(v), -LARGEST, LARGEST), unit
+    coded = np.clip(unit.put(v), -LARGEST, LARGEST)
+    return coded, unit._replace(start=unit.start + start)
 
 
 def encode(df: pd.DataFrame, kinds: dict, gaps_apart: bool = False) -> pd.DataFrame:

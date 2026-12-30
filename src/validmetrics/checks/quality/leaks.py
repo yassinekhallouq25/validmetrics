@@ -144,7 +144,9 @@ class IdentifierLeakage(DataCheck):
             s = ds.df[ds.index]
             if not pt.is_numeric_dtype(s):
                 s = s.astype(object).map(lambda v: re.sub(r"\D", "", str(v))[-15:])
-            out[str(ds.index)] = pd.to_numeric(s, errors="coerce").astype(float)
+            ids = pd.to_numeric(s, errors="coerce")
+            # A float has no room for the last digits of a long ID, which can be what tells.
+            out[str(ds.index)] = ids if ids.dtype.kind in "iu" else ids.astype(float)
         if ds.datetime is not None:
             when = out[str(ds.datetime)] = seconds(ds.df[ds.datetime])
             if abs(when.corr(out[POSITION], method="spearman")) > 0.99:

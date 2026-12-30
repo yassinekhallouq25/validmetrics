@@ -66,16 +66,100 @@ def finite(s: pd.Series) -> np.ndarray:
     return v[np.isfinite(v)]
 
 
+def float_type(s: pd.Series) -> Optional[np.dtype]:
+    """How a column stores its decimals, or None when it holds whole numbers or no numbers."""
+    stored = getattr(s.dtype, "numpy_dtype", s.dtype)
+    return stored if isinstance(stored, np.dtype) and stored.kind == "f" else None
+
+
+def rounding(level: Any, stored: Optional[np.dtype], steps: int = 4) -> np.ndarray:
+    """How far two decimals of this size can be apart and still say the same thing: a few of the
+    steps from one float to the next. 0.1 + 0.2 is one step above 0.3.
+
+    It is 0 for whole numbers, and where it would be half of one or more. Such a difference is real.
+    """
+    if stored is None:
+        return np.zeros(np.shape(level))
+    with np.errstate(over="ignore", invalid="ignore"):
+        room = steps * np.spacing(np.abs(np.asarray(level)).astype(stored)).astype(float)
+    return np.where(room < 0.5, room, 0.0)
+
+
+def long_start(*columns: pd.Series) -> int:
+    """Where to count from, so that no digit of long whole numbers gets lost: the smallest of them.
+    It is 0 when a float has room for all, which is nearly always."""
+    whole = [s.dropna() for s in columns if s.dtype.kind in "iu"]
+    ends = [(int(s.min()), int(s.max())) for s in whole if len(s)]
+    if not any(max(-low, high) >= EXACT for low, high in ends):
+        return 0
+    return min(low for low, _ in ends)
+
+
+def counted_from(s: pd.Series, start: int) -> np.ndarray:
+    """Like ``numbers``, but less ``start``, taken away before anything is rounded."""
+    if not start:
+        return numbers(s)
+    there = s.notna().to_numpy()
+    known = s[there] if is_number(s) else pd.to_numeric(s[there], errors="coerce")
+    out = np.full(len(s), np.nan)
+    if known.dtype.kind in "iu":
+        out[there] = (known.astype(object).to_numpy() - start).astype(float)
+    else:
+        near = float(start)
+        out[there] = (numbers(known) - near) - float(start - int(near))
+    return out
+
+
+def counted_back(v: np.ndarray, start: int) -> Any:
+    """The numbers that ``counted_from`` was given: whole ones, when all of them were."""
+    if not start:
+        return v
+    there = np.isfinite(v)
+    if not (v[there] == np.round(v[there])).all():
+        return v + float(start)
+    values = [int(x) + start for x in v[there]]
+    large = max(values, default=0) >= 2**63
+    if there.all():
+        return np.array(values, dtype="uint64" if large else "int64")
+    out = pd.Series(pd.NA, index=range(len(v)), dtype="UInt64" if large else "Int64")
+    out[there] = values
+    return out.array
+
+
 def from_the_smallest(*columns: pd.Series) -> list:
     """The finite numbers of some columns. Whole ones are counted from the smallest of all, because
-    long IDs only differ in digits for which a float has no room."""
+    long IDs only differ in digits for which a float has no room. Others are counted from their
+    middle where they are close together and far from zero, such as seconds since 1970."""
     if all(s.dtype.kind in "iu" for s in columns):
         known = [s.dropna() for s in columns]
         start, end = min(int(s.min()) for s in known), max(int(s.max()) for s in known)
         if end - start < EXACT:
             form = np.dtype("int64" if start < 0 else "uint64")
             return [(s.to_numpy(dtype=form) - form.type(start)).astype(float) for s in known]
-    return [finite(s) for s in columns]
+    start = long_start(*columns)
+    if start:
+        found = [counted_from(s, start) for s in columns]
+        return [v[np.isfinite(v)] for v in found]
+    return _from_the_middle(columns)
+
+
+def _from_the_middle(columns: Sequence) -> list:
+    """The finite numbers, less their median when it is far larger than what they differ by. What
+    is only rounding is gone then, and what is more than that can be measured."""
+    found = [finite(s) for s in columns]
+    every = np.concatenate(found)
+    if not len(every):
+        return found
+    low, middle, high = np.quantile(every, [0.25, 0.5, 0.75])
+    if not abs(middle) > 1e3 * (high - low):
+        return found
+    away = [v - middle for v in found]
+    if not all(np.isfinite(v).all() for v in away):
+        return found
+    if (every == np.round(every)).all():
+        return away
+    step = 2 * max(float(rounding(middle, float_type(s), 16)) for s in columns)
+    return [np.round(v / step) * step for v in away] if step else away
 
 
 def near_one(*samples: np.ndarray) -> tuple:
@@ -152,6 +236,17 @@ def _number_key(text: str) -> str:
     sign, digits, exponent = number.as_tuple()
     coefficient = "".join(map(str, digits)).rstrip("0")
     return f"{'-' if sign else ''}{coefficient}e{exponent + len(digits) - len(coefficient)}"
+
+
+def changed_as_numbers(s: pd.Series, now: pd.Series) -> pd.Series:
+    """True for each value that says something else after a column became numbers, such as a long
+    one that was rounded, or the code 007.
+
+    now: the column as numbers. A value that is a gap there is not looked at
+    """
+    here = now.notna()
+    before, after = names_of_numbers(s[here]), names_of_numbers(now[here])
+    return (before != after).reindex(s.index, fill_value=False)
 
 
 def names_of_numbers(s: pd.Series) -> pd.Series:

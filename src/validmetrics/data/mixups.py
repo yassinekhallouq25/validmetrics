@@ -10,8 +10,10 @@ from typing import Sequence
 
 import numpy as np
 import pandas as pd
+from pandas.api import types as pt
 
 from ..calc.values import (
+    EXACT,
     as_str,
     has_decimals,
     in_order,
@@ -198,6 +200,23 @@ def about_numbers_as_text(labels: pd.Series) -> str:
     return (
         f"{labels.name!r} holds numbers as text{such}, which are taken as {classes:,} classes. If "
         'they are amounts, say task="regression". With task="classification", this note goes away.'
+    )
+
+
+def about_long_amounts(labels: pd.Series) -> str:
+    """What to say when whole numbers are so long and so far apart that no score can be exact."""
+    v = pd.to_numeric(labels, errors="coerce")
+    if v.dtype.kind in "iu":
+        lost = max(abs(int(v.min())), abs(int(v.max()))) >= EXACT
+        lost &= int(v.max()) - int(v.min()) >= EXACT
+    else:  # those that are too large for any type are Python objects
+        lost = labels.dtype == object and pt.infer_dtype(labels, skipna=True) == "integer"
+        lost = lost and max(map(abs, labels.dropna())) >= EXACT
+    if not lost:
+        return ""
+    return (
+        f"{labels.name!r} holds whole numbers beyond 2**53 that are too far apart, or too large, "
+        "to score exactly. Errors in their last digits can count as none."
     )
 
 

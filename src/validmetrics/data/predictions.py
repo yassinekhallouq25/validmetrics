@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..calc.scores import Chances, Scored
-from ..calc.values import in_order
+from ..calc.values import counted_back, in_order
 from ..errors import Unavailable, lacking
 from ..wording import some
 from . import mixups
@@ -60,7 +60,8 @@ class Predictions:
     def raw(self, which: str = "current") -> tuple:
         """(predictions, probabilities or None) for every row, labelled or not. Where there is no
         prediction, that is None for classes and nan for amounts."""
-        return self._every_row(which)[:2]
+        pred, proba, _ = self._every_row(which)
+        return counted_back(pred, self._target.start), proba
 
     def there(self, which: str = "current") -> np.ndarray:
         """True for each row that has a prediction."""
@@ -84,7 +85,8 @@ class Predictions:
             keep = known & there
             if not keep.any():
                 raise Unavailable("No rows have both a label and a prediction")
-            scored = Scored(y[keep], pred[keep], None if proba is None else proba[keep])
+            some = None if proba is None else proba[keep]
+            scored = Scored(y[keep], pred[keep], some, self._target.start)
             self._scored[which] = scored, keep
         return self._scored[which][0]
 
@@ -155,7 +157,8 @@ class Predictions:
             if self.threshold is not None:
                 said, made_from = self._decided(proba), proba
             elif ds.prediction is not None:
-                said = ds.df[ds.prediction].to_numpy()
+                stored = ds.df[ds.prediction]  # numpy would make floats of whole numbers and gaps
+                said = (stored.astype(object) if self._target.start else stored).to_numpy()
             elif self._model is not None:
                 said = self._said_by_model(table)
             else:

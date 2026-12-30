@@ -61,7 +61,8 @@ def true_and_predicted(ctx) -> dict:
     """What to show beside a row to see how the model did there."""
     s, size = ctx.predictions.scored(), len(ctx.current)
     places = np.flatnonzero(ctx.predictions.kept())
-    return {"True": spread_out(s.y, places, size), "Predicted": spread_out(s.pred, places, size)}
+    true, said = s.as_given()
+    return {"True": spread_out(true, places, size), "Predicted": spread_out(said, places, size)}
 
 
 def of_few_rows(noise: float, rows: int, other: float) -> float:

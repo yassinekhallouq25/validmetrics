@@ -69,14 +69,14 @@ class RegressionQuality(QualityCheck):
             for side, one in (("reference", r), ("current", s)):
                 if one is not None:
                     some = np.random.default_rng(ctx.seed).permutation(len(one.y))[:DOTS]
-                    dots[side] = np.column_stack([one.y[some], one.pred[some]])
+                    dots[side] = np.column_stack([v[some] for v in one.as_given()])
         return Measured(
             self._of_both(ctx, now, old),
             basis=plural(len(s.y), "row"),
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             compared=old is not None,
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
-            average=[[float(s.y[g].mean()), float(s.pred[g].mean())] for g in groups],
+            average=[[float(v[g].mean() + s.start) for v in (s.y, s.pred)] for g in groups],
             dots=dots,
             in_a_sample=len(s.y) > DOTS,
         )

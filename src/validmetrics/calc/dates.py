@@ -154,6 +154,11 @@ def _from_numbers(s: pd.Series) -> pd.Series:
         if most < limit:
             return pd.to_datetime(v.map("{:.0f}".format), format=form, errors="coerce")
     unit = next((u for limit, u in ((1e11, "s"), (1e14, "ms"), (1e17, "us")) if most < limit), "ns")
+    if s.dtype.kind in "iu":  # a float has no room for the last nanoseconds
+        there = s.notna() & (v < 2.0**63)
+        whole = pd.Series(s[there].to_numpy(dtype="int64"), index=np.flatnonzero(there))
+        when = pd.to_datetime(whole, unit=unit, errors="coerce")
+        return when.reindex(range(len(s))).set_axis(s.index)
     return pd.to_datetime(v, unit=unit, errors="coerce")
 
 
