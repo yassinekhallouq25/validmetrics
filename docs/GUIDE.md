@@ -172,7 +172,7 @@ test_df = test_df[~report["RowOverlap"].rows]     # or leave them out
 
 `rows` is True for each row of the current data that the finding is about. The report shows a few of them, and a button copies all their numbers. [CHECKS.md](CHECKS.md#checks-that-know-the-rows) lists the checks that have them.
 
-Should no row of your data end up in the report? `suite.run(test, train, examples=False)` leaves them out, also from the plots with one dot per row, and `rows` still works.
+Should the report show no whole rows of your data? `suite.run(test, train, examples=False)` leaves them out, also from the plots with one dot per row, and `rows` still works. Single values can still be there, such as the names of categories, a text of unusual length or an email address in a column of them.
 
 ## Set your own limits
 
