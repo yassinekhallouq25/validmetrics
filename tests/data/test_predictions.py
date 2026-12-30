@@ -380,6 +380,50 @@ def test_what_rounding_took_is_shared_by_all():
     assert add_up(np.array([[0.3, 0.3, 0.3, 0]]))[0] == pytest.approx([0.325] * 3 + [0.025])
 
 
+def test_a_report_tells_which_scores_rest_on_corrected_probabilities():
+    rng = np.random.default_rng(0)
+    exact = rng.dirichlet([1, 1, 1, 1], 400)
+    df = pd.DataFrame(exact.round(1), columns=list("abcd")).assign(x=rng.normal(size=400))
+    df["y"] = [rng.choice(["pa", "pb", "pc", "pd"], p=p) for p in exact]
+    odd = int((np.abs(df[list("abcd")].sum(axis=1) - 1) > 0.05).sum())
+    proba = {f"p{c}": c for c in "abcd"}
+    data = vm.Dataset(df, "y", proba=proba, features=["x"])
+    for check, scores in (
+        (vm.ClassificationQuality(), "ROC AUC, average precision, log loss"),
+        (vm.ClassificationQuality({"mine": lambda y, said, p: 1.0}), "log loss and your metrics"),
+        (vm.Calibration(), "The gaps and the Brier score"),
+    ):
+        res = check.run(data)
+        assert res.metrics["rebuilt_probas"] == odd > 0
+        assert f"In {odd} of 400 rows" in res.summary and scores in res.summary
+    beside = vm.ClassificationQuality().run(data, data)
+    assert beside.metrics["reference_rebuilt_probas"] == odd
+    assert f"In {odd} of 400 rows of the reference" in beside.summary
+    saved = vm.Reference(data).dataset  # keeps them as they came, so a report can still tell
+    assert vm.Calibration().run(saved).metrics["rebuilt_probas"] == odd
+    clean = vm.Dataset(df.assign(**dict(zip("abcd", exact.T))), "y", proba=proba, features=["x"])
+    res = vm.Calibration().run(clean)
+    assert res.metrics["rebuilt_probas"] == 0 and "add up" not in res.summary
+
+
+def test_of_two_classes_the_positive_one_counts_as_you_gave_it():
+    """0.45 and 0.55 are 0.5 and 0.6 when halves are rounded up. One column or two, the scores and
+    the thresholds are the same."""
+    rng = np.random.default_rng(0)
+    p = rng.random(400).round(2)
+    df = pd.DataFrame({"x": rng.normal(size=400), "y": np.where(rng.random(400) < p, "yes", "no")})
+    for name, v in (("yes", p), ("no", 1 - p)):
+        df[name] = np.floor(v * 10 + 0.5 + 1e-9) / 10
+    two = vm.Dataset(df, "y", proba={"no": "no", "yes": "yes"}, features=["x"])
+    one = vm.Dataset(df, "y", proba="yes", features=["x"])
+    odd = int((df["yes"] + df["no"] > 1.05).sum())
+    for make in (vm.ClassificationQuality, vm.Calibration, vm.ThresholdExplorer, vm.GainsCurve):
+        a, b = (make().run(d, threshold=0.6) for d in (one, two))
+        assert a.metrics.pop("rebuilt_probas") == 0 and b.metrics.pop("rebuilt_probas") == odd > 0
+        assert a.metrics == pytest.approx(b.metrics)
+        assert "that of yes, exactly as you gave it" in b.summary
+
+
 def test_a_threshold_is_about_the_probability_you_gave():
     """0.7 and 0.31 are rounded. The positive class has 0.31, and not 0.307."""
     df = pd.DataFrame(

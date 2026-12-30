@@ -20,6 +20,7 @@ ROWS = {
     "missing_predictions": ("Labelled rows without a prediction", "int"),
     "proba_coverage": ("Share of labelled rows with a probability", "pct"),
     "missing_probas": ("Labelled rows without a probability", "int"),
+    "rebuilt_probas": ("Labelled rows whose probabilities did not add up to 1", "int"),
     "scorer_coverage": ("Share of labelled rows that your own metrics get", "pct"),
     "missing_for_scorers": ("Labelled rows that your own metrics don't get", "int"),
     "mape_coverage": ("Scored rows used for MAPE", "pct"),
@@ -29,6 +30,7 @@ ROWS = {
 }
 PREDICTION = ("prediction_coverage", "missing_predictions")
 PROBA = ("proba_coverage", "missing_probas")
+REBUILT = "rebuilt_probas"
 SCORERS = ("scorer_coverage", "missing_for_scorers")
 NO_ANSWER = (
     "Find out why these rows got no answer, such as a gap in a feature or a call that failed. "

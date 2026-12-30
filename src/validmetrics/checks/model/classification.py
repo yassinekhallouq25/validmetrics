@@ -13,10 +13,11 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked, spread_out
 from ...wording import capital, fmt_value, not_counted, plural, rows_of
 from ..shared.heart import knows_by_heart
-from .base import PROBA, SCORERS, ModelCheck
+from .base import PROBA, REBUILT, SCORERS, ModelCheck
 from .probabilities import NEEDS, by_true_class, separation_of
 from .scoring import (
     QualityCheck,
+    about_rebuilt,
     if_there,
     never_learned,
     of_few_rows,
@@ -87,7 +88,7 @@ class ClassificationQuality(QualityCheck):
     def _rows(self, ctx, which):
         out, proba = super()._rows(ctx, which), ctx.predictions.raw(which)[1]
         rated = {} if proba is None else rows_rated(ctx, which)
-        out.update({k: rated.get(k) for k in PROBA})
+        out.update({k: rated.get(k) for k in (*PROBA, REBUILT)})
         if self.scorers:
             s, labelled = if_there(ctx.predictions.scored, which), int(ctx.has_label(which).sum())
             got = 0 if s is None else len(for_scorers(s).y)
@@ -126,7 +127,7 @@ class ClassificationQuality(QualityCheck):
         if chances["current"] is None:
             given = ctx.predictions.raw()[1] is not None
             why = "no row has a probability" if given else "there are no probabilities"
-        no_value = dict.fromkeys((*self.by_proba, *PROBA), why)
+        no_value = dict.fromkeys((*self.by_proba, *PROBA, REBUILT), why)
         no_value.update(self._no_value(scores["current"]))
         for c in (c for c, n in rows.items() if not n):
             no_value.update({f"{k}.{c}": f"no row is {c}" for k in ("f1", "precision", "recall")})
@@ -137,6 +138,7 @@ class ClassificationQuality(QualityCheck):
             basis=rows_of(rows),
             rows_of=rows,
             classes=[*classes, *others(classes, s.y, s.pred)],
+            names_of=classes,
             compared=old is not None,
             by_heart=old is not None and knows_by_heart(ctx),
             unsaid=old is not None and ctx.reference.trained_on is None,
@@ -218,7 +220,14 @@ class ClassificationQuality(QualityCheck):
         if metrics[f"{side}proba_coverage"] == 0:
             return [*said, capital(f"{where}no row has a probability, so there is no ROC AUC.")]
         roc_auc = f" for ROC AUC{yours if fewer > lost else ''}"
-        return [*said, not_counted(unsure, "probability", roc_auc, where)]
+        scores = "ROC AUC, average precision, log loss" + (
+            " and your metrics" if self.scorers else ""
+        )
+        return [
+            *said,
+            not_counted(unsure, "probability", roc_auc, where),
+            about_rebuilt(metrics, found.names_of, scores, side),
+        ]
 
     @staticmethod
     def _by_class(found) -> dict:

@@ -16,7 +16,7 @@ from ...display import blocks as B
 from ...errors import NotApplicable, Unavailable
 from ...wording import fmt_value, not_counted, plural, small, unnoticed
 from .base import ModelCheck
-from .scoring import if_there, never_learned, rows_rated
+from .scoring import about_rebuilt, if_there, never_learned, rows_rated
 
 NEEDS = ("label", "predictions", "classification")
 
@@ -142,7 +142,8 @@ class ThresholdExplorer(ModelCheck):
             compared = "the same" if here == peak else here
             summary += f", at {peak}. At yours, {yours.threshold}, it is {compared}"
         more = "Choose the final value on validation data."
-        return Shown([f"{summary}.", _unrated(found), more], blocks)
+        odd = about_rebuilt(found.metrics, found.classes, "The curve and the scores")
+        return Shown([f"{summary}.", _unrated(found), odd, more], blocks)
 
 
 class _Top(NamedTuple):
@@ -253,7 +254,7 @@ class GainsCurve(ModelCheck):
         summary = f"The top 10% of scores holds {fmt_value(metrics['captured_at_10'], 'pct')} of "
         summary += f"all {pos}, {fmt_value(metrics['lift_at_10'])} times as many as a random pick."
         return Shown(
-            [summary, _unrated(found)],
+            [summary, _unrated(found), about_rebuilt(metrics, ("", pos), "The scores")],
             [
                 B.line(title, series, x_title, "", "pct", "pct", diagonal=True),
                 *self._by_tenth(found),
@@ -382,6 +383,7 @@ class Calibration(ModelCheck):
             groups=groups or {},
             much=much,
             positive=classes[-1],
+            classes=classes,
             spread=histogram(pd.Series(proba[:, 1]), None, NUM) if len(classes) == 2 else None,
         )
 
@@ -469,4 +471,5 @@ class Calibration(ModelCheck):
             told, came = (fmt_value(v, "pct") for v in (most.told, most.came))
             where = f"Where {most.rule}, the model says {told} on average, and {came} are "
             where += f"{found.positive}."
-        return Shown([said, where, never_learned(found.new), _unrated(found)], blocks)
+        odd = about_rebuilt(found.metrics, found.classes, "The gaps and the Brier score")
+        return Shown([said, where, never_learned(found.new), _unrated(found), odd], blocks)

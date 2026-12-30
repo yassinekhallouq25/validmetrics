@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
 
@@ -10,9 +10,9 @@ from ...core import FAIL, finite_or_none
 from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
-from ...wording import says
+from ...wording import plural, says
 from ..shared.heart import BY_HEART, NOT_SAID
-from .base import PROBA, ROWS, ModelCheck, rows_behind
+from .base import PROBA, REBUILT, ROWS, ModelCheck, rows_behind
 
 LIKE_NOW = 20  # rows (see ``of_few_rows``)
 
@@ -32,8 +32,29 @@ def rows_used(ctx, scored: Optional[int] = None, which: str = "current") -> dict
 
 
 def rows_rated(ctx, which: str = "current") -> dict:
-    """The same for a score that needs probabilities."""
-    return rows_behind(ctx.has_label(which), ctx.predictions.with_proba(which), names=PROBA)
+    """The same for a score that needs probabilities, and how many of them did not add up to 1."""
+    known, sure = ctx.has_label(which), ctx.predictions.with_proba(which)
+    odd = int((known & sure & ctx.predictions.rebuilt(which)).sum())
+    return {**rows_behind(known, sure, names=PROBA), REBUILT: odd}
+
+
+def about_rebuilt(metrics: dict, classes: Sequence, scores: str, side: str = "") -> str:
+    """A sentence about the rows whose probabilities don't add up to 1 as they came. Empty when
+    there are none.
+
+    scores: what rests on them, such as 'The Brier score'
+    side:   'reference_' for those of the reference
+    """
+    odd, rows = metrics.get(f"{side}{REBUILT}"), metrics[f"{side}total_rows"]
+    if not odd:
+        return ""
+    where = " of the reference" if side else ""
+    start = f"In {odd:,} of {plural(rows, 'row')}{where}, the rounded probabilities don't add up "
+    if len(classes) == 2:
+        return f"{start}to 1. {scores} go by that of {classes[1]}, exactly as you gave it."
+    return (
+        f"{start}to 1. {scores} use corrected ones, each moved by no more than rounding explains."
+    )
 
 
 def never_learned(new: dict) -> str:

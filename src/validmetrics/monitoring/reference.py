@@ -195,7 +195,8 @@ def _importance(context: Context) -> dict:
 
 def _with_answers(context: Context) -> Dataset:
     """The dataset with more columns: the prediction, and the probabilities."""
-    ds, (said, proba) = context.current, context.predictions.raw()
+    ds, said = context.current, context.predictions.raw()[0]
+    proba = context.predictions.as_given()  # so that a report can still tell which were rounded
     out, columns = ds.with_df(ds.df), {PREDICTION: said}
     out.prediction = PREDICTION
     if proba is not None and len(context.classes) == 2:
