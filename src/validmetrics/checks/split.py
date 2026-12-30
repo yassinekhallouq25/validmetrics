@@ -7,7 +7,7 @@ import pandas as pd
 
 from ..calc.dates import on_one_clock
 from ..calc.kinds import DATE
-from ..calc.rows import mixed_up, most_by_chance, near_copies, row_keys
+from ..calc.rows import go_together, mixed_up, most_by_chance, near_copies, row_keys
 from ..calc.values import as_str, is_number, with_places
 from ..core import FAIL, WARN, Check, Condition, Measured, Shown, eq, gte, lte, no_more_than_chance
 from ..display import blocks as B
@@ -108,7 +108,8 @@ class RowOverlap(SplitCheck):
         close = int((near >= 0).sum())
         metrics.update({"near_overlap_share": close / looked_at, "near_overlap_rows": close})
         if close:
-            other = mixed_up(ctx.current.df[cols], ctx.seed)
+            table = ctx.current.df[cols]
+            other = mixed_up(table, ctx.seed, go_together(table, 0.9999))
             other = self._near(ctx, cols, marked(shared, size), other)[0] >= 0
             metrics["chance.near_overlap_share"] = most_by_chance(other, size)
         if not n and not close:

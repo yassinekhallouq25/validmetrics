@@ -1,9 +1,11 @@
 """Which rows count as equal."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from validmetrics.calc.rows import row_keys
+import validmetrics as vm
+from validmetrics.calc.rows import go_together, mixed_up, row_keys
 
 END = 2**53  # from here on, a float skips whole numbers: 2**53 + 1 becomes 2**53
 
@@ -45,3 +47,35 @@ def test_numbers_that_the_other_table_holds_as_text():
     codes, numbers = pd.DataFrame({"id": ["01", "1.10"]}), pd.DataFrame({"id": [1, 1.1]})
     same = row_keys(codes, numbers=["id"]) == row_keys(numbers, numbers=["id"])
     assert same.tolist() == [False, True]  # 01 can be a code
+
+
+def test_columns_that_say_the_same_stay_together():
+    rng = np.random.default_rng(0)
+    cm = pd.Series(rng.normal(170, 10, 500))
+    df = pd.DataFrame({"cm": cm, "inch": cm / 2.54, "kg": rng.normal(70, 9, 500), "g": "x"})
+    df["down"], df["one"], df["gap"] = -cm, 1.0, np.nan
+    groups = {frozenset(g) for g in go_together(df)}
+    assert frozenset({"cm", "inch", "down"}) in groups
+    assert sorted(c for g in groups for c in g) == sorted(df)
+    mixed = mixed_up(df, 0, go_together(df))
+    assert list(mixed) == list(df) and np.allclose(mixed["cm"], mixed["inch"] * 2.54)
+    assert not np.allclose(mixed["cm"], df["cm"])
+    assert go_together(df[["g"]]) == [["g"]]
+    assert len(go_together(df[["cm", "kg"]].assign(odd=df["kg"] * 1j))) == 3
+
+
+def test_the_same_amount_in_two_units():
+    """Counted as two, rows are close to others by chance more often than expected."""
+
+    def table(seed):
+        rng = np.random.default_rng(seed)
+        df = pd.DataFrame({"a": rng.normal(size=600), "b": rng.choice(list("xyz"), 600)})
+        return df.assign(other=df["a"] * 2.54)
+
+    now, before = table(0), table(1)
+    assert vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(before)).status == "pass"
+    assert vm.UnusualRows().run(vm.Dataset(now)).status == "pass"
+    now, before = (d.assign(c=np.random.default_rng(len(d)).random(600)) for d in (now, before))
+    now.iloc[:30] = before.iloc[:30]
+    now.loc[:29, "a"] *= 1 + 1e-6
+    assert vm.RowOverlap().run(vm.Dataset(now), vm.Dataset(before)).status == "warn"

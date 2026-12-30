@@ -104,7 +104,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 | `IndexOverlap` | Do the same IDs appear on both sides? | Share of current IDs also in the reference: warns if it is not 0%, fails above 1% |
 | `DateOverlap` | Does the current data start after the reference ends? | Share of current rows from before the reference ends: warns if it is not 0% |
 
-Rows are nearly equal when no number is off by more than a thousandth of its spread, such as after rounding, no date by more than a second, and all else is the same. That needs two columns with more than 50 different numbers, and more such rows than chance explains. Two cases can really be that much alike, so there is no code to remove them. There is none for equal rows either when chance explains them.
+Rows are nearly equal when no number is off by more than a thousandth of its spread, such as after rounding, no date by more than a second, and all else is the same. That needs two columns with more than 50 different numbers, and more such rows than chance explains. Two columns that say the same, such as centimetres and inches, count as one for that. Two cases can really be that much alike, so there is no code to remove them. There is none for equal rows either when chance explains them.
 
 ### Drift
 

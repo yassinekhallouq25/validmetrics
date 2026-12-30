@@ -12,7 +12,7 @@ from sklearn.ensemble import IsolationForest
 from ...calc.dates import timestamps
 from ...calc.encode import encode
 from ...calc.kinds import NUM
-from ...calc.rows import mixed_up, most_by_chance, row_keys
+from ...calc.rows import go_together, mixed_up, most_by_chance, row_keys
 from ...calc.values import as_str, numbers, with_places
 from ...core import FAIL, WARN, Condition, Measured, Shown, eq, lt, no_more_than_chance
 from ...display import blocks as B
@@ -293,12 +293,12 @@ class UnusualRows(DataCheck):
     def _limit(self, forest: IsolationForest, X: np.ndarray, score: np.ndarray, seed: int) -> float:
         """The score from which a row stands out from the rest because of how its values combine.
 
-        When every column is shuffled on its own, the rows hold the same values in other
-        combinations. A row that such rows hardly ever exceed is not just extreme in one column,
-        or part of a skewed one.
+        When every column is shuffled on its own, apart from those that say the same, the rows hold
+        the same values in other combinations. A row that such rows hardly ever exceed is not just
+        extreme in one column, or part of a skewed one.
         """
         q1, q3 = np.quantile(score, [0.25, 0.75])
-        many = np.tile(X, (-(-5000 // len(X)), 1))
-        shuffled = np.random.default_rng(seed).permuted(many, axis=0)
+        many = pd.DataFrame(np.tile(X, (-(-5000 // len(X)), 1)))
+        shuffled = mixed_up(many, seed, go_together(pd.DataFrame(X))).to_numpy()
         rare = np.quantile(-forest.score_samples(shuffled), 1 - self.NORMAL)
         return float(max(rare, q3 + 2.5 * (q3 - q1)))

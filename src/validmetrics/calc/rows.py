@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from .dates import seconds, timestamps
@@ -95,12 +96,35 @@ def _lost_by_float(s: pd.Series, rounded: np.ndarray) -> np.ndarray:
     return (high - known) * half + (low - (rounded - known * half))
 
 
-def mixed_up(df: pd.DataFrame, seed: int) -> pd.DataFrame:
+def mixed_up(df: pd.DataFrame, seed: int, groups: Optional[list] = None) -> pd.DataFrame:
     """The same values, with every column in an order of its own. Rows that are still equal are so
-    by chance."""
+    by chance.
+
+    groups: names of columns that stay together, see ``go_together``
+    """
     rng = np.random.default_rng(seed)
-    parts = [df[c].iloc[rng.permutation(len(df))].reset_index(drop=True) for c in df]
-    return pd.concat(parts, axis=1)
+    parts = [
+        df[group].iloc[rng.permutation(len(df))].reset_index(drop=True)
+        for group in (groups or [[c] for c in df])
+    ]
+    return pd.concat(parts, axis=1)[list(df.columns)]
+
+
+def go_together(df: pd.DataFrame, limit: float = 0.9) -> list:
+    """The names of the columns in groups. In a group, each column of numbers says nearly the same
+    as another one, such as a height in centimetres and in inches. What is close in one of them is
+    close in all, so together they count as one."""
+    some = df.sample(min(len(df), 2000), random_state=0)
+    known = {c: pd.Series(numbers(some[c])) for c in df if is_number(df[c])}
+    ranks = {c: v.rank() for c, v in known.items() if v.nunique() > 1}
+    others = [[c] for c in df if c not in ranks]
+    if not ranks:
+        return others
+    table = np.column_stack([(v - v.mean()).fillna(0) for v in ranks.values()])
+    table /= np.sqrt((table**2).sum(axis=0))
+    _, group = connected_components(np.abs(table.T @ table) >= limit)
+    names = np.array([*ranks, None], dtype=object)[:-1]
+    return [*([*names[group == g]] for g in range(group.max() + 1)), *others]
 
 
 def most_by_chance(found: np.ndarray, rows: int, times: float = 2) -> float:
