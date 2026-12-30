@@ -261,3 +261,12 @@ def test_errors_of_older_versions_tell_what_they_lacked(said, lacks):
     assert (
         as_run({**run, "checks": [{**check, "lacks": "column"}]})["checks"][0]["lacks"] == "column"
     )
+
+
+def test_the_date_of_a_run_can_be_a_text(tmp_path):
+    hist = vm.History(tmp_path)
+    for at in ("2026-01-02", "2026-01-01T10:00:00+02:00"):
+        hist.add(vm.Suite("One", [vm.MissingValues()]).run(frame01()), at=at)
+    assert [r["at"][:16] for r in hist.runs()] == ["2026-01-01T08:00", "2026-01-02T00:00"]  # UTC
+    stored = [json.loads(p.read_text(encoding="utf-8"))["at"] for p in tmp_path.glob("*T080000*")]
+    assert stored == ["2026-01-01T10:00:00+02:00"]

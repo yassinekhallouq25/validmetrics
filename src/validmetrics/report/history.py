@@ -8,10 +8,11 @@ import warnings
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple, Union
 
 import pandas as pd
 
+from ..calc.dates import utc
 from .export import as_run, tags_of
 from .locks import alone
 from .page import iframe, render, save_text
@@ -92,12 +93,12 @@ class History:
 
     # ---- storing ----
 
-    def add(self, report: Report, at: Optional[datetime] = None, tags: Optional[dict] = None):
-        """Store a report. ``at`` is the time the batch belongs to (default: when it ran). The pages
-        show it in its own time zone."""
-        when = at or report.created.astimezone()
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=timezone.utc)
+    def add(
+        self, report: Report, at: Union[datetime, str, None] = None, tags: Optional[dict] = None
+    ):
+        """Store a report. ``at`` is the time the batch belongs to, such as "2024-03-01" (default:
+        when it ran). The pages show it in its own time zone."""
+        when = report.created.astimezone() if at is None else utc(at).floor("us").to_pydatetime()
         entry = report.to_dict()
         entry["at"], entry["tags"] = when.isoformat(), tags or {}
         when = when.astimezone(timezone.utc)
