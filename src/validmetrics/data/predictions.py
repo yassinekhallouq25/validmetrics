@@ -212,7 +212,8 @@ class Predictions:
             raise ValueError("threshold only works with two classes")
         if proba is None:
             raise ValueError("threshold needs probabilities: proba= or a model with predict_proba")
-        return np.array(classes, dtype=object)[(proba[:, 1] >= self.threshold).astype(int)]
+        yes = mixups.reaches(proba[:, 1], self.threshold)
+        return np.array(classes, dtype=object)[yes.astype(int)]
 
     def _ask(self, method: str, table: pd.DataFrame) -> Any:
         """What the model answers. When it can't, the error tells what it was given."""

@@ -8,7 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01, with_scores
-from validmetrics.data.mixups import as_probabilities, corrected, left_over
+from validmetrics.data.mixups import as_probabilities, corrected, left_over, reaches
 
 
 def test_stored_predictions_match_the_model(model):
@@ -571,9 +571,8 @@ def test_what_a_probability_leaves_over_reaches_a_threshold_as_it_would_itself(b
     df["p"] = np.where(df["y"] == "yes", 0.2, 0.1).astype(bits)
     df["n"] = np.where(df["y"] == "yes", 0.8, 0.9).astype(bits)
     settings = dict(label="y", features=["x"], proba={"no": "n", "yes": "p"})
-    if bits == "float64":
-        res = vm.ClassificationQuality().run(vm.Dataset(df, **settings), threshold=0.2)
-        assert res.metrics["f1"] == 1
+    res = vm.ClassificationQuality().run(vm.Dataset(df, **settings), threshold=0.2)
+    assert res.metrics["f1"] == 1
     df.loc[df["y"] == "yes", "p"] = np.nan
     for gaps in (df, df.assign(p=np.nan)):
         data = vm.Dataset(gaps, **settings)
@@ -581,6 +580,25 @@ def test_what_a_probability_leaves_over_reaches_a_threshold_as_it_would_itself(b
         assert res.metrics["f1"] == 1
         assert res.metrics["roc_auc"] == 1
         assert vm.ThresholdExplorer().run(data, threshold=0.2).metrics["best_f1"] == 1
+
+
+@pytest.mark.parametrize("bits", ["float32", "float16"])
+def test_short_numbers_reach_a_threshold_as_in_numpy(bits):
+    y = ["no", "yes"] * 60
+    for k in range(5, 100, 5):
+        stored = np.array([k / 100 - 0.01, k / 100] * 60, dtype=bits)
+        data = vm.Dataset(pd.DataFrame({"x": range(120), "y": y, "p": stored}), "y", proba="p")
+        res = vm.ClassificationQuality().run(data, threshold=k / 100)
+        assert res.metrics["f1"] == 1, k
+        shown = vm.ThresholdExplorer().run(data, threshold=k / 100)
+        assert "At yours" in shown.summary and "it is the same" in shown.summary
+
+
+def test_a_threshold_close_to_a_stored_number_is_another_one():
+    exact = np.array([0.5, 0.5001])
+    assert reaches(exact, 0.5001).tolist() == [False, True]
+    near = np.array([0.69, 0.7 - 1e-9, 0.7, np.nan])
+    assert reaches(near, 0.7).tolist() == [False, False, True, False]
 
 
 def test_every_hundredth_is_left_over_exactly():

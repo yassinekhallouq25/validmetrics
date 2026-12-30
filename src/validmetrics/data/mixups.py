@@ -401,6 +401,16 @@ def left_over(p: np.ndarray) -> np.ndarray:
     return np.round(1 - whole, 15)
 
 
+def reaches(p: np.ndarray, threshold: float) -> np.ndarray:
+    """True for each probability that is at least the threshold. One that was stored as 0.7 with
+    32 or 16 bits is a little less than 0.7, and still reaches it. NumPy and pandas say so too."""
+    hit = p >= threshold
+    for kind in (np.float32, np.float16):
+        if float(str(kind(threshold))) == threshold:  # and not another number that comes near it
+            hit |= p == float(kind(threshold))
+    return hit
+
+
 def tells_no_class(p: np.ndarray) -> np.ndarray:
     """True for each row with the same probability for all of three or more classes. To take the
     first one would make up an answer, such as for a row that was rounded to nothing but 0."""
