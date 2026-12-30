@@ -497,7 +497,8 @@ def listed(rules: dict) -> List[Listed]:
 
 
 def _as_list(rules) -> list:
-    found = [rules] if isinstance(rules, Rule) else list(rules)
+    alone = isinstance(rules, (Rule, str, dict)) or not isinstance(rules, Iterable)
+    found = [rules] if alone else list(rules)
     for rule in found:
         if not isinstance(rule, Rule):
             raise TypeError(f"{rule!r} is not a rule. Use the functions in validmetrics.rules")
