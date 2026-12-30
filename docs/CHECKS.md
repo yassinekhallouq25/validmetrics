@@ -32,7 +32,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `DuplicateColumns` | Do two columns hold exactly the same data? | Columns that repeat another: warns if it is not 0 |
 | `ConflictingLabels` | Do identical inputs carry different labels? | Share of rows in conflict: warns if it is not 0%, fails above 5%; Share of rows with conflicting predictions: warns if it is not 0% |
 | `ConstantColumns` | Do any columns hold a single value, or nearly so? | Constant columns: warns if it is not 0; Columns with a single value and gaps: warns if it is not 0 |
-| `MixedTypes` | Does a column mix numbers and words, or store only some of its numbers as text? | Columns with mixed types: warns if it is not 0 |
+| `MixedTypes` | Does a column mix numbers and words, or store some of its numbers as text? | Columns with mixed types: warns if it is not 0 |
 | `SpellingVariants` | Is one category written several ways? | Categories with several spellings: warns if it is not 0 |
 | `JunkText` | Do any text values contain nothing but symbols? | Highest share of symbol-only values: warns above 0.1% |
 | `BrokenText` | Did encoding or export problems damage any text? | Highest share of damaged values in a column: warns above 0.2%, fails above 5% |
@@ -212,7 +212,7 @@ A pass also needs enough rows. `ClassificationQuality`, `RegressionQuality`, `Mu
 
 These checks tell which rows of the current data are behind what they found. `report["DuplicateRows"].rows` is True for each of them, and the report shows a few.
 
-`MissingValues`, `HiddenMissing`, `DuplicateRows`, `ConflictingLabels`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths`, `Outliers`, `UnusualRows`, `UnlabelledSegments`, `RowOverlap`, `IndexOverlap`, `DateOverlap`, `NewMissingValues`, `NewCategories`, `OutOfRange`, `NewLabels`, `MissingPredictions`, `ClassificationQuality`, `WeakSegments`, `RowRules` and `MultilabelQuality`.
+`MissingValues`, `HiddenMissing`, `FilledGaps`, `DuplicateRows`, `RepeatedIds`, `ConflictingLabels`, `MixedTypes`, `SpellingVariants`, `JunkText`, `BrokenText`, `StringLengths`, `Outliers`, `UnusualRows`, `BrokenRules`, `FutureDates`, `UnlabelledSegments`, `RowOverlap`, `IndexOverlap`, `DateOverlap`, `NewMissingValues`, `NewCategories`, `OutOfRange`, `ValueSpikes`, `NewLabels`, `MissingPredictions`, `ClassificationQuality`, `WeakSegments`, `RowRules` and `MultilabelQuality`.
 
 `GroupBy` has the rows of the check that it repeats.
 

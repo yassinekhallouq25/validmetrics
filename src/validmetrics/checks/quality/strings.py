@@ -52,10 +52,16 @@ class _StringCheck(DataCheck):
             raise NotApplicable("Needs a column of strings")
 
 
+# A number such as 12,50 or 1.234,50 or 1 234,50.
+COMMA = r"[-+]?(?:\d{1,3}(?:[\s.]\d{3})+|\d+),\d+"
+WITH_COMMA = "text, because of the comma"
+
+
 class _Mixed(NamedTuple):
     column: Any
     numbers: float  # share of the values that are numbers
-    stored: str  # how the rarer values are stored when all are numbers: as 'text' or 'numbers'
+    stored: str  # how the rarer values are stored when all are numbers: as 'text' or 'numbers'.
+    # Or WITH_COMMA
     rarer: list  # the most common values of the rarer type
     lost: list  # the most common ones that would not survive if all became numbers
 
@@ -63,7 +69,7 @@ class _Mixed(NamedTuple):
 class MixedTypes(_StringCheck):
     name = "Mixed types"
     aka = "mixed data types, numbers stored as text"
-    question = "Does a column mix numbers and words, or store only some of its numbers as text?"
+    question = "Does a column mix numbers and words, or store some of its numbers as text?"
     advice = (
         "Look for placeholders such as 'unknown' in a numeric column, then parse the column to one "
         "type. To a model, the number 1 and the text '1' are two categories."
@@ -80,6 +86,17 @@ class MixedTypes(_StringCheck):
             as_number = is_number & stored_as_numbers(with_places(ctx.current.df[c]))
             as_text, share = is_number & ~as_number, float(is_number.mean())
             stored = ""
+            if t.nunique() > FEW and (comma := t.str.fullmatch(COMMA)).any():
+                if (comma | is_number).mean() >= 0.95 and comma.mean() >= 0.2:
+                    # With three digits after each comma, 1,200 can also be 1200.
+                    unsure = t[comma][t[comma].str.fullmatch(r".*,\d{3}")]
+                    odd = t[comma]
+                    others = t[~comma & (~is_number | t.str.contains(".", regex=False))]
+                    lost = unsure if len(unsure) == len(odd) else others
+                    common = (list(some.value_counts().index[:4]) for some in (odd, lost))
+                    columns.append(_Mixed(c, share, WITH_COMMA, *common))
+                    cells[c] = marked(odd.index, len(ctx.current))
+                    continue
             if 0 < share < 1 and t.nunique() > FEW:  # with few, they are codes
                 odd = t[~is_number] if share >= 0.5 else t[is_number]
             elif as_number.any() and as_text.any():
@@ -114,15 +131,21 @@ class MixedTypes(_StringCheck):
             for c, share, stored, rarer, _ in found.columns
         ]
         cols = [("Column", "feature"), ("Numeric share", "pct"), ("Unusual values", "str")]
-        twice = sum(bool(c.stored) for c in found.columns)
-        words = len(found.columns) - twice
-        lossy = [c for c in found.columns if c.numbers >= 0.5 and c.lost]
+        comma = sum(c.stored == WITH_COMMA for c in found.columns)
+        twice = sum(bool(c.stored) for c in found.columns) - comma
+        words = len(found.columns) - twice - comma
+        lossy = [
+            c for c in found.columns if (c.numbers >= 0.5 or c.stored == WITH_COMMA) and c.lost
+        ]
         such = ", ".join(f"{c.column} ({c.lost[0]!r})" for c in lossy)
         note = f"There is no code for what would lose values as numbers: {such}."
         return Shown(
             [
                 f"{says(words, 'column', 'mix')} numbers and words." if words else "",
                 f"{says(twice, 'column', 'store')} some numbers as text." if twice else "",
+                f"{says(comma, 'column', 'write')} numbers with a comma, so they are only text."
+                if comma
+                else "",
             ],
             [B.table("Mixed columns", cols, rows, note if lossy else "")],
             {
@@ -135,6 +158,8 @@ class MixedTypes(_StringCheck):
 
     @staticmethod
     def _note(c: _Mixed, values: str) -> str:
+        if c.stored == WITH_COMMA:
+            return f"Numbers with a comma are only text, such as {', '.join(c.rarer)}"
         what = "Stores some numbers as text" if c.stored else "Mixes numbers and words"
         return f"{what}, such as {values}"
 
@@ -142,6 +167,9 @@ class MixedTypes(_StringCheck):
     def _parsed(c: _Mixed) -> str:
         """Code that makes the column all numbers, when nothing gets lost."""
         one = f"df[{source(c.column)}]"
+        if c.stored == WITH_COMMA and not c.lost:
+            plain = f'{one}.astype(str).str.replace(r"[\\s.]", "", regex=True)'
+            return f'{one} = pd.to_numeric({plain}.str.replace(",", "."), errors="coerce")'
         return "" if c.lost else f'{one} = pd.to_numeric({one}, errors="coerce")'
 
 

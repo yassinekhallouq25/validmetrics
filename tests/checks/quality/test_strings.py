@@ -75,6 +75,25 @@ def test_words_among_numbers():
     assert vm.MixedTypes().run(codes).status == "pass"
 
 
+def test_numbers_with_a_decimal_comma():
+    """As in a file from France or Germany. Read as text, they tell a model next to nothing."""
+    real = pd.Series(np.random.default_rng(0).uniform(-5, 5000, 300).round(2))
+    for form in ("{:.2f}", "{:,.2f}"):  # and 1.234,50
+        text = real.map(form.format).str.translate(str.maketrans(",.", ".,"))
+        df = pd.DataFrame({"price": text.where(text.index != 7)})
+        res = vm.MixedTypes().run(df)
+        assert res.status == "warn" and "numbers with a comma" in res.summary
+        scope = dict(df=df.copy(), pd=pd)
+        exec(res.fix, scope)
+        assert np.allclose(scope["df"]["price"].drop(7), real.drop(7))
+        assert vm.MixedTypes().run(scope["df"]).status in ("n/a", "pass")
+    thousands = pd.DataFrame({"n": [f"{i},{i}" for i in range(100, 400)]})
+    res = vm.MixedTypes().run(thousands)  # 100,100 can also be 100100
+    assert res.status == "warn" and not res.fix and "no code" in res.blocks[0]["note"]
+    names = pd.DataFrame({"n": [f"Hall {i},{i}" for i in range(300)]})
+    assert vm.MixedTypes().run(names).status == "pass"
+
+
 @pytest.mark.parametrize("value", ["V57", "1,200", "5+", "free", "none", "-", "007"])
 def test_no_code_for_numbers_that_would_lose_something(value):
     df = pd.DataFrame({"n": [*map(str, range(100, 400)), *["unknown"] * 5, *[value] * 3]})
