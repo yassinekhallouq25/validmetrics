@@ -11,7 +11,7 @@ from ...core import FAIL, WARN, Condition, Measured, Shown, eq, lte
 from ...display import blocks as B
 from ...display.examples import Rows
 from ...snippets import source
-from ...wording import fmt_value, says, some
+from ...wording import fmt_value, plural, says, some
 from .base import NO_ANSWER, ModelCheck
 
 SLACK = 0.1  # that a probability and its class can be apart, such as after rounding
@@ -72,6 +72,8 @@ class MissingPredictions(ModelCheck):
         "missing_rows": ("Rows without a prediction", "int"),
         "disguised_rows": ("Rows with a prediction that looks like a gap", "int"),
         "contradicting_rows": ("Rows with a class that their probability speaks against", "int"),
+        "undecided_rows": ("Rows with the same probability for every class", "int"),
+        "tied_rows": ("Rows where two or more classes are the most likely one", "int"),
         "no_proba_share": ("Share of rows with a prediction but no probability", "pct"),
         "no_proba_rows": ("Rows with a prediction but no probability", "int"),
         "invalid_label_rows": ("Rows with a label that is no finite number", "int"),
@@ -106,6 +108,10 @@ class MissingPredictions(ModelCheck):
             lacks[hidden] = "prediction"
         if ctx.predictions.raw()[1] is not None:
             unsure = said & ~sure
+            if len(ctx.classes) > 2:  # of two, one half is a no
+                tied = ctx.predictions.tied()
+                metrics["undecided_rows"] = int((tied & ~said).sum())
+                metrics["tied_rows"] = int((tied & said).sum())
             metrics["no_proba_share"] = float(unsure.mean())
             metrics["no_proba_rows"] = int(unsure.sum())
             lacks[unsure] = "probability"
@@ -140,6 +146,12 @@ class MissingPredictions(ModelCheck):
             many = says(metrics["disguised_rows"], "row", "have")
             looks = f"{many} a prediction that looks like a gap ({words})."
             summary = f"{summary} {looks}" if missing else looks
+        if metrics.get("undecided_rows"):
+            summary += f" In {plural(metrics['undecided_rows'], 'row')}, every class has the same "
+            summary += "probability, so none of them is the answer."
+        if metrics.get("tied_rows"):
+            summary += f" In {plural(metrics['tied_rows'], 'row')}, two or more classes are "
+            summary += "the most likely one, and the first of them counts."
         if unsure:
             summary += f" {says(unsure, 'row', 'have')} a prediction but no probability."
         against = metrics.get("contradicting_rows", 0)

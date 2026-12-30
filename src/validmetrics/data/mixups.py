@@ -382,6 +382,14 @@ def corrected(p: np.ndarray) -> tuple:
     return p, off
 
 
+def tells_no_class(p: np.ndarray) -> np.ndarray:
+    """True for each row with the same probability for all of three or more classes. To take the
+    first one would make up an answer, such as for a row that was rounded to nothing but 0."""
+    if p.shape[1] < 3:
+        return np.zeros(len(p), dtype=bool)
+    return p.max(axis=1) - p.min(axis=1) < 1e-12
+
+
 def _room(p: np.ndarray, lack: np.ndarray) -> tuple:
     """(how much lower and how much higher each number can have been before it was rounded, and True
     for each row that can have added up to 1 then). One that adds up as it is needs no room.

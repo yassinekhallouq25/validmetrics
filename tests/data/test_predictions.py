@@ -413,6 +413,35 @@ def test_a_model_with_a_gap_beside_the_positive_probability():
     assert (said == df["y"]).all() and (ctx.predictions.raw()[0] == df["y"]).all()
 
 
+def test_a_row_of_zeros_has_probabilities_and_no_class():
+    """1 of 40 is right for each of them. The first class would be made up."""
+    p = np.zeros((120, 40))
+    p[0, 1] = 1
+    names = {str(i): f"p{i}" for i in range(40)}
+    df = pd.DataFrame(p, columns=[*names.values()]).assign(y=["1"] + ["0"] * 119)
+    data = vm.Dataset(df, "y", proba=names, features=[])
+    missing = vm.MissingPredictions().run(data)
+    assert missing.status == "fail"
+    assert missing.metrics["missing_rows"] == missing.metrics["undecided_rows"] == 119
+    assert missing.metrics["no_proba_rows"] == 0 and missing.metrics["chances_rows"] == 120
+    assert "In 119 rows, every class has the same probability" in missing.summary
+    quality = vm.ClassificationQuality().run(data)
+    assert quality.metrics["evaluated_rows"] == 1 and quality.status != "pass"
+    assert quality.metrics["log_loss"] == pytest.approx(np.log(40) * 119 / 120)
+    saved = vm.MissingPredictions().run(vm.Reference(data).dataset)
+    assert saved.metrics["missing_rows"] == 119
+
+
+def test_a_tie_at_the_top_goes_to_the_first_class_and_is_told():
+    """To leave them out would raise the score, because they are the hard ones."""
+    df = pd.DataFrame({"y": list("abc") * 40, "a": 0.2, "b": 0.4, "c": 0.4})
+    df.loc[:59, ["a", "b", "c"]] = [0.5, 0.3, 0.2]
+    data = vm.Dataset(df, "y", proba={c: c for c in "abc"}, features=[])
+    res = vm.MissingPredictions().run(data)
+    assert res.metrics["tied_rows"] == 60 and res.metrics["missing_rows"] == 0
+    assert "In 60 rows, two or more classes are the most likely one" in res.summary
+
+
 def test_what_rounding_took_is_shared_by_all():
     """0.3, 0.3, 0.3 and 0 can't be 0.3, 0.3, 0.3 and 0.1, because that is no 0 after rounding. And
     dividing by the sum would make a 1 of the lone 0.2."""
@@ -544,7 +573,10 @@ def test_precision_is_local_to_each_probability_row():
 
 def test_rounded_probabilities_are_consistent_across_scores():
     df = pd.DataFrame({"x": range(120), "y": list("abc") * 40, "pa": 0.3, "pb": 0.3, "pc": 0.3})
-    data = vm.Dataset(df, "y", proba={"a": "pa", "b": "pb", "c": "pc"})
-    assert vm.ClassificationQuality().run(data).metrics["log_loss"] == pytest.approx(np.log(3))
-    assert vm.Calibration().run(data).metrics["brier"] == pytest.approx(2 / 3)
-    assert (df["pa"] == 0.3).all()
+    df["pa"] = 0.4 - 0.1 * (df.index % 2)  # in every other row, all have 0.3
+    data, given = vm.Dataset(df, "y", proba={"a": "pa", "b": "pb", "c": "pc"}), df.copy()
+    right = np.where(df.index % 2, 1 / 3, np.where(df["y"] == "a", 0.4, 0.3))
+    loss = vm.ClassificationQuality().run(data).metrics["log_loss"]
+    assert loss == pytest.approx(-np.log(right).mean())
+    assert vm.Calibration().run(data).metrics["brier"] == pytest.approx(2 / 3, abs=0.01)
+    pd.testing.assert_frame_equal(df, given)

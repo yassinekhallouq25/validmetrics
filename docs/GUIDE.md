@@ -138,6 +138,8 @@ The other rows that are off are corrected before they are scored. Each of their 
 
 Of two classes, the last one in order is the positive one, such as "yes" after "no" or 1 after 0. That is the class a single `proba` column belongs to. If yours is another one, name it: `suite.run(batch, reference, positive="fraud")`.
 
+When there are probabilities and no predictions, the most likely class is the prediction. If two or more share the first place, the first of them counts, and `MissingPredictions` tells how many rows that are (`tied_rows`). To leave them out would raise the score, because they are the hard ones. But when every class of a row has the same probability, such as after 40 of them were rounded to 0, nothing speaks for any class. Such a row has no prediction (`undecided_rows`), and still counts for scores such as log loss. If your model did pick a class, give it with `prediction=`.
+
 ## Pick a suite
 
 | Suite | Use it for | Needs |

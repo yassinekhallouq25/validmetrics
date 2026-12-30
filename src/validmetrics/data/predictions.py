@@ -31,6 +31,7 @@ class Predictions:
         self._raw: dict = {}
         self._given: dict = {}
         self._rebuilt: dict = {}
+        self._tied: dict = {}
         self._truth: dict = {}
         self._scored: dict = {}
         self._chances: dict = {}
@@ -78,6 +79,12 @@ class Predictions:
         """True for each row whose probabilities don't add up to 1 as you gave them."""
         self._every_row(which)
         return self._rebuilt[which]
+
+    def tied(self, which: str = "current") -> np.ndarray:
+        """True for each row where several classes are the most likely one. The first one counts,
+        unless every class is as likely as the others: such a row has no prediction."""
+        self._every_row(which)
+        return self._tied[which]
 
     def with_proba(self, which: str = "current") -> np.ndarray:
         """True for each row that has probabilities."""
@@ -164,7 +171,7 @@ class Predictions:
             given, proba, made_from = None, None, None
             if self._target.task == "classification":
                 given = self._from_model(table) if ds.proba is None else self._from_columns(ds)
-            rebuilt = np.zeros(len(ds), dtype=bool)
+            rebuilt = tied = np.zeros(len(ds), dtype=bool)
             if given is not None:
                 proba, rebuilt = mixups.corrected(given)
             if self.threshold is not None:
@@ -175,11 +182,15 @@ class Predictions:
             elif self._model is not None:
                 said = self._said_by_model(table)
             else:
-                classes, made_from = np.array(self._target.classes, dtype=object), proba
-                said = classes[proba.argmax(axis=1)]
+                classes = np.array(self._target.classes, dtype=object)
+                said, none = classes[proba.argmax(axis=1)], mixups.tells_no_class(proba)
+                made_from = np.where(none[:, None], np.nan, proba)
+                if len(classes) > 2:
+                    top = proba.max(axis=1, keepdims=True)
+                    tied = (proba >= top - 1e-12).sum(axis=1) > 1
             pred, there = self.in_one_form(said, made_from)
             self._raw[which], self._given[which] = (pred, proba, there), given
-            self._rebuilt[which] = rebuilt
+            self._rebuilt[which], self._tied[which] = rebuilt, tied
         return self._raw[which]
 
     def _labels(self, which: str) -> tuple:
