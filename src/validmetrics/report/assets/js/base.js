@@ -44,17 +44,18 @@ function fmt(v, kind) {
   if (typeof v === "string") return v;
   if (kind === "score") return v.toFixed(3);
   if (kind === "pct") {
-    const p = v * 100;
+    const p = v * 100,
+      most = Math.abs(p) < 100 ? 99.9 : Infinity; // 99.99% is not all of them
     return (
       (Number.isInteger(+p.toFixed(6))
         ? p.toFixed(0)
         : Math.abs(p) < 1
           ? +p.toPrecision(2)
-          : p.toFixed(1)) + "%"
+          : clamp(p, -most, most).toFixed(1)) + "%"
     );
   }
   if (kind === "int" || Number.isInteger(v)) return Math.round(v).toLocaleString("en-US");
-  if (Math.abs(v) >= 1000) return Math.round(v).toLocaleString("en-US");
+  if (Math.abs(v) >= 999.5) return Math.round(v).toLocaleString("en-US");
   return String(+v.toPrecision(3));
 }
 

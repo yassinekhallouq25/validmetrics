@@ -52,10 +52,14 @@ def fmt_value(v: Any, fmt: str = "num") -> str:
         return f"{v:.3f}"
     if fmt == "pct":
         p = v * 100
-        return f"{p:.0f}%" if p == round(p) else f"{p:.2g}%" if abs(p) < 1 else f"{p:.1f}%"
+        if round(p, 6) == round(p):
+            return f"{round(p)}%"
+        if 99.95 <= abs(p) < 100:  # one row of 10,000 is missing, so this is not all of them
+            return f"{math.copysign(99.9, p)}%"
+        return f"{p:.2g}%" if abs(p) < 1 else f"{p:.1f}%"
     if fmt == "int" or float(v).is_integer() and abs(v) < 1e15:
         return f"{int(v):,}"
-    return f"{v:,.0f}" if 1000 <= abs(v) < 1e15 else f"{v:.3g}"
+    return f"{v:,.0f}" if 999.5 <= abs(v) < 1e15 else f"{v:.3g}"
 
 
 def in_points(difference: float) -> str:

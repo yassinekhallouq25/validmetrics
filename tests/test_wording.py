@@ -26,3 +26,17 @@ def test_the_ends_of_ranges_can_be_told_apart(ends, spread, said):
 
 def test_a_huge_number_stays_short():
     assert fmt_value(1.7976931348623157e308) == "1.8e+308" and fmt_value(1e14 + 0.5) != "1e+14"
+
+
+def test_a_number_just_below_a_thousand():
+    assert [fmt_value(v) for v in (999.4, 999.6, -999.6, 1000.4)] == [
+        "999",
+        "1,000",
+        "-1,000",
+        "1,000",
+    ]
+
+
+def test_nearly_all_is_not_all():
+    said = [fmt_value(v, "pct") for v in (0.9999, 0.9994, 0.99, 1.0, 1 - 1e-12, 1.0004, -0.9999)]
+    assert said == ["99.9%", "99.9%", "99%", "100%", "100%", "100.0%", "-99.9%"]
