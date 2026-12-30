@@ -276,7 +276,7 @@ Rows without a prediction count for no score, so `MissingPredictions` tells how 
 
 Among numbers, `integrity_suite()` finds the few that are far beyond the rest of their column, such as an age of 999. The long tail of incomes or prices is left alone.
 
-Among dates, it finds those that stand for a gap, such as 1900-01-01 or 0000-00-00, and slips such as the year 2204. Dates that a CSV file left as strings count as dates.
+Among dates, it finds those that stand for a gap, such as 1900-01-01 or 0000-00-00, and slips such as the year 2204. Dates that a CSV file left as strings count as dates, and so do numbers such as 20240301, which data warehouses like.
 
 Among strings, it finds gaps written as 'N/A', one category spelled several ways, numbers mixed with words or stored as text in some rows only, values made only of symbols, broken characters and odd lengths.
 

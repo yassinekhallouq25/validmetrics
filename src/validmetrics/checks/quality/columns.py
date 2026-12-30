@@ -55,7 +55,8 @@ class ColumnProfile(StatisticsCheck, DataCheck):
         """One line per column. Its statistics become metrics too."""
         lines = []
         for c in columns:
-            stats = statistics(df[c], self.quantiles)
+            # A date can be stored as a number, but the average of 20240301 and the like is none.
+            stats = statistics(df[c].astype(object) if kinds[c] == DATE else df[c], self.quantiles)
             metrics.update({f"{k}.{c}": v for k, v in stats.items()})
             if kinds[c] == DATE:
                 stats["min"], stats["max"] = first_and_last(df[c])

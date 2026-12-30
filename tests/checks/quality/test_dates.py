@@ -128,3 +128,30 @@ def test_the_rows_over_time_are_drawn(size, unit, word):
     when[0] = pd.Timestamp("1970-01-01")  # one odd date does not squeeze all others
     assert timeline({"current": when.dt.tz_localize("UTC")})["title"] == f"Rows in each {word}"
     assert timeline({"current": when[:0]}) is None
+
+
+def keys(when):
+    """Dates as numbers such as 20240131, as a data warehouse keeps them."""
+    return pd.Series(when).dt.strftime("%Y%m%d").astype(int)
+
+
+def test_numbers_that_are_dates_are_judged_as_dates():
+    """As numbers, each new month was a drift and lay outside of the known range."""
+    old, now = (START + pd.to_timedelta(np.arange(600) // 5 + k, unit="D") for k in (0, 120))
+    sides = [
+        vm.Dataset(pd.DataFrame({"key": keys(d), "until": keys(d + pd.Timedelta("40D"))}))
+        for d in (now, old)
+    ]
+    rep = (vm.drift_suite() + vm.integrity_suite()).without("DuplicateRows").run(*sides)
+    assert {r.key for r in rep.results if r.status in ("warn", "fail")} <= {"DuplicateColumns"}
+    table = sides[0].df.copy()
+    table.loc[:9, "until"], table.loc[10:19, "until"], table.loc[20:21, "key"] = (
+        99991231,
+        0,
+        20990101,
+    )
+    rep = vm.integrity_suite().run(vm.Dataset(table))
+    gaps = rep["HiddenMissing"].blocks[0]["rows"]
+    assert gaps == [["until", 20 / 600, "99991231 (10), 0 (10)"]]
+    line = next(r for r in rep["ColumnProfile"].blocks[0]["rows"] if r[0] == "key")
+    assert line[1] == "date" and line[-1] == "2099-01-01" and not np.isfinite(line[4] or np.nan)

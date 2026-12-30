@@ -10,7 +10,7 @@ import pandas as pd
 from pandas.api import types as pt
 
 from ...calc.counts import histogram, rare_share
-from ...calc.dates import calendar, day_numbers, holds_dates, stand_ins
+from ...calc.dates import calendar, day_numbers, holds_dates, holds_days, stand_ins
 from ...calc.kinds import NUM
 from ...calc.placeholders import can_be_a_gap, can_be_a_name, codes, is_a_gap
 from ...calc.values import as_str, distinct, finite, infinities, numbers, strings, with_places
@@ -268,6 +268,9 @@ class HiddenMissing(DataCheck):
             can = sure = np.zeros(len(s), dtype=bool)
         elif pt.is_datetime64_any_dtype(s):
             can, sure = self._dates(s)
+        elif holds_days(s):  # numbers such as 20240301
+            none = (s.isin(self.codes) | (s < 0)).to_numpy(dtype=bool, na_value=False)
+            can, sure = (some | none for some in self._dates(s))
         elif pt.is_numeric_dtype(s):
             found = codes(finite(s))
             alone = [code for code, only in found.items() if only]

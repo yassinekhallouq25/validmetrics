@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 from pandas.api import types as pt
 
-from .dates import holds_dates
+from .dates import holds_dates, holds_days
 from .values import strings
 
 NUM, CAT, TEXT, DATE = "num", "cat", "text", "date"
@@ -18,6 +18,8 @@ def infer_kind(s: pd.Series) -> str:
         return DATE
     if pt.is_bool_dtype(s) or isinstance(s.dtype, pd.CategoricalDtype):
         return CAT
+    if holds_days(s):
+        return DATE
     if pt.is_numeric_dtype(s):
         return CAT if s.nunique(dropna=True) <= 2 else NUM
     if holds_dates(s):  # a CSV file leaves them as strings

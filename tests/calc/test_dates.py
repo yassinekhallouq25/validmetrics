@@ -17,6 +17,7 @@ from validmetrics.calc.dates import (
     tells_zone,
     timestamps,
 )
+from validmetrics.calc.kinds import infer_kind
 
 
 @pytest.mark.parametrize("form", ["%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%m/%d/%Y", "%d %B %Y"])
@@ -223,3 +224,25 @@ def test_the_other_column_also_tells_that_the_day_is_first():
     sure, open_ = (pd.Series([f"{d} 2:30 PM"] * 3) for d in ("13/01/2024", "03/02/2024"))
     for pair in ((sure, open_), (open_, sure)):
         assert {timestamps(s)[0].month for s in read_alike(*pair)} == {1, 2}
+
+
+def test_days_that_are_written_as_numbers():
+    """20240131 is a date. An amount, an ID, a year or the seconds since 1970 is none."""
+    days = pd.date_range("2023-06-01", periods=400).strftime("%Y%m%d").astype(int)
+    s = pd.Series(days)
+    odd = s.where(s.index % 50 != 0, 99991231).where(s.index % 40 != 0, 0)
+    gaps = s.astype(float).where(s.index % 3 != 0)
+    for one in (s, odd, gaps, gaps.astype("Int64"), s.head(1)):
+        assert infer_kind(one) == "date"
+    assert timestamps(odd).notna().sum() >= 380 and timestamps(gaps)[1] == pd.Timestamp(
+        "2023-06-02", tz="UTC"
+    )
+    ids = pd.Series(np.arange(20240101, 20240501))
+    for one in (
+        ids,
+        s % 10000,
+        s // 10000,
+        s * 1000,
+        pd.Series([1.7067e9, 1.7e9]),
+    ):
+        assert infer_kind(one) != "date"

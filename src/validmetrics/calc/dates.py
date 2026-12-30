@@ -12,7 +12,7 @@ from pandas.api import types as pt
 
 from ..wording import numbered
 from .placeholders import can_be_a_gap
-from .values import numbers, strings, with_places
+from .values import finite, numbers, strings, with_places
 
 # 2024-03-01, 01/03/2024, 3.1.2024 and the like, maybe with a time behind it.
 _DAY, _TIME = r"([0-2]?\d|3[01])", r"((?:[T\s].*)?)"
@@ -35,6 +35,28 @@ def holds_dates(s: pd.Series) -> bool:
     t = strings(s.dropna().head(2000))
     t = t[~can_be_a_gap(t)]
     return len(t) > 0 and float(t.str.fullmatch(_DATE).mean()) >= 0.9
+
+
+def holds_days(s: pd.Series) -> bool:
+    """Whether the numbers of a column are days such as 20240301, apart from a few that are not and
+    from what stands for no date, such as 0 and 99991231. Data warehouses often keep dates so."""
+    if not pt.is_numeric_dtype(s) or pt.is_bool_dtype(s):
+        return False
+    v = finite(s)
+    if not len(v) or not 19000101 <= np.median(v) <= 21001231:
+        return False
+    v = np.unique(v)
+    year, month, day = _taken_apart(v)
+    last = np.array([31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+    real = (v % 1 == 0) & (1900 <= year) & (year <= 2100) & (1 <= month) & (month <= 12)
+    real &= (1 <= day) & (day <= last[np.clip(month, 1, 12).astype(int) - 1])
+    known = real[~np.isin(v, _NO_DATE) & ~np.isin(year, _NO_YEAR) & (v > 0)]
+    return len(known) > 0 and bool(known.mean() >= 0.9)
+
+
+def _taken_apart(v: np.ndarray) -> tuple:
+    """(year, month, day) of numbers such as 20240301."""
+    return v // 10000, v // 100 % 100, v % 100
 
 
 def timestamps(s: pd.Series) -> pd.Series:
@@ -107,7 +129,7 @@ def tells_zone(s: pd.Series) -> bool:
     if pt.is_datetime64_any_dtype(s):
         return s.dt.tz is not None
     if pt.is_numeric_dtype(s):
-        return bool(np.nanmax(np.abs(numbers(s)), initial=0) >= _LAST_DAY)
+        return not holds_days(s) and np.nanmax(np.abs(numbers(s)), initial=0) >= _LAST_DAY
     t = strings(s.dropna().head(2000))
     return len(t) > 0 and bool(t.str.contains(_ZONE).all())
 
@@ -154,7 +176,7 @@ def _from_numbers(s: pd.Series) -> pd.Series:
     v = pd.Series(numbers(s), index=s.index)
     most = v.abs().max()
     for limit, form in ((3000, "%Y"), (_LAST_DAY, "%Y%m%d")):
-        if most < limit:
+        if most < limit or form == "%Y%m%d" and holds_days(s):
             return pd.to_datetime(v.map("{:.0f}".format), format=form, errors="coerce")
     unit = next((u for limit, u in ((1e11, "s"), (1e14, "ms"), (1e17, "us")) if most < limit), "ns")
     if s.dtype.kind in "iu":  # a float has no room for the last nanoseconds
@@ -284,6 +306,9 @@ def calendar(s: pd.Series) -> tuple:
     """(year, month, day) of every row as numbers, NaN where there is no date."""
     if pt.is_datetime64_any_dtype(s):
         return tuple(v.to_numpy(dtype=float) for v in (s.dt.year, s.dt.month, s.dt.day))
+    if pt.is_numeric_dtype(s):
+        v = numbers(s) if holds_days(s) else np.full(len(s), np.nan)
+        return _taken_apart(np.where(v >= 0, v, np.nan))
     found = _year_first(strings(with_places(s))).str.extract(rf"^{_YEAR_FIRST}$", flags=re.S)
     found = found.reindex(range(len(s)))
     return tuple(found[k].to_numpy(dtype=float) for k in range(3))
