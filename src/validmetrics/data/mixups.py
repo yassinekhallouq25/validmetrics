@@ -122,6 +122,8 @@ def reject_signs(columns: Sequence):
 def _with_signs(values: pd.Series) -> str:
     """One of the amounts with signs such as $ or %, when at least half of the values are some."""
     words = _words(values)
+    if not len(words):
+        return ""
     some = words[amounts_with_signs(words).to_numpy(dtype=bool)]
     return str(some.iloc[0]) if len(some) and 2 * len(some) >= len(values) else ""
 

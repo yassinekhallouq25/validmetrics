@@ -255,6 +255,12 @@ def test_amounts_with_signs_in_the_label():
             vm.full_suite().run(one)
 
 
+def test_a_label_can_be_sparse():
+    df = amounts().assign(y=lambda d: pd.arrays.SparseArray(d["y"]))
+    res = vm.RegressionQuality().run(ds(df, prediction="p", task="regression"))
+    assert res.metrics["rmse"] == pytest.approx(1)
+
+
 def test_amounts_that_are_stored_as_text():
     """Without a word about it, every price would be a class of its own."""
     df = amounts().astype({"y": str})

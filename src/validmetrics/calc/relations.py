@@ -170,7 +170,7 @@ def turned_around(before: tuple, now: tuple, kinds: dict, task: str, seed: int) 
         if len(np.unique(label)) < 2 or len(np.unique(was)) < 2:
             return []
     else:
-        was, label = (pd.Series(y).rank().to_numpy() for y in (was, label))
+        was, label = (pd.Series(np.asarray(y)).rank().to_numpy() for y in (was, label))
         tree = DecisionTreeRegressor(**size)
     need, out = max(3.0, float(sps.norm.isf(0.001 / len(X.columns)))), []
     for i, c in enumerate(old.columns):
