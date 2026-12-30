@@ -100,3 +100,30 @@ def test_noise_that_is_not_finite_makes_no_room():
         found = {"f1": 0.1, "reference_f1": 0.9, "noise.f1": noise}
         limit = Condition("f1", vm.no_worse_than_reference(0.05))
         assert judge(limit, found, "F1", "score").status == "fail"
+
+
+@pytest.mark.parametrize("bad", [None, float("nan"), np.nan, pd.NA, pd.NaT, "0.1", True, [1]])
+def test_a_limit_needs_a_number(bad):
+    """With None it held for everything: a column without any value passed."""
+    for make in (vm.lt, vm.lte, vm.gt, vm.gte, vm.eq, lambda x: vm.between(x, 1)):
+        with pytest.raises(ValueError, match="has to be a number"):
+            make(bad)
+    for make in (vm.no_worse_than_reference, vm.near_reference, vm.no_more_than_chance):
+        with pytest.raises(ValueError, match="has to be a number"):
+            make(bad)
+        with pytest.raises(ValueError, match="below 0"):
+            make(-0.1)
+
+
+def test_the_lower_end_comes_first():
+    with pytest.raises(ValueError, match="lower end first"):
+        vm.between(5, 1)
+    assert vm.between(1, 1).test(1, {}, "x")
+
+
+@pytest.mark.parametrize("ends", [(None, None), (None, float("nan")), (float("nan"), 1)])
+def test_a_limit_of_your_own_without_a_number_is_not_tested(ends):
+    data = vm.Dataset(pd.DataFrame({"a": [None] * 9, "b": range(9)}))
+    own = vm.core.limits.Op(lambda metrics, name: ends)
+    res = vm.MissingValues().without_defaults().expect("max_missing", own).run(data)
+    assert res.status != "pass" and "the limit has no number" in str(res.conditions)

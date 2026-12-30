@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 from numbers import Real
 from typing import Any, Callable, List, Optional, Sequence, Union
+
+import numpy as np
 
 from ..snippets import source
 from ..wording import fmt_value, unnoticed
@@ -68,27 +71,48 @@ class Op:
         return text + (f" ({note})" if note else "")
 
 
+def _number(x: Any, what: str = "A limit") -> Any:
+    """The same number. With None or nan, a limit would hold for everything or for nothing."""
+    known = isinstance(x, (Real, Decimal, np.number)) and not isinstance(x, (bool, np.bool_))
+    if not known or x != x:
+        raise ValueError(f"{what} has to be a number, not {x!r}")
+    return x
+
+
+def _tolerance(x: Any) -> Any:
+    if _number(x, "A tolerance") < 0:
+        raise ValueError(f"A tolerance can't be below 0, such as {x!r}")
+    return x
+
+
 def lt(x) -> Op:
+    _number(x)
     return Op(lambda m, k: (None, x), strict=True, code=f"lt({source(x)})")
 
 
 def lte(x) -> Op:
+    _number(x)
     return Op(lambda m, k: (None, x), code=f"lte({source(x)})")
 
 
 def gt(x) -> Op:
+    _number(x)
     return Op(lambda m, k: (x, None), strict=True, code=f"gt({source(x)})")
 
 
 def gte(x) -> Op:
+    _number(x)
     return Op(lambda m, k: (x, None), code=f"gte({source(x)})")
 
 
 def eq(x) -> Op:
+    _number(x)
     return Op(lambda m, k: (x, x), code=f"eq({source(x)})")
 
 
 def between(lo, hi) -> Op:
+    if _number(lo) > _number(hi):
+        raise ValueError(f"between() needs the lower end first, not {lo!r} and {hi!r}")
     return Op(lambda m, k: (lo, hi), code=f"between({source(lo)}, {source(hi)})")
 
 
@@ -112,6 +136,8 @@ def no_worse_than_reference(
     default lets chance through about once in a hundred times. When twice the ``tolerance``
     could still be chance, a pass says little, and the result tells the reader.
     """
+
+    _tolerance(tolerance), _tolerance(errors)
 
     def rooms(m, k):
         ref = _reference(m, k)
@@ -144,6 +170,7 @@ def no_worse_than_reference(
 
 def near_reference(tolerance: float = 0.1) -> Op:
     """Allow the metric to move from the reference by ``tolerance`` (relative) either way."""
+    _tolerance(tolerance)
 
     def bounds(m, k):
         ref = _reference(m, k)
@@ -159,6 +186,7 @@ def no_more_than_chance(beyond: float = 0.01) -> Op:
     A check reports the most that chance explains as ``chance.<metric>``. In a table with few
     different values, for example, many rows are equal anyway.
     """
+    _tolerance(beyond)
 
     def bounds(m, k):
         most = min(1.0, (m.get(f"chance.{k}") or 0.0) + beyond)
@@ -237,13 +265,15 @@ def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "")
     no_value: why the metric has no value, if a check knows
     """
     value, ends = metrics[c.metric], c.op.bounds(metrics, c.metric)
+    empty = ends is not None and not _has_an_end(ends)
+    ends = None if empty else ends
     gone = value is None or isinstance(value, float) and math.isnan(value)
     result = ConditionResult(SKIP, c.metric, label, finite_or_none(value), "", c.severity, fmt=fmt)
     if ends is not None:
         verb = "Fails" if c.severity == FAIL else "Warns"
         result.text = f"{verb} {c.op.breach(fmt, metrics, c.metric)}"
     if gone or ends is None:
-        why = "the reference has no value for it"
+        why = "the limit has no number" if empty else "the reference has no value for it"
         result.why = (no_value or "it has no value here") if gone else why
         return result
     result.low, result.high = ends
@@ -255,6 +285,12 @@ def judge(c: Condition, metrics: dict, label: str, fmt: str, no_value: str = "")
     result.status = PASS if held else c.severity
     result.weak = held and c.op.weak(metrics, c.metric)
     return result
+
+
+def _has_an_end(ends: tuple) -> bool:
+    """Whether a range says anything. A limit of your own can come without a number."""
+    given = [v for v in ends if v is not None]
+    return bool(given) and all(v == v for v in given)
 
 
 def verdict(results: Sequence[ConditionResult]) -> str:
