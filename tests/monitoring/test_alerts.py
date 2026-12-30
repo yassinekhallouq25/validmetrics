@@ -92,3 +92,86 @@ def test_only_what_a_broken_batch_explains_is_left_out(lacks, broken, hidden):
     quality, data = run["checks"]
     quality["lacks"], data["id"] = lacks, broken
     assert names([run]) == (["sure_data"] if hidden else ["quality", "sure_data"])
+
+
+def levels(*values, limit=1.3, reference=1.0, metric="rmse", noise=0.0):
+    """One run for each value: beyond the limit it only warns, and at or above 100 it fails."""
+    every = []
+    for i, v in enumerate(values, 1):
+        soft = limit < v < 100
+        status = F if v >= 100 else W if soft else P
+        condition = dict(metric=metric, label="RMSE", value=v, low=None, high=limit, fmt="num")
+        condition.update(severity=W if soft else F, softened="a guess" if soft else "")
+        check = dict(key="quality", name="quality", summary="Bad.", status=status, weight=5)
+        check.update(certain=False, original_status=F if soft else "", conditions=[condition])
+        check["metrics"] = {metric: v, f"reference_{metric}": reference, f"noise.{metric}": noise}
+        every.append({"at": f"2026-01-{i:02}T00:00:00+00:00", "checks": [check]})
+    return every
+
+
+def story(history, **settings):
+    """For each run: ! for an alert, + when it is over, and . otherwise."""
+    each = [history[: n + 1] for n in range(len(history))]
+    return "".join(
+        "!" if active(h, **settings) else "+" if cleared(h, **settings) else "." for h in each
+    )
+
+
+@pytest.mark.parametrize(
+    "values, told",
+    [
+        ([2, 3, 4, 5], "..!!"),  # the first batch is how it is, and all others are worse
+        ([3, 3.1, 2.9, 3, 3.2, 3.1], "......"),  # as bad as from the start
+        ([2, 2.2, 2.4, 2.6, 2.8, 3, 3.2, 3.4], "......!!"),  # step by step
+        ([1, 1.1, 1, 1.6, 1.7], "....!"),  # it was fine at the start
+        ([0.1, 0.1, 0.1, 1.31, 1.32], "....!"),  # new rows were no problem before
+        ([0.1, 0.1, 0.1, 1.2, 1.3], "....."),  # worse than that, and still fine
+        ([2, 9, 2, 9, 2], "....."),  # never twice in a row
+        ([150, 151, 10, 11, 12, 11], ".!...."),  # nobody knows how it was before
+        ([2, 150, 151, 10, 11, 12], "..!!!!"),  # that is worse than before
+        ([10, 150, 151, 10, 11, 12], "..!.+."),  # back to how it was
+        ([2, 3, 4, 2, 2], "..!.+"),
+        ([150, 151, 10, 1, 1], ".!..+"),  # below the limit, it is fine in any case
+        ([150, 151, 1, 10, 1], ".!..+"),
+        ([150, 10, 150, 10], "...."),
+    ],
+)
+def test_a_failure_that_only_warns(values, told):
+    """It is an alert when it gets worse, and ends none unless it is back to how it was."""
+    assert story(levels(*values)) == told
+
+
+def test_what_got_worse_is_told():
+    (alert,) = active(levels(2, 3, 4))
+    assert alert.runs == 2 and alert.since.day == 2 and alert.is_new
+    assert alert.summary.startswith("Bad. It got worse since the first batches")
+    assert "RMSE was 2, and is 4 now" in alert.summary
+
+
+def test_a_decline_is_more_than_chance():
+    assert story(levels(2, 3, 3, 3)) == "..!!"
+    assert story(levels(2, 3, 3, 3, noise=0.5)) == "...."
+
+
+def test_another_reference_starts_again():
+    before, after = levels(2, 2, 2), levels(9, 9, 9, 9, 9, reference=5.0, limit=6.5)[3:]
+    assert story([*before, *after]) == "....."
+    assert story([*before, *levels(9, 9, 9, 9, 9)[3:]]) == "....!"
+
+
+@pytest.mark.parametrize("escalate, told", [(None, "....."), (1, "!!!!!"), (3, "..!!!")])
+def test_failures_that_only_warn_can_count_after_a_while(escalate, told):
+    history = levels(3, 3, 3, 3, 3)
+    assert story(history, escalate=escalate) == told
+    if escalate == 3:
+        (alert,) = active(history[:3], escalate=3)
+        assert alert.runs == 3 and alert.since.day == 1 and "3 batches in a row" in alert.summary
+        assert story(levels(3, 3, 1, 3, 3, 1), escalate=3) == "......"
+        assert story(levels(3, 3, 3, 1, 1), escalate=3) == "..!.+"
+
+
+def test_runs_from_an_older_version_have_no_levels():
+    history = runs(quality=[W, W, W])
+    for run in history:
+        run["checks"][0]["original_status"] = F
+    assert story(history) == "..."

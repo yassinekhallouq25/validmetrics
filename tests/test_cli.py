@@ -282,5 +282,13 @@ def test_the_command_line_can_say_what_the_model_learned_from(tmp_path, capsys):
         found = {c["id"]: c for c in json.loads(out.read_text())["checks"]}["ClassificationQuality"]
         said = found["status"], found["original_status"]
         assert said == (("warn", "fail") if answer == "yes" else ("fail", ""))
+        if answer == "yes":  # the monitor counts it when you say so
+            watch = ["monitor", "--reference", path, "--current", now, "--html", str(out)]
+            for name, more in (("a", []), ("b", ["--escalate", "2"])):
+                history = ["--history", str(tmp_path / name)]
+                for day in ("2026-01-01", "2026-01-02"):
+                    main([*watch, *history, "--at", day, *more])
+                told = "2 batches in a row" in capsys.readouterr().out
+                assert told == bool(more)
     assert main([*ref, str(tmp_path / "x.json.gz")]) == 0
     assert "Did the model learn from these rows" in capsys.readouterr().err

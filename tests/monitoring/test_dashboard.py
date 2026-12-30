@@ -14,7 +14,7 @@ from sklearn.linear_model import LogisticRegression
 import validmetrics as vm
 from samples import ds, frame
 from validmetrics.cli import main
-from validmetrics.monitoring.alerts import alert_state, alert_states
+from validmetrics.monitoring.alerts import Patience, alert_state, alert_states
 from validmetrics.monitoring.server import server
 
 START = datetime(2026, 1, 5, tzinfo=timezone.utc)
@@ -105,7 +105,7 @@ def test_strange_settings_in_a_file_hide_no_model(tmp_path):
     vm.History(tmp_path).add(vm.integrity_suite().run(frame(200, 1)))
     (file,) = tmp_path.glob("*.json")
     run = json.loads(file.read_text(encoding="utf-8"))
-    run["meta"]["monitor"] = {"every": "x", "after": "y", "watched": 3}
+    run["meta"]["monitor"] = {"every": "x", "after": "y", "escalate": "z", "watched": 3}
     file.write_text(json.dumps(run), encoding="utf-8")
     (model,) = vm.Dashboard(tmp_path).state()["models"]
     assert model["batches"] and not model["late"]
@@ -125,9 +125,9 @@ def test_states_are_those_of_each_run():
         return {"at": week(k).isoformat(), "checks": [check]}
 
     runs = [run(k, s) for k, s in enumerate(["fail", "fail", "pass", "pass", "fail"])]
-    each = list(alert_states(runs, 2))
-    assert each == [alert_state(runs[: k + 1], 2) for k in range(5)]
-    assert alert_state([], 2) == ([], [], {})
+    each = list(alert_states(runs, Patience()))
+    assert each == [alert_state(runs[: k + 1], Patience()) for k in range(5)]
+    assert alert_state([], Patience()) == ([], [], {})
 
 
 def test_the_page_holds_everything(runs, tmp_path):

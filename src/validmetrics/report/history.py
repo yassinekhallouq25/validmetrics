@@ -14,6 +14,7 @@ import pandas as pd
 
 from ..calc.dates import utc
 from .export import as_run, tags_of
+from .levels import levels_of
 from .locks import alone
 from .page import iframe, render, save_text
 from .report import Report
@@ -57,9 +58,11 @@ class Folder:
                 run = as_run(json.loads(path.read_text(encoding="utf-8")))
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ValueError(f"Unreadable history: {path} ({exc})") from exc
-            fields = ("key", "id", "status", "name", "certain", "lacks")
+            fields = ("key", "id", "status", "original_status", "name", "certain", "lacks")
             summary = {k: run[k] for k in ("at", "local", "name", "created", "tags") if k in run}
-            summary["checks"] = [{k: c.get(k) for k in fields} for c in run["checks"]]
+            summary["checks"] = [
+                {**{k: c.get(k) for k in fields}, "levels": levels_of(c)} for c in run["checks"]
+            ]
             meta = run.get("meta") or {}
             summary["meta"] = {k: meta.get(k) for k in ("newest", "current_rows", "size_key")}
             updated[path] = stamp, summary

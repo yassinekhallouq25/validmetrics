@@ -93,6 +93,12 @@ def _options_of_monitoring(commands):
     watch.add_argument(
         "--after", type=int, default=2, help="failures in a row before an alert (default: 2)"
     )
+    watch.add_argument(
+        "--escalate",
+        type=int,
+        help="times in a row before an alert for a check that would fail and only warns, because "
+        "of a guess (default: only when it gets worse)",
+    )
     watch.add_argument("--html", help="write the report here")
     watch.add_argument("--trends", help="write the page with all batches here")
     _about(watch)
@@ -215,7 +221,7 @@ def _reference(a) -> int:
 
 
 def _monitor(a) -> int:
-    settings = dict(every=a.every, after=a.after, examples=a.examples)
+    settings = dict(every=a.every, after=a.after, escalate=a.escalate, examples=a.examples)
     monitor = Monitor(a.reference, history=a.history, **settings)
     # As in the reference, because every batch has to be read the same way.
     known = monitor.reference.dataset

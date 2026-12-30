@@ -19,7 +19,7 @@ from ..report.export import as_run
 from ..snippets import source
 from ..suites import Suite, monitoring_suite
 from ..wording import numbered, plural, some
-from .alerts import SIZE, Alert, alert_state, size_key
+from .alerts import SIZE, Alert, Patience, alert_state, size_key
 from .reference import Reference
 from .usual import moving, settings_of, spans_enough
 
@@ -45,6 +45,7 @@ class Monitor:
         *,
         every: Optional[str] = None,
         after: int = 2,
+        escalate: Optional[int] = None,
         suite: Optional[Suite] = None,
         positive=None,
         threshold: Optional[float] = None,
@@ -55,6 +56,8 @@ class Monitor:
         history:   where to keep the results: a folder, or a ``History``
         every:     how often a batch comes, such as "7D" or "12h"
         after:     consecutive failing verdicts needed to open an alert (skips pause)
+        escalate:  a check that fails by its usual limit and only warns, because of a guess, opens
+                   an alert after so many times in a row. None: only when it gets worse
         suite:     the checks (default: ``monitoring_suite()``)
         positive, threshold, examples: as in ``Suite.run``. A ``Reference`` has the first two
         """
@@ -66,7 +69,10 @@ class Monitor:
             reference = Reference.load(reference)
         if after < 1:
             raise ValueError("after must be 1 or more")
-        self.reference, self.model, self.after = reference, model, after
+        if escalate is not None and escalate < 1:
+            raise ValueError("escalate must be 1 or more, or None")
+        self.reference, self.model = reference, model
+        self.after, self.escalate = after, escalate
         self.history = history if isinstance(history, History) else History(history)
         self.every = None if every is None else length_of_time(every)
         advice = self._advice(every, suite)
@@ -128,15 +134,17 @@ class Monitor:
         report.meta["monitor"] = {
             "every": None if self.every is None else self.every.total_seconds(),
             "after": self.after,
+            "escalate": self.escalate,
             "watched": sorted(self._watched),
         }
         report.meta["newest"] = newest.isoformat() if newest is not None else None
         self.history.add(report, at=when.to_pydatetime())
         runs = [*runs, as_run({**report.to_dict(), "at": when.isoformat()})]
-        alerts, cleared, unresolved = alert_state(runs, self.after, self._watched)
+        patience = Patience(self.after, self.escalate)
+        alerts, cleared, unresolved = alert_state(runs, patience, self._watched)
         if later:  # what is open is up to the latest batch, and not up to one that came late
             runs += later
-            cleared, unresolved = [], alert_state(runs, self.after, self._watched)[2]
+            cleared, unresolved = [], alert_state(runs, patience, self._watched)[2]
         state = alerts, cleared, unresolved, bool(later)
         return Watched(report, *state, self.history.store, self._watched)
 
@@ -200,7 +208,8 @@ class Watched:
 
     report:  every check, as from ``Suite.run``
     alerts:  what needs someone now, the most serious first
-    cleared: the names of checks that had an alert in the batch before, and are fine again
+    cleared: the names of checks whose alert is over: they are fine again, or back at the level from
+             before it
     unresolved: {check: (its name, since when)} for all alerts that are open, also when the check
              was skipped this time or was fine only once
     late:    whether a batch for a later date was checked before this one. Then ``unresolved`` is
@@ -224,8 +233,10 @@ class Watched:
     @property
     def softened(self) -> List[str]:
         """The checks that fail by their usual limit and only warn, because of a guess such as that
-        the model knows the reference by heart. None of them is an alert."""
-        return [r.name for r in self.report.results if r.original_status]
+        the model knows the reference by heart. One that got worse since the first batches is among
+        the alerts instead."""
+        alerts = {a.key for a in self.alerts}
+        return [r.name for r in self.report.results if r.original_status and r.key not in alerts]
 
     @property
     def is_news(self) -> bool:
@@ -243,9 +254,13 @@ class Watched:
         lines += [f"- {'' if a.is_new else 'Still: '}{a}" for a in self.alerts]
         if self.pending:
             lines.append(f"Still unresolved: {some(self.pending)}")
-        lines += [f"Fine again: {some(self.cleared)}"] if self.cleared else []
-        if self.softened:
-            lines.append(f"Fails by its usual limit, and only warns: {some(self.softened)}")
+        softened = self.softened
+        fine = [name for name in self.cleared if name not in softened]
+        lines += [f"Fine again: {some(fine)}"] if fine else []
+        back = [name for name in self.cleared if name in softened]
+        lines += [f"Back to how it was before the alert: {some(back)}"] if back else []
+        if softened:
+            lines.append(f"Fails by its usual limit, and only warns: {some(softened)}")
         return "\n".join([*lines, *([link] if link else [])])
 
     def raise_if_alert(self, *, include_pending: bool = False) -> Watched:

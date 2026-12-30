@@ -1,6 +1,7 @@
 """A model that knows the reference by heart is not a model that got worse."""
 
 import warnings
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -9,6 +10,7 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 
 import validmetrics as vm
 from samples import ds
+from validmetrics.monitoring.monitor import AlertRaised
 
 SAID = "knows its reference rows by heart"
 
@@ -195,3 +197,92 @@ def test_a_monitor_names_what_was_softened(forest, tmp_path):
         sure = vm.Monitor(train, history=tmp_path / "b", suite=suite)
     first, second = (sure.check(now, at=day) for day in ("2026-01-01", "2026-01-02"))
     assert not first.alerts and second.alerts and not second.softened
+
+
+def amounts(error, seed=0, nonlinear=False, **roles):
+    """Predictions that are off by this much. A nonlinear target gets other rows in each batch."""
+    rng, x = np.random.default_rng(seed), np.arange(1000)
+    y = (x % 2) * 100.0
+    if nonlinear:
+        x = rng.uniform(-3, 3, 1000)
+        y = 100 * np.sin(3 * x) + 20 * x**2
+        error = rng.choice([-error, error], 1000)
+    df = pd.DataFrame({"x": x, "y": y, "p": y + error})
+    return vm.Dataset(df, "y", prediction="p", features=["x"], task="regression", **roles)
+
+
+def watched(folder, errors, nonlinear=False, trained_on=None, **settings):
+    """What a monitor says about one batch after the other, against an error of 1."""
+    reference = amounts(1, nonlinear=nonlinear, trained_on=trained_on)
+    suite = vm.Suite("quality", [vm.RegressionQuality()])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # it asks whether the model learned from these rows
+        monitor = vm.Monitor(reference, history=folder, suite=suite, **settings)
+        return [
+            monitor.check(amounts(e, day, nonlinear), at=f"2026-01-{day:02}")
+            for day, e in enumerate(errors, 1)
+        ]
+
+
+@pytest.mark.parametrize("nonlinear", [False, True])
+def test_a_model_that_gets_worse_and_worse_is_an_alert(tmp_path, nonlinear):
+    """Each batch only warned, because the model could know the reference by heart. That explains
+    the first one, and not why the next ones are worse."""
+    results = watched(tmp_path, [2, 3, 4, 5], nonlinear)
+    for r in results:
+        (check,) = r.report.results
+        assert (check.status, check.original_status) == ("warn", "fail")
+    assert [len(r.alerts) for r in results] == [0, 0, 1, 1]
+    third, last = results[2:]
+    assert third.is_news and not last.is_news
+    assert "2 failures since 02 Jan 2026" in third.message()
+    assert "RMSE was 2, and is 4 now" in third.message()
+    assert not third.softened and "Fails by its usual limit" not in third.message()
+    page = vm.Dashboard(tmp_path).state(now=datetime(2026, 1, 4, tzinfo=timezone.utc))
+    (alert,) = page["models"][0]["alerts"]
+    assert alert["name"] == "Prediction quality" and "RMSE was 2, and is 5 now" in alert["text"]
+    assert page["models"][0]["status"] == "alert"
+
+
+def test_a_model_that_never_saw_the_reference_is_an_alert_at_the_second_failure(tmp_path):
+    results = watched(tmp_path, [2, 3, 4, 5], trained_on=False)
+    assert [len(r.alerts) for r in results] == [0, 1, 1, 1]
+
+
+def test_a_failure_that_only_warns_ends_no_alert(tmp_path):
+    results = watched(tmp_path, [150, 151, 10, 11, 12, 1, 1])
+    assert [len(r.alerts) for r in results] == [0, 1, 0, 0, 0, 0, 0]
+    for r in results[2:5]:
+        assert r.pending == ["Prediction quality"] and not r.cleared
+        assert "Fine again" not in r.message() and "Still unresolved" in r.message()
+        with pytest.raises(AlertRaised):
+            r.raise_if_alert(include_pending=True)
+    assert results[-1].cleared == ["Prediction quality"]
+    assert "Fine again: Prediction quality" in results[-1].message()
+    (model,) = vm.Dashboard(tmp_path).state()["models"]
+    assert [b["ended"] for b in model["batches"]] == [[]] * 6 + [["Prediction quality"]]
+
+
+def test_back_to_how_it_was_is_not_called_fine(tmp_path):
+    results = watched(tmp_path, [10, 150, 151, 10, 10.5])
+    assert [len(r.alerts) for r in results] == [0, 0, 1, 0, 0]
+    last = results[-1]
+    assert last.cleared == last.softened == ["Prediction quality"]
+    assert "Back to how it was before the alert: Prediction quality" in last.message()
+    assert "Fine again" not in last.message()
+
+
+def test_a_monitor_can_count_failures_that_only_warn(tmp_path):
+    never = watched(tmp_path / "a", [3, 3, 3, 3])
+    assert not any(r.alerts for r in never) and all(r.softened for r in never)
+    third = watched(tmp_path / "b", [3, 3, 3, 3], escalate=3)
+    assert [len(r.alerts) for r in third] == [0, 0, 1, 1]
+    assert "beyond its usual limit in 3 batches in a row" in third[2].message()
+    (model,) = vm.Dashboard(tmp_path / "b").state()["models"]  # which reads it from the results
+    assert model["alerts"] and [b["new"] for b in model["batches"]][2] == ["Prediction quality"]
+
+
+def test_a_report_by_itself_still_warns_and_asks():
+    res = vm.RegressionQuality().run(amounts(5), amounts(1))
+    assert (res.status, res.original_status) == ("warn", "fail")
+    assert "trained_on=False" in res.summary

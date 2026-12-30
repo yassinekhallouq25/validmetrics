@@ -18,7 +18,7 @@ from ..report.history import Folder
 from ..report.page import iframe, render_dashboard, save_text
 from ..report.reasons import reason
 from ..wording import fmt_value, numbered, plural, some
-from .alerts import alert_states
+from .alerts import Patience, alert_states, is_softened
 from .monitor import last_possible, overdue_among
 
 SHOWN = 40  # batches on the timeline of a model
@@ -193,7 +193,7 @@ class _Settings(NamedTuple):
     """How a model is watched. A ``Monitor`` stores this with every batch."""
 
     every: Optional[pd.Timedelta]
-    after: int
+    patience: Patience
     watched: Optional[set]  # the names of the checks that can raise an alert. None for all
 
     @classmethod
@@ -201,12 +201,15 @@ class _Settings(NamedTuple):
         known = (run.get("meta") or {}).get("monitor")
         known = known if isinstance(known, dict) else {}
         # One file that somebody changed by hand must not hide all models.
-        seconds, failures, watched = (known.get(k) for k in ("every", "after", "watched"))
+        names = "every", "after", "escalate", "watched"
+        seconds, failures, softened, watched = (known.get(k) for k in names)
         if every is None and isinstance(seconds, (int, float)) and seconds > 0:
             every = pd.Timedelta(seconds=seconds)
         if after is None:
             after = failures if isinstance(failures, int) and failures > 0 else 2
-        return cls(every, after, set(watched) if watched and isinstance(watched, list) else None)
+        escalate = softened if isinstance(softened, int) and softened > 0 else None
+        watched = set(watched) if watched and isinstance(watched, list) else None
+        return cls(every, Patience(after, escalate), watched)
 
 
 class _Model:
@@ -220,7 +223,7 @@ class _Model:
         self.late = ""
         if self.settings.every is not None:
             self.late = overdue_among(runs, self.settings.every, now)
-        settings = self.settings.after, self.settings.watched
+        settings = self.settings.patience, self.settings.watched
         # (the alerts, the names of those that ended, those that are open) with each batch
         self.alerts = list(alert_states(self.runs, *settings))
 
@@ -239,9 +242,13 @@ class _Model:
         ]
         for key, (name, since) in unresolved.items():
             if key not in active:
+                check = checks.get(key) or {"status": SKIP}
                 said = "It did not fail this time. One more good batch ends this alert."
-                if (checks.get(key) or {}).get("status", SKIP) in (SKIP, ERROR):
+                if check["status"] in (SKIP, ERROR):
                     said = "It could not be judged this time, so this alert stays open."
+                elif is_softened(check):
+                    said = "It is still beyond its usual limit, and only warns. This alert ends "
+                    said += "when it is fine, or back to how it was before."
                 opened.append(_alert(name, said, self._date(since), 0, checks.get(key)))
         waiting = [
             c["name"]
@@ -269,7 +276,7 @@ class _Model:
         if self.late:
             return "late", "The next batch is late"
         if waiting:
-            after = f"An alert opens after {self.settings.after} failures in a row"
+            after = f"An alert opens after {self.settings.patience.after} failures in a row"
             return "watch", f"{some(waiting)} failed. {after}"
         warned = sum(c["status"] == WARN for c in self.runs[-1]["checks"])
         if warned:

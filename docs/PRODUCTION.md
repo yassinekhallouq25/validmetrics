@@ -88,8 +88,9 @@ With this many checks, one of them fails by chance now and then. So not every fa
 - **Broken data is an alert at once:** an empty or tiny batch, an old file sent again, a missing column, many new gaps, repeated rows, unknown categories, numbers far out of range. None of these happen by chance. An empty batch is one whatever your suite looks at, because no other check can judge it. If your job may send nothing, add `vm.BatchSize().expect("rows", vm.gte(0))` to your suite.
 - **A check that can't run is an alert at once.** When the batch itself explains it, such as a new category that the model can't handle, only that problem is one.
 - **Everything else has to fail twice in a row**, such as drift or the score of the model. `after=3` waits longer, and `after=1` doesn't wait.
+- **A failure that only warns is an alert when it gets worse.** Some checks give way because of a guess, such as that the model knows the reference by heart (`result.softened`). That explains a score that is as low in every batch, and none that keeps falling. So the first three batches without an alert tell how it is from the start. When it gets worse than that, by as much as would fail otherwise, it counts as a failure, and two of these in a row are an alert. If it should be one in any case after some time, say so: `Monitor(..., escalate=4)`, or `--escalate 4`, opens an alert when the check is beyond its usual limit four times in a row.
 - **Drift counts by what the model relies on.** `FeatureDrift` fails when what drifted makes up 30% of that. Drift in a feature that the model hardly uses only gets a warning.
-- **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once.
+- **An alert is over** when its check was fine twice in a row. Alerts that came at once also end at once. A failure that only warns is not fine. It ends an alert only when it is back to how it was before, and the message says that. If the first batch already failed, nobody knows how it was before. Then the alert stays open until the check keeps to its limit. Take rows that the model never saw as the reference, and it can.
 - **No verdict changes nothing.** When a check is skipped, such as a score as long as there are no labels, it goes on where it was with the next batch.
 
 An alert stays open until it is over, also while its check is skipped or was fine only once:
@@ -99,7 +100,7 @@ An alert stays open until it is over, also while its check is skipped or was fin
 | `result.alerts` | the checks that failed now, with how often they did since it began |
 | `result.pending` | the names of open alerts whose check did not fail now |
 | `result.cleared` | the names of those that are over |
-| `result.softened` | the names of checks that fail by their usual limit and only warn, because of a guess |
+| `result.softened` | the names of checks that fail by their usual limit and only warn, because of a guess. Those that got worse are among the alerts instead |
 | `result.is_news` | True when an alert is new, or when one is over |
 
 `result.raise_if_alert()` stops the job for the first of them. To stop it until everything is over: `result.raise_if_alert(include_pending=True)`.

@@ -223,7 +223,12 @@ def test_monitor_takes_your_suite_and_leaves_it_as_it_was(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "bad", [*(dict(every=wrong) for wrong in ("weekly", "-1D", "7", " 7.0", 7)), dict(after=0)]
+    "bad",
+    [
+        *(dict(every=wrong) for wrong in ("weekly", "-1D", "7", " 7.0", 7)),
+        dict(after=0),
+        dict(escalate=0),
+    ],
 )
 def test_settings_that_make_no_sense(tmp_path, bad):
     with pytest.raises(ValueError):
