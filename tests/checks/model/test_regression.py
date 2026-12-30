@@ -109,3 +109,16 @@ def test_observed_bias_is_separate_from_significance():
     assert r.metrics["confirmed_relative_bias"] == 0 and r.metrics["bias_p_value"] > 0.01
     views = r.blocks[-1]["items"]
     assert [len(v["blocks"][0]["rows"]) for v in views] == [3, 1]
+
+
+@pytest.mark.parametrize("off", [1.0, 0.0])
+def test_one_row_tells_nothing_about_chance(off):
+    df = pd.DataFrame({"x": [1], "y": [5.0], "p": [5.0 + off]})
+    data = vm.Dataset(df, "y", prediction="p", task="regression")
+    res = vm.RegressionErrors().run(data)
+    assert res.status == "info" and res.metrics["bias"] == res.metrics["relative_bias"] == off
+    for name in ("bias_p_value", "confirmed_relative_bias", "lean_is_real"):
+        assert res.metrics[name] is None
+        limited = vm.RegressionErrors().expect(name, vm.gte(0)).run(data)
+        assert limited.status == "warn" and "one row can't tell" in limited.summary
+    assert "single row" in res.summary

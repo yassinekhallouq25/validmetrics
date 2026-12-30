@@ -152,22 +152,29 @@ class RegressionErrors(ModelCheck):
         spread = near.std(ddof=1) if len(err) > 1 else 0.0
         if not spread > 1e-9 * np.abs(near).max():  # the same error everywhere, up to rounding
             spread = 0.0
-        if spread:
+        if len(err) == 1:  # one row tells how wrong it is, and not how much that varies
+            chance = None
+        elif spread:
             chance = float(2 * sps.norm.sf(abs(bias) / (spread / np.sqrt(len(err)))))
         else:
             chance = float(bias == 0)
-        sure = chance < 0.01
+        sure = chance is not None and chance < 0.01
+        lean = abs(bias) / typical if typical else 0.0
+        alone = "one row can't tell what chance explains"
+        untold = ("confirmed_relative_bias", "bias_p_value", "lean_is_real")
         before = None if r is None else pd.Series(r.pred - r.y)
         return Measured(
             {
-                "relative_bias": abs(bias) / typical if typical else 0.0,
-                "confirmed_relative_bias": abs(bias) / typical if typical and sure else 0.0,
+                "relative_bias": lean,
+                "confirmed_relative_bias": None if chance is None else lean if sure else 0.0,
                 "bias_p_value": chance,
                 "bias": float(np.ldexp(bias, power)),
                 "lean_is_real": chance,
                 "heavy_tails": float(sps.kurtosis(near)) if len(err) > 3 and spread else None,
             },
+            no_value=dict.fromkeys(untold, alone) if chance is None else {},
             sure=sure,
+            alone=chance is None,
             shares=histogram(pd.Series(err), before, NUM),
             groups=self._leaning_groups(ctx, err),
             largest=self._largest(ctx, err) if ctx.examples else {},
@@ -210,9 +217,11 @@ class RegressionErrors(ModelCheck):
         bias = found.metrics["bias"]
         way = "too high" if bias > 0 else "too low"
         summary = f"Predictions are {fmt_value(abs(bias))} {way} on average"
-        summary += "." if found.sure else ", which is within chance."
+        summary += "." if found.sure or found.alone else ", which is within chance."
         if bias == 0:
             summary = "Average prediction error is zero."
+        if found.alone:
+            summary += " That is a single row, which can't tell whether the model leans that way."
         note = (
             "Average distance from the true value, on rows that played no part in finding the "
             "group."
