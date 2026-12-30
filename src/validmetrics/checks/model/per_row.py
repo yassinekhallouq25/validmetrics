@@ -67,8 +67,10 @@ def usual_error(ctx, cost: Optional[Callable], errors: np.ndarray) -> np.ndarray
         return same
     said = ctx.predictions.scored().as_given()
     true, said = (np.asarray(v, dtype=float) for v in said)
+    if len(errors) >= 200 and true.max() <= 0:  # such as costs, written as -120
+        true, said = -true, -said
     if len(errors) < 200 or true.min() < 0 or not errors.any():
-        return same  # below zero, nothing tells what a large amount is
+        return same  # on both sides of zero, nothing tells what a large amount is
     size = np.maximum(np.nan_to_num(said), 0)
     groups = [g for g in np.array_split(np.argsort(size, kind="stable"), 10) if errors[g].any()]
     a, b = (np.array([v[g].mean() for g in groups]) for v in (size, errors))

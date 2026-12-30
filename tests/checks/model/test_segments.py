@@ -176,6 +176,7 @@ def test_larger_errors_on_larger_amounts_are_usual():
         return vm.WeakSegments().run(data)
 
     assert found(df).status == "pass"
+    assert found(df.assign(y=-df["y"], p=-df["p"])).status == "pass"  # nor for costs below zero
     bad = df.assign(p=df["p"].where(df["g"] != "x", df["y"] + 3 * (df["p"] - df["y"])))
     res = found(bad)
     assert res.status == "warn" and "g" in res.features
