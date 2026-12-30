@@ -139,6 +139,7 @@ class ClassificationQuality(QualityCheck):
             classes=[*classes, *others(classes, s.y, s.pred)],
             compared=old is not None,
             by_heart=old is not None and knows_by_heart(ctx),
+            unsaid=old is not None and ctx.reference.trained_on is None,
             gaps={side: self._gaps(ctx, side) for side in both},
             new={c: int((s.y == c).sum()) for c in new},
             curves=curves,

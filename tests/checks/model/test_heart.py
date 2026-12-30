@@ -106,3 +106,18 @@ def test_a_few_huge_values_hide_nothing():
         for d in (now, wrong):
             found.append(vm.RegressionQuality().run(ds(d), ds(train), model=model).status)
     assert found == ["warn", "fail"] * 4
+
+
+@pytest.mark.parametrize("answer, status", [(False, "fail"), (True, "warn"), (None, "warn")])
+def test_you_can_say_whether_the_model_learned_from_the_reference(answer, status):
+    """Errors that doubled, in a table where nothing explains the target."""
+    rng, y = np.random.default_rng(0), np.tile([0.0, 100.0], 500)
+
+    def side(off, **more):
+        df = pd.DataFrame({"x": rng.normal(size=1000), "y": y, "p": y + off})
+        return ds(df, prediction="p", task="regression", **more)
+
+    res = vm.RegressionQuality().run(side(2), side(1, trained_on=answer))
+    assert res.status == status and ("trained_on=False" in res.summary) == (answer is None)
+    with pytest.raises(ValueError, match="trained_on"):
+        side(1, trained_on="no")

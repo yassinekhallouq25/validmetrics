@@ -11,7 +11,7 @@ from ...display import blocks as B
 from ...display.examples import spread_out
 from ...errors import Unavailable
 from ...wording import says
-from ..shared.heart import BY_HEART
+from ..shared.heart import BY_HEART, NOT_SAID
 from .base import PROBA, ROWS, ModelCheck, rows_behind
 
 LIKE_NOW = 20  # rows (see ``of_few_rows``)
@@ -136,7 +136,11 @@ class QualityCheck(ModelCheck):
             why = "no rows have both a label and a prediction"  # as in ``MultilabelQuality``
             return [f"The reference has nothing to compare with: {why}."]
         if found.by_heart:
-            return [BY_HEART, *self._about_gaps(found, "reference_")]
+            return [
+                BY_HEART,
+                NOT_SAID if found.unsaid else "",
+                *self._about_gaps(found, "reference_"),
+            ]
         return self._about_gaps(found, "reference_") if found.compared else []
 
     def _no_value(self, scores: dict) -> dict:

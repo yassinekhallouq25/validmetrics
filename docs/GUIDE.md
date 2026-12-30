@@ -94,6 +94,7 @@ Everything that you don't name is a feature. So name the columns that aren't, ab
 | `text_features` | free text, such as comments | `text_features=["comment"]` |
 | `task` | `"classification"` or `"regression"`, when the report guessed wrong | `task="regression"` |
 | `name` | what the report calls this table | `name="Test"` |
+| `trained_on` | for a reference: whether the model learned from these rows | `trained_on=False` |
 
 A model gets the features as a table, in the order of your columns. If it was trained on fewer of them, list those in `features`. If you prepare the data before it reaches the model, pass the whole scikit-learn pipeline as `model`, or store the predictions.
 

@@ -69,7 +69,7 @@ def main():
     model = train_model(train_df)
 
     roles = dict(label="churned", datetime="signup")
-    train = vm.Dataset(train_df, name="Train", **roles)
+    train = vm.Dataset(train_df, name="Train", trained_on=True, **roles)
     test = vm.Dataset(test_df, name="Test", **roles)
 
     suite = vm.full_suite()

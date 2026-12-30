@@ -65,7 +65,7 @@ def main():
     model = train_model(train_df)
 
     roles = dict(label="late", datetime="when")
-    train = vm.Dataset(train_df, name="January to April", **roles)
+    train = vm.Dataset(train_df, name="January to April", trained_on=True, **roles)
     test = vm.Dataset(test_df, name="May", **roles)
     report = vm.release_suite().run(test, train, model=model)
     print(report)

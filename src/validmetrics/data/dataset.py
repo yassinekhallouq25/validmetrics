@@ -33,6 +33,10 @@ class Dataset:
     ``proba`` is one column name (probability of the positive class), a dict of
     ``{class: column}``, or a list of columns in sorted class order.
 
+    ``trained_on`` says whether the model learned from these rows. For a reference it matters: a
+    model is often nearly perfect on those, so a drop next to them is partly expected and only
+    warns. With False, the same drop fails. Without an answer, the checks have to guess.
+
     ``df`` is what the checks look at. Its numbers and dates are stored as such, also when yours
     came as Python objects. A model gets ``given``, which is your table as you passed it.
     """
@@ -51,6 +55,7 @@ class Dataset:
         proba: Union[str, dict, Sequence, None] = None,
         task: Optional[str] = None,
         name: Optional[str] = None,
+        trained_on: Optional[bool] = None,
     ):
         if not isinstance(df, pd.DataFrame):
             raise TypeError(f"Dataset needs a pandas DataFrame, got {type(df).__name__}")
@@ -60,6 +65,8 @@ class Dataset:
             raise ValueError("Column names must be unique")
         if task not in (None, "classification", "regression"):
             raise ValueError("task must be 'classification', 'regression' or None")
+        if trained_on not in (None, True, False):
+            raise ValueError("trained_on must be True, False or None")
         mixups.reject_values(
             label=label, prediction=prediction, proba=proba, datetime=datetime, index=index
         )
@@ -76,6 +83,7 @@ class Dataset:
         self.proba = proba
         self.task = task
         self.name = name
+        self.trained_on = trained_on
 
         roles = self.role_columns
         self.features = (

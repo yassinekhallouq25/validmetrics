@@ -14,6 +14,10 @@ from ...calc.kinds import NUM
 from ...calc.scores import Scored, f1, f1_noise, ranking, regression_scores
 from ...errors import Unavailable
 
+NOT_SAID = (
+    "If the model never saw these rows, say so, and this check judges in full: "
+    "vm.Dataset(..., trained_on=False)."
+)
 FEW = 100  # rows of the reference are too few to learn from one half and test on the other
 MOST = 20_000  # rows of each side to look at
 BY_HEART = (
@@ -31,6 +35,8 @@ def knows_by_heart(ctx, same_answers: bool = False) -> bool:
 
     same_answers: ask for more. The answers of the tree may not have drifted either
     """
+    if ctx.reference.trained_on is False:
+        return False  # you know it
     try:
         sides = [_Side.of(ctx, which) for which in ("reference", "current")]
     except Unavailable:

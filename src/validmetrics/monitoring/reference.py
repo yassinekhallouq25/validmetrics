@@ -28,7 +28,7 @@ from .usual import moving, settings_of, usual_moves
 SCHEMA = 1
 ROWS = 10_000
 PREDICTION, PROBA = "prediction", "proba"  # the columns for what the model said
-ROLES = ("label", "datetime", "index", "prediction", "proba", "task", "name")
+ROLES = ("label", "datetime", "index", "prediction", "proba", "task", "name", "trained_on")
 KINDS = ("cat_features", "text_features")
 
 

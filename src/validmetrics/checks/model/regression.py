@@ -81,6 +81,7 @@ class RegressionQuality(QualityCheck):
             no_value={"mape": "all scored targets are zero", **self._no_value(now)},
             compared=old is not None,
             by_heart=old is not None and knows_by_heart(ctx),
+            unsaid=old is not None and ctx.reference.trained_on is None,
             no_amount=int((ctx.current.df[ctx.label].notna() & ~ctx.has_label()).sum()),
             average=[[float(v[g].mean() + s.start) for v in (s.y, s.pred)] for g in groups],
             dots=dots,

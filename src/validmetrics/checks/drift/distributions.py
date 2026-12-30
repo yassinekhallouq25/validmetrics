@@ -18,7 +18,7 @@ from ...data.predictions import NEARLY_ALL
 from ...display import blocks as B
 from ...errors import Unavailable
 from ...wording import fmt_value, not_counted, plural, small
-from ..shared.heart import BY_HEART, knows_by_heart
+from ..shared.heart import BY_HEART, NOT_SAID, knows_by_heart
 from ..shared.statistics import StatisticsCheck
 from .base import SIDES, DriftCheck
 
@@ -254,6 +254,7 @@ class PredictionDrift(_SingleDrift):
             found.metrics[f"{start}prediction_coverage"] = float(there.mean())
             found.metrics[f"{start}missing_predictions"] = int((~there).sum())
         found.data["by_heart"] = found.drift.drifted and knows_by_heart(ctx, same_answers=True)
+        found.data["unsaid"] = ctx.reference.trained_on is None
         return found
 
     def show(self, found):
@@ -264,6 +265,7 @@ class PredictionDrift(_SingleDrift):
             not_counted(lost, "prediction"),
             not_counted(before, "prediction", where="On the reference, "),
             BY_HEART if found.by_heart else "",
+            NOT_SAID if found.by_heart and found.unsaid else "",
         ]
         return Shown(said, out.blocks)
 

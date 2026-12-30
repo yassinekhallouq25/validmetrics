@@ -52,7 +52,7 @@ The file holds 10,000 random rows of your training data (`rows=` changes that), 
 
 **These are real rows.** Treat the file like the data itself. Columns that are no feature and have no role are left out.
 
-If the model knows its training rows by heart, its scores there are too good, and every batch looks worse. Forests and boosted models nearly always do. Take the test data as the reference then. The checks notice most such cases and warn instead of failing, but they can't tell how good a normal score is.
+If the model knows its training rows by heart, its scores there are too good, and every batch looks worse. Forests and boosted models nearly always do. Take the test data as the reference then, and say so: `vm.Dataset(test_df, ..., trained_on=False)`. Then a drop in quality fails. Without an answer, the checks have to guess: they notice most models that know their reference by heart, and warn instead of failing.
 
 ## Check every batch
 
