@@ -149,6 +149,7 @@ class IdentifierLeakage(DataCheck):
             out[str(ds.index)] = ids if ids.dtype.kind in "iu" else ids.astype(float)
         if ds.datetime is not None:
             when = out[str(ds.datetime)] = seconds(ds.df[ds.datetime])
-            if abs(when.corr(out[POSITION], method="spearman")) > 0.99:
+            dated = when.notna().mean() >= 0.95  # a few dates can't speak for all of the rows
+            if dated and abs(when.corr(out[POSITION], method="spearman")) > 0.99:
                 del out[POSITION]  # the rows are sorted by date, so this is the same once more
         return out.loc[:, out.notna().any()]

@@ -39,3 +39,11 @@ def test_rows_that_are_sorted_by_date_have_no_position_of_their_own():
     res = vm.IdentifierLeakage().run(ds(df, datetime="when"))
     assert res.summary.startswith("The column when predicts")
     assert [i["label"] for i in res.blocks[0]["items"]] == ["when"]
+
+
+def test_a_few_dates_do_not_hide_what_the_position_gives_away():
+    df = frame(600).sort_values("y", kind="stable").reset_index(drop=True)
+    when = pd.Series(pd.date_range("2026-01-01", periods=600))
+    for dates in (when.where(when.index % 30 == 0), when.where(when.index % 2 == 0)):
+        res = vm.IdentifierLeakage().run(ds(df.assign(when=dates), datetime="when"))
+        assert res.status == "fail" and res.summary.startswith("The row position predicts")
