@@ -20,7 +20,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...snippets import replacing, source
-from ...wording import fmt_value, plural, says, says_or_may, some
+from ...wording import fmt_own, fmt_value, plural, says, says_or_may, some
 from .base import FEW, DataCheck, with_role
 
 
@@ -394,22 +394,22 @@ class FilledGaps(DataCheck):
         return value, top, top / len(v), after, middle
 
     def show(self, found):
-        each = [f"{fmt_value(v)} in {c}" for c, v in found.real.items()]
+        each = [f"{fmt_own(v)} in {c}" for c, v in found.real.items()]
         real = f"Can be real, so not counted: {some(each)}." if each else ""
         if not found.columns:
             return Shown([f"No {'other ' if each else ''}value stands out.", real])
         top = found.columns[0]
         like = f", about the {top.middle} of all others" if top.middle else ""
-        many = f"{fmt_value(top.value)} is in {plural(top.rows, 'row')} of {top.column}{like}."
+        many = f"{fmt_own(top.value)} is in {plural(top.rows, 'row')} of {top.column}{like}."
         after = f" No other value is in more than {plural(top.next, 'row')}."
-        head = [("Column", "feature"), ("Value", "num"), ("Rows", "int"), ("Share", "pct")]
-        rows = [[c.column, c.value, c.rows, c.share] for c in found.columns]
+        head = [("Column", "feature"), ("Value", "str"), ("Rows", "int"), ("Share", "pct")]
+        rows = [[c.column, fmt_own(c.value), c.rows, c.share] for c in found.columns]
         notes = {
-            c.column: [(f"{fmt_value(c.value)} is in {plural(c.rows, 'row')}", True)]
+            c.column: [(f"{fmt_own(c.value)} is in {plural(c.rows, 'row')}", True)]
             for c in found.columns
         }
         table = B.table("Values that stand out", head, rows)
-        title = f"Values of {top.column}, where {fmt_value(top.value)} stands out"
+        title = f"Values of {top.column}, where {fmt_own(top.value)} stands out"
         chart = B.dist(title, found.spread[top.column])
         return Shown([many + after, real], [chart, table], notes, rows="Rows with such a value")
 
@@ -433,7 +433,7 @@ def _counted(gaps: pd.Series) -> dict:
         endless = {np.inf: "infinity", -np.inf: "-infinity"}
         counts = gaps.astype(float).value_counts()
         return {
-            endless.get(v) or (str(int(v)) if v.is_integer() else fmt_value(v)): int(n)
+            endless.get(v) or (str(int(v)) if v.is_integer() else fmt_own(v)): int(n)
             for v, n in counts.items()
         }
     return {repr(k): int(n) for k, n in strings(gaps).value_counts().items()}

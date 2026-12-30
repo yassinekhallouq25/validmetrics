@@ -13,7 +13,7 @@ from ...core import WARN, Condition, Coverage, Measured, Shown, eq
 from ...display import blocks as B
 from ...display.examples import Rows
 from ...errors import Unavailable
-from ...wording import fmt_value, plural
+from ...wording import fmt_own, fmt_value, plural
 from .base import SIDES, DriftCheck
 
 
@@ -106,21 +106,21 @@ class ValueSpikes(DriftCheck):
             return f"from {fmt_value(s.before, 'pct')} to {fmt_value(s.now, 'pct')} of the rows"
 
         top = found.spikes[0]
-        summary = f"{fmt_value(top.value)} in {top.column} went {went(top)}."
+        summary = f"{fmt_own(top.value)} in {top.column} went {went(top)}."
         here = [s for s in found.spikes[1:] if s.column == top.column]
         for s in here:
-            summary += f" {fmt_value(s.value)} went {went(s)}."
+            summary += f" {fmt_own(s.value)} went {went(s)}."
         more = len({s.column for s in found.spikes}) - 1
         if more:
             summary += f" So did a value in {plural(more, 'other column')}."
-        head = [("Column", "feature"), ("Value", "num"), ("Before", "pct"), ("Now", "pct")]
-        rows = [[s.column, s.value, s.before, s.now] for s in found.spikes]
+        head = [("Column", "feature"), ("Value", "str"), ("Before", "pct"), ("Now", "pct")]
+        rows = [[s.column, fmt_own(s.value), s.before, s.now] for s in found.spikes]
         notes: dict = {}
         for s in found.spikes:
-            notes.setdefault(s.column, []).append((f"{fmt_value(s.value)} went {went(s)}", True))
+            notes.setdefault(s.column, []).append((f"{fmt_own(s.value)} went {went(s)}", True))
         table = B.table("Values that became common", head, rows)
         items = [
-            B.item(f"{fmt_value(s.value)} in {s.column}", s.now, ref=s.before) for s in found.spikes
+            B.item(f"{fmt_own(s.value)} in {s.column}", s.now, ref=s.before) for s in found.spikes
         ]
         chart = B.bars("Share of rows with the value", items[:15], "pct", legend=True)
         return Shown(summary, [chart, table], notes, rows="Rows with such a value")

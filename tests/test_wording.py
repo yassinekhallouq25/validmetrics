@@ -2,9 +2,10 @@
 
 import math
 
+import numpy as np
 import pytest
 
-from validmetrics.wording import fmt_ends, fmt_value
+from validmetrics.wording import fmt_ends, fmt_own, fmt_value
 
 
 @pytest.mark.parametrize(
@@ -30,6 +31,13 @@ def test_a_huge_number_stays_short():
 
 def test_a_number_just_below_a_thousand():
     assert [fmt_value(v) for v in (999.4, 999.6, -999.6)] == ["999", "1000", "-1000"]
+
+
+def test_a_value_of_your_own_can_be_looked_up():
+    """A sensor stuck at 21.37 isn't at 21.4. An average has digits that nobody needs."""
+    values = (21.37, -99.99, 0.125, 7.0, 29767.53, 44.98731234567, float(np.float32(21.37)), "a")
+    said = ["21.37", "-99.99", "0.125", "7", "29,767.53", "45", "21.37", "a"]
+    assert [fmt_own(v) for v in values] == said
 
 
 def test_a_year_has_no_comma():

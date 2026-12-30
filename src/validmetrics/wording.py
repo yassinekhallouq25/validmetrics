@@ -67,6 +67,18 @@ def fmt_value(v: Any, fmt: str = "num") -> str:
     return f"{v:.3g}"
 
 
+def fmt_own(v: Any) -> str:
+    """A value of the data, so that people can look it up: 21.37, and not 21.4. One that takes many
+    digits, such as an average, is shortened."""
+    short = fmt_value(v)
+    if isinstance(v, str) or not math.isfinite(v) or float(v).is_integer():
+        return short
+    for said in [*(_in_digits(v, digits) for digits in range(3, 7)), _with_commas(v, 2)]:
+        if math.isclose(float(said.replace(",", "")), v, rel_tol=1e-7):
+            return said
+    return short
+
+
 def _with_commas(v: float, places: int) -> str:
     """1977.5 and 12,345.6."""
     return f"{v:.{places}f}" if abs(v) < 9999.5 else f"{v:,.{places}f}"
