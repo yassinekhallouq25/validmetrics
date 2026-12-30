@@ -13,7 +13,7 @@ from ...core import WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
 from ...display.examples import Rows
 from ...errors import Unavailable
-from ...wording import plural, says, some
+from ...wording import lasting, plural, says, some
 from ..shared.timeline import timeline
 from .base import DataCheck, with_role
 
@@ -39,6 +39,7 @@ class DateGaps(DataCheck):
         "longest_gap": ("Longest stretch without a row, in days", "num"),
         "swapped_dates": ("Rows where day and month seem to have changed places", "int"),
     }
+    ROOM = 1.5  # times ``every``, because no job starts on the second
     TIMES = 3  # as long as nearly all pauses is still usual, such as a weekend with a holiday
 
     def __init__(self, every: Optional[str] = None):
@@ -82,31 +83,33 @@ class DateGaps(DataCheck):
         )
 
     def _too_late(self, dates: pd.Series, swapped: int, chart: Optional[dict]) -> Measured:
-        """The pauses that are longer than you said, by more than half of it."""
+        """The pauses that are longer than ``ROOM`` times what you said."""
         if dates.nunique() < 2:
             raise Unavailable("Needs at least two different dates")
         when = dates.drop_duplicates().sort_values()
         pause = when.diff().dt.total_seconds().to_numpy()
-        ends = np.flatnonzero(pause > 1.5 * self._step)
+        ends = np.flatnonzero(pause > self.ROOM * self._step)
         ends = ends[np.argsort(-pause[ends], kind="stable")]
         late = [(when.iloc[i - 1], when.iloc[i], pause[i] / DAY) for i in ends]
         longest = float(np.nanmax(pause)) / DAY
         metrics = {"date_gaps": len(late), "longest_gap": longest, "swapped_dates": swapped}
-        return Measured(metrics, late=late, chart=chart)
+        return Measured(metrics, late=late, longest=lasting(longest * DAY), chart=chart)
 
-    def _show_late(self, late: list) -> Shown:
+    def _show_late(self, late: list, longest: str) -> Shown:
+        most = f"{lasting(self.ROOM * self._step)}, {self.ROOM} times {self.every}"
         if not late:
-            return Shown(f"A row came at least every {self.every}.")
+            said = f"The longest pause between two dates is {longest}."
+            return Shown(f"{said} Up to {most}, counts as on time.")
         rows = [[f"{a:%Y-%m-%d %H:%M}", f"{b:%Y-%m-%d %H:%M}", days] for a, b, days in late]
         first, last, _ = rows[0]
         are = "is" if len(rows) == 1 else "are"
-        summary = f"{plural(len(rows), 'pause')} {are} longer than {self.every}."
-        summary += f" The longest is from {first} to {last}."
+        summary = f"{plural(len(rows), 'pause')} {are} longer than {most}."
+        summary += f" The longest is {longest}, from {first} to {last}."
         head = [("Row before", "str"), ("Next row", "str"), ("Days between", "num")]
         return Shown(summary, [B.table("Pauses that are too long", head, rows, limit=20)])
 
     def show(self, found):
-        shown = self._show_late(found.late) if self._step else self._show_gaps(found)
+        shown = self._show_late(found.late, found.longest) if self._step else self._show_gaps(found)
         shown.blocks = [*filter(None, [found.chart]), *shown.blocks]
         n = found.metrics["swapped_dates"]
         if not n:

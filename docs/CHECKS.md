@@ -91,7 +91,7 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `BrokenRules` finds the rules by itself: one number is the sum or the product of two others, or one date is never before another one. At least 80% of the rows have to follow a rule of numbers, and 90% one of dates. When no columns follow such a rule, nothing was tested, so the result is for information and no pass. It looks at the first 100 columns of numbers and says which ones it left out. A rule that you know is safer in `RowRules`.
 
-`DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. When you know how often a row has to come, say it: `vm.DateGaps(every="1D")`. Then every pause of more than one and a half times that counts. Days are those of the time zone of your dates.
+`DateGaps` counts a stretch without rows when it is three times as long as nearly all others, and longer than chance leaves between random dates. So weekends and quiet tables are no problem. When you know how often a row has to come, say it: `vm.DateGaps(every="1D")`. Then every pause of more than one and a half times that counts, and the check tells how long the longest one is. Days are those of the time zone of your dates.
 
 `DateGaps` also finds dates that were read with day and month in the wrong order. Such a mix-up is impossible after the 12th of a month, so those dates tell which time the data are from. The check warns when at least 10% of the others lie outside that time, and nearly all of them would lie inside it the other way round. With data from a whole year or more nobody can tell, because both ways lie inside.
 

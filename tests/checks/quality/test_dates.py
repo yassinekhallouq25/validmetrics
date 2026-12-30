@@ -97,9 +97,25 @@ def test_how_often_a_row_has_to_come():
     res = vm.DateGaps(every="1D").run(data)
     assert res.status == "warn" and res.metrics["date_gaps"] == 2
     assert res.metrics["longest_gap"] == 3 and "from 2024-01-20" in res.summary
+    assert res.summary.startswith("2 pauses are longer than 1 day 12 hours, 1.5 times 1D.")
+    assert "The longest is 3 days, from" in res.summary
     assert vm.DateGaps(every="7D").run(data).status == "pass"
     with pytest.raises(ValueError, match="length of time"):
         vm.DateGaps(every=7)
+
+
+def test_rows_that_come_a_little_late_are_told_with_their_pause():
+    """89 minutes are fine for a job that runs every hour, and they are not one hour."""
+    when = pd.Series(pd.date_range("2026-01-01", periods=60, freq="89min"))
+    res = vm.DateGaps(every="1h").run(dated(when))
+    assert res.status == "pass" and res.metrics["longest_gap"] == pytest.approx(89 / 1440)
+    assert res.summary == (
+        "The longest pause between two dates is 1 hour 29 minutes. Up to 1 hour 30 minutes, 1.5 "
+        "times 1h, counts as on time."
+    )
+    late = pd.Series(pd.date_range("2026-01-01", periods=60, freq="91min"))
+    res = vm.DateGaps(every="1h").run(dated(late))
+    assert res.status == "warn" and "The longest is 1 hour 31 minutes" in res.summary
 
 
 def test_day_and_month_that_changed_places():

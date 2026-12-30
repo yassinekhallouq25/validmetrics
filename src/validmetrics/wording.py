@@ -118,6 +118,18 @@ def plural(n: int, word: str, many: str = "") -> str:
     return f"{n:,} {word if n == 1 else many or word + 's'}"
 
 
+def lasting(seconds: float) -> str:
+    """'1 hour 29 minutes': a length of time in no more than three units."""
+    if seconds < 60:
+        return f"{seconds:.3g} second" + ("" if seconds == 1 else "s")
+    left, parts = round(seconds), []
+    for word, size in (("day", 86400), ("hour", 3600), ("minute", 60), ("second", 1)):
+        n, left = divmod(left, size)
+        parts.append((n, word))
+    first = next(i for i, (n, _) in enumerate(parts) if n)
+    return " ".join(plural(n, word) for n, word in parts[first : first + 3] if n)
+
+
 def says(n: int, word: str, verb: str, many: str = "") -> str:
     """'1 row repeats', '3 rows repeat'. ``verb`` is the plural form."""
     one = {"have": "has", "mix": "mixes"}.get(verb, verb + "s")
