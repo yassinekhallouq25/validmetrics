@@ -192,6 +192,7 @@ These checks go through several things, and can't always check all of them. The 
 | `NewCategories` | category features | columns without a value in the current data |
 | `OutOfRange` | number features | the same, and columns with fewer than 20 values in the reference |
 | `PowerChange` | features | columns without a value on one side |
+| `FilledGaps` | features with numbers | columns with fewer than 100 values, or fewer than 50 different ones |
 | `BrokenRules` | columns of numbers or dates | columns of numbers with fewer than 100 values or up to 5 different ones, and all beyond the first 100 |
 | `ValueSpikes` | features with numbers | columns with up to 50 different numbers in the reference, and those with fewer than 50 values on one side |
 | `CorrelatedFeatures` | pairs of features | all beyond the first 60 columns (`max_columns`), and pairs with fewer than 20 rows that have both |

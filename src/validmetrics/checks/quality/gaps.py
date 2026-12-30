@@ -20,7 +20,7 @@ from ...display import blocks as B
 from ...display.examples import Rows, marked
 from ...errors import Unavailable
 from ...snippets import replacing, source
-from ...wording import fmt_value, plural, says, says_or_may
+from ...wording import fmt_value, plural, says, says_or_may, some
 from .base import FEW, DataCheck, with_role
 
 
@@ -274,9 +274,10 @@ class FilledGaps(DataCheck):
     finds_rows = True
     labels = {
         "filled_columns": ("Columns with a value that looks filled in", "int"),
-        "filled_share": ("Highest share of such a value in a column", "pct"),
+        "filled_share": ("Highest share of such a value among those of a column", "pct"),
+        "common_columns": ("Columns where 0 or an end of the range stands out", "int"),
     }
-    LEAST = 0.01  # of the rows
+    LEAST = 0.01  # of the values that are there
     TIMES = 8  # as common as the next most common value
 
     def default_conditions(self, found):
@@ -287,30 +288,38 @@ class FilledGaps(DataCheck):
         numeric = [c for c in ds.features if ctx.kinds[c] == NUM]
         if not numeric:
             raise Unavailable("Needs a feature with numbers")
+        real, left_out = {}, {}
         for c in numeric:
             v = numbers(ds.df[c])
-            found = self._stands_out(v[np.isfinite(v)])
-            if found:
-                columns.append(_Filled(str(c), *found))
-                cells[c] = v == found[0]
+            known = v[np.isfinite(v)]
+            if len(known) < 100 or len(np.unique(known)) < 50:
+                few = "fewer than 100 values" if len(known) < 100 else "few different values"
+                left_out[str(c)] = few
+                continue
+            found = self._stands_out(known)
+            if not found:
+                continue
+            if found[0] in (0, known.min(), known.max()):
+                real[str(c)] = found[0]
+                continue
+            columns.append(_Filled(str(c), *found))
+            cells[c] = v == found[0]
         columns.sort(key=lambda c: -c.share)
         most = columns[0].share if columns else 0.0
         return Measured(
-            {"filled_columns": len(columns), "filled_share": most},
+            {"filled_columns": len(columns), "filled_share": most, "common_columns": len(real)},
             Rows.with_cells(len(ds), cells) if columns else None,
+            Coverage("feature with numbers", len(numeric) - len(left_out), left_out),
+            real=real,
             columns=columns,
         )
 
     def _stands_out(self, v: np.ndarray) -> Optional[tuple]:
         """(value, its rows, their share, rows of the next one, what middle it is), if there is."""
         known, rows = np.unique(v, return_counts=True)
-        if len(v) < 100 or len(known) < 50:
-            return None
         i = int(rows.argmax())
         value, top, after = float(known[i]), int(rows[i]), int(np.delete(rows, i).max())
         if top < max(10, self.LEAST * len(v), self.TIMES * after):
-            return None
-        if value == 0 or i in (0, len(known) - 1):
             return None
         rest, middle = v[v != value], ""
         for name, one in (("average", rest.mean()), ("median", np.median(rest))):
@@ -319,8 +328,10 @@ class FilledGaps(DataCheck):
         return value, top, top / len(v), after, middle
 
     def show(self, found):
+        each = [f"{fmt_value(v)} in {c}" for c, v in found.real.items()]
+        real = f"Can be real, so not counted: {some(each)}." if each else ""
         if not found.columns:
-            return Shown("No value stands out.")
+            return Shown([f"No {'other ' if each else ''}value stands out.", real])
         top = found.columns[0]
         like = f", about the {top.middle} of all others" if top.middle else ""
         many = f"{fmt_value(top.value)} is in {plural(top.rows, 'row')} of {top.column}{like}."
@@ -332,7 +343,7 @@ class FilledGaps(DataCheck):
             for c in found.columns
         }
         table = B.table("Values that stand out", head, rows)
-        return Shown(many + after, [table], notes, rows="Rows with such a value")
+        return Shown([many + after, real], [table], notes, rows="Rows with such a value")
 
 
 def _holds_names(ctx: Context, column) -> bool:

@@ -208,3 +208,16 @@ def test_a_value_that_was_filled_in():
         assert vm.FilledGaps().run(vm.Dataset(pd.DataFrame({"pay": often}))).status == "pass"
     words = pd.DataFrame({"word": ["a", "b"] * 100})
     assert vm.FilledGaps().run(vm.Dataset(words)).status == "skip"
+
+
+def test_filled_gaps_say_what_they_did_not_judge():
+    rng = np.random.default_rng(0)
+    few = vm.FilledGaps().run(vm.Dataset(pd.DataFrame({"a": rng.normal(size=50)})))
+    assert few.status == "skip" and "fewer than 100 values" in few.summary
+    df = pd.DataFrame({"a": rng.normal(size=1000), "b": rng.integers(0, 9, 1000)})
+    df.loc[:49, "a"], df.loc[500:, "a"] = 0.0, np.nan
+    res = vm.FilledGaps().run(vm.Dataset(df))
+    assert res.status == "pass" and "0 in a" in res.summary and list(res.left_out) == ["b"]
+    df.loc[:49, "a"] = 0.123
+    res = vm.FilledGaps().run(vm.Dataset(df))
+    assert res.metrics["filled_share"] == 0.1  # of the 500 values that are there
