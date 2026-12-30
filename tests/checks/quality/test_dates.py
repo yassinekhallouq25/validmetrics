@@ -153,5 +153,7 @@ def test_numbers_that_are_dates_are_judged_as_dates():
     rep = vm.integrity_suite().run(vm.Dataset(table))
     gaps = rep["HiddenMissing"].blocks[0]["rows"]
     assert gaps == [["until", 20 / 600, "99991231 (10), 0 (10)"]]
+    assert rep["FutureDates"].metrics["odd_future_dates"] == 2  # 9999-12-31 is no date to come
+    assert rep["BrokenRules"].metrics["broken_rules"] == 1
     line = next(r for r in rep["ColumnProfile"].blocks[0]["rows"] if r[0] == "key")
     assert line[1] == "date" and line[-1] == "2099-01-01" and not np.isfinite(line[4] or np.nan)

@@ -171,6 +171,12 @@ def seconds(s: pd.Series) -> pd.Series:
     return (when - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds()
 
 
+def meant(s: pd.Series) -> pd.Series:
+    """The same without the dates that only stand for a gap, such as 9999-12-31. ``HiddenMissing``
+    tells about those."""
+    return seconds(s).where(~stand_ins(calendar(s))[1])
+
+
 def _from_numbers(s: pd.Series) -> pd.Series:
     """Years, days such as 20240301, or the time that has passed since 1970."""
     v = pd.Series(numbers(s), index=s.index)

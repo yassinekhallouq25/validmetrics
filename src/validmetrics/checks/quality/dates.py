@@ -7,7 +7,7 @@ from typing import Any, NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
-from ...calc.dates import length_of_time, seconds, timestamps
+from ...calc.dates import length_of_time, meant, seconds, timestamps
 from ...calc.kinds import DATE
 from ...core import WARN, Condition, Measured, Shown, eq
 from ...display import blocks as B
@@ -190,7 +190,7 @@ class FutureDates(DataCheck):
             raise Unavailable("Needs a column of dates")
         now = pd.Timestamp.now(tz="UTC").timestamp() + DAY  # a day more, because clocks differ
         for c in columns:
-            v = seconds(ds.df[c]).to_numpy(dtype=float)
+            v = meant(ds.df[c]).to_numpy(dtype=float)
             ahead, known = v > now, np.isfinite(v).sum()
             n = int(ahead.sum())
             if not n:

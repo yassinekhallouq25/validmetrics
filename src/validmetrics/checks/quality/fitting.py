@@ -7,7 +7,7 @@ from typing import Any, NamedTuple, Optional
 
 import numpy as np
 
-from ...calc.dates import seconds
+from ...calc.dates import meant
 from ...calc.kinds import DATE, NUM
 from ...calc.values import numbers
 from ...core import WARN, Condition, Coverage, Measured, Shown, eq
@@ -73,7 +73,7 @@ class BrokenRules(DataCheck):
             del amounts[c]
         days = [c for c in ds.features if ctx.kinds[c] == DATE]
         days = list(dict.fromkeys([*days, *with_role(self, ds, "datetime")]))
-        when = {c: seconds(ds.df[c]).to_numpy(dtype=float) for c in days}
+        when = {c: meant(ds.df[c]).to_numpy(dtype=float) for c in days}
         if len(ds) < 100 or len(amounts) < 3 and len(when) < 2:
             raise Unavailable("Needs 100 rows, and three columns of numbers or two of dates")
         order = np.random.default_rng(ctx.seed).permutation(len(ds))
