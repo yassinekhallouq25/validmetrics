@@ -49,7 +49,7 @@ Three of them offer code that changes values. It only touches what is wrong for 
 
 - `HiddenMissing` replaces what can only be a gap, such as 'N/A', '?', 0000-00-00 or an age of -999. Under "Check first" is what can have a meaning of its own: a word such as 'none', 'NA' or 'missing', a '-', a -1 that comes right after 0, a 999, or a date such as 1900-01-01. Where it is a gap, name it: `vm.HiddenMissing(also=["none", 999, "1900-01-01"])`.
 - `SpellingVariants` merges the same words, such as 'New York', 'new-york' and 'NEW YORK '. "Check first" says that the difference can matter: a space or a sign beside a digit (A15, A 15 and A-15), an accent ('valide' and 'validé'), two words written as one ('West Side' and 'Westside'), or the case of one or two letters ('AA' and 'Aa'). `NewCategories` goes by the same rules.
-- `MixedTypes` makes a column all numbers when nothing gets lost by it. An 'unknown' is no loss, but '1,200', '5+', 'V57', the code 007 and a 'free' that stands for 0 are.
+- `MixedTypes` makes a column all numbers when nothing gets lost by it. An 'unknown' is no loss, but '1,200', '5+', 'V57', the code 007 and a 'free' that stands for 0 are. So is a long number that would be rounded, and so are two texts that would become one number, such as '1.1' and '1.10'.
 
 In the label of a classification, and in a feature with up to 10 different values, words such as 'none' are often the name of a category, and so is -1 beside 0 and 1. There, they only count when they are rare, in less than 5% of the rows. When they are common, they are among what was not checked. A '-' doesn't count when the other categories are signs as well, such as '+'.
 

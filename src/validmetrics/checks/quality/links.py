@@ -10,7 +10,7 @@ import pandas as pd
 
 from ...calc.relations import associations
 from ...calc.rows import row_keys
-from ...calc.values import EXACT, distinct, is_number
+from ...calc.values import EXACT, changed_as_numbers, distinct, is_number
 from ...core import WARN, Condition, Coverage, Measured, Shown, eq
 from ...display import blocks as B
 from ...display.examples import pairs_to_draw
@@ -38,14 +38,17 @@ class _Coded(NamedTuple):
 
     @staticmethod
     def _as_numbers(s: pd.Series) -> pd.Series:
-        """Numbers, for a column that has them as text. pandas 1 would round some of them."""
+        """Numbers, for a column that has them as text. It stays as it is when that would lose
+        something: 1 and 01 can be two codes, and so can 1.1 and 1.10."""
         try:
             v = s.astype(object).where(s.notna(), np.nan).to_numpy().astype(float)
         except (TypeError, ValueError):
             return s
         same_gaps = np.array_equal(np.isnan(v), s.isna())
-        exact = np.abs(np.nan_to_num(v)).max() < EXACT
-        return pd.Series(v, index=s.index) if same_gaps and exact else s
+        if not same_gaps or np.abs(np.nan_to_num(v)).max() >= EXACT:
+            return s
+        now = pd.Series(v, index=s.index)
+        return s if changed_as_numbers(s, now).any() or distinct(now) < distinct(s) else now
 
     @property
     def content(self) -> np.ndarray:

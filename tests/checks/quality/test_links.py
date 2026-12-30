@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import validmetrics as vm
 from samples import ds, frame
@@ -108,3 +109,20 @@ def test_copies_are_looked_for_in_all_rows():
     res = vm.DuplicateColumns().run(pd.DataFrame({"a": a, "copy": a, "other": other}))
     assert res.metrics["duplicate_columns"] == res.metrics["almost_duplicate_columns"] == 1
     assert res.fix == 'df = df.drop(columns=["copy"])'
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["1", "01", "2", "02"],
+        ["1.1", "1.10", "2.1", "2.10"],
+        ["1", "1.0000000000000001", "2", "2.0000000000000001"],
+    ],
+)
+def test_two_codes_are_no_copy_of_one_number(texts):
+    """Without the column, nobody could tell them apart any more."""
+    numbers = [float(t) for t in texts]
+    df = pd.DataFrame({"a": numbers * 100, "b": texts * 100})
+    for one in (df, df[["b", "a"]]):
+        res = vm.DuplicateColumns().run(one)
+        assert res.status == "pass" and not res.fix

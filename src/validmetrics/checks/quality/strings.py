@@ -12,7 +12,13 @@ from ...calc.damage import find_damage, unusual_symbols
 from ...calc.kinds import CAT, TEXT
 from ...calc.placeholders import can_be_a_gap, is_a_gap, named_by_signs, only_punctuation
 from ...calc.spelling import spelling, surely_the_same
-from ...calc.values import lost_as_numbers, stored_as_numbers, strings, with_places
+from ...calc.values import (
+    changed_as_numbers,
+    lost_as_numbers,
+    stored_as_numbers,
+    strings,
+    with_places,
+)
 from ...core import FAIL, WARN, Condition, Coverage, Measured, Shown, eq, lte
 from ...display import blocks as B
 from ...display.examples import Rows, marked
@@ -81,12 +87,24 @@ class MixedTypes(_StringCheck):
                 odd = t[as_text] if stored == "text" else t[as_number]
             else:
                 continue
-            lost = t[~as_number & lost_as_numbers(t)]
+            lost = t[~as_number & lost_as_numbers(t) | self._changed(ctx.current.df[c], t)]
             common = (list(some.value_counts().index[:4]) for some in (odd, lost))
             columns.append(_Mixed(c, share, stored, *common))
             cells[c] = marked(odd.index, len(ctx.current))
         rows = Rows.with_cells(len(ctx.current), cells) if columns else None
         return Measured({"mixed_columns": len(columns)}, rows, columns=columns)
+
+    @staticmethod
+    def _changed(s: pd.Series, t: pd.Series) -> pd.Series:
+        """True for each value that the code would change, or make the same as another text.
+
+        s, t: the column, and its values as strings by position
+        """
+        s = with_places(s)
+        now = pd.to_numeric(s, errors="coerce")
+        texts = t[now.notna() & ~stored_as_numbers(s)]
+        ways = texts.groupby(now[texts.index]).transform("nunique")  # such as 1.1 and 1.10
+        return changed_as_numbers(s, now) | (ways > 1).reindex(t.index, fill_value=False)
 
     def show(self, found):
         if not found.columns:

@@ -141,3 +141,27 @@ def test_half_a_character_stops_nothing(tmp_path):
     path = vm.Reference(ds(df)).save(tmp_path / "ref")
     back = vm.Reference.load(path).dataset.df["note"]
     assert back.tolist()[:3] == ["fine", "cut \ufffd", "\U0001f600"]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [1, "1.0000000000000001", 2, "2.0000000000000001"],
+        [2**53 + 1, "1.1", 2, "2.1"],
+        [1, "1.1", 2, "1.10"],
+        [1, "001", 2, "002"],
+    ],
+)
+def test_no_code_when_the_conversion_itself_loses_something(values):
+    """A long number is rounded when decimals are beside it, and two texts can become one number."""
+    df = pd.DataFrame({"x": pd.Series(values * 100, dtype=object)})
+    res = vm.MixedTypes().run(df)
+    assert res.status == "warn" and not res.fix
+    assert "would lose values as numbers: x" in res.blocks[0]["note"]
+
+
+def test_code_for_long_numbers_that_stay_whole():
+    df = pd.DataFrame({"x": pd.Series([2**53 + 1, "5", 2, "3"] * 100, dtype=object)})
+    scope = dict(df=df.copy(), pd=pd)
+    exec(vm.MixedTypes().run(df).fix, scope)
+    assert scope["df"]["x"].tolist() == [2**53 + 1, 5, 2, 3] * 100
