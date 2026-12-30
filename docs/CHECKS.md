@@ -35,7 +35,7 @@ These look at one dataset on its own, such as your raw data before you split it.
 | `JunkText` | Do any text values contain nothing but symbols? | Highest share of symbol-only values: warns above 0.1% |
 | `BrokenText` | Did encoding or export problems damage any text? | Highest share of damaged values in a column: warns above 0.2%, fails above 5% |
 | `StringLengths` | Are any values much longer or shorter than the rest of their column? | Highest share of unusual lengths: warns above 1% |
-| `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 5% |
+| `Outliers` | Which numeric columns have values far outside their usual range? | Values far beyond the rest of their column: warns if it is not 0; Highest share of extreme values: warns at or above 10% |
 | `UnusualRows` | Are there rows that don't fit with the rest, even if each value looks fine alone? | Share of unusual rows beyond chance: warns at or above 1% |
 | `ClassBalance` | Are the class proportions balanced? | Smallest class share: warns below 5%; Classes: warns below 2 |
 | `UnlabelledSegments` | Are labels missing more often for some kinds of rows? | Worst group against all rows measured: warns at or above 20% |
@@ -62,6 +62,8 @@ In the label of a classification, and in a feature with up to 10 different value
 With more than 10 classes, `ClassBalance` warns below half of an equal share. For 50 classes, that is 1%. It goes by shares alone. Whether a class has enough rows to learn from is another question, and `smallest_count` tells how many the rarest one has.
 
 `ConflictingLabels` compares rows that have a label. With stored predictions, it also tells how many of them got another one than an equal row, among those that have a prediction.
+
+`Outliers` counts a value as far beyond the rest in two cases. Nothing in the tail of the column leads there, such as to a single age of 999. Or up to 10% of the values lie five times as far from the middle as all others, such as 3% of the amounts in cents, or 99 for "not asked".
 
 ### Split
 
@@ -451,6 +453,8 @@ Most false alarms in this kind of tool come from small samples. These rules keep
 I tested the full suite on 108 random datasets with nothing wrong in them, from 200 to 5,000 rows: 6 of about 4,900 results were false alarms. Two checks also fired 33 times for a real reason. The test models were weaker near their decision boundary (`WeakSegments`), and some were barely better than a small tree (`BaselineComparison`).
 
 I also cut 264 real tables that come with R packages in two at random, so that nothing can have changed. The checks for drift of features, labels, correlations and predictive power warned on 0 to 2 of them. `PredictionDrift` warned on 19, because those models knew their training half by heart.
+
+| `Outliers` that warned | 40 of 226 | 18 |
 
 Small batches are harder to judge. So I made 200 of each kind, with 100, 200, 500 or 1,000 rows and a class of 2%, 5% or 20%, and compared them with 5,000 rows. First with nothing changed in them, then with one thing changed.
 

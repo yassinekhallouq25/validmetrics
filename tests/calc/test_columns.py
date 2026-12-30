@@ -21,6 +21,11 @@ def test_plausible_range():
         assert low < v.min() and v.max() < high, name
     low, high = plausible_range(np.append(shapes["normal"], [999, 800]), 5000)
     assert -200 < low and high < 300  # absurd values do not stretch the range
+    for name, v in shapes.items():  # no real tail is taken for a group of its own
+        assert plausible_range(v, 5000, groups=True) == plausible_range(v, 5000), name
+    cents = np.where(np.arange(5000) % 20 == 0, 100, 1) * shapes["normal"]
+    assert plausible_range(cents, 5000)[1] > 4000
+    assert plausible_range(cents, 5000, groups=True)[1] < 300
     assert plausible_range(shapes["normal"][:20], 100) == (-np.inf, np.inf)  # too few to tell
 
 

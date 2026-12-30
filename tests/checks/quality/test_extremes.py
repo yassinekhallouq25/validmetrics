@@ -29,6 +29,29 @@ def test_a_few_absurd_values_are_found():
     assert res.summary == "1 value lies far beyond the rest: 17 in height."
 
 
+@pytest.mark.parametrize("every", [15, 40, 100])
+@pytest.mark.parametrize("rows", [300, 3000])
+def test_many_values_in_another_unit(every, rows):
+    """3% of the amounts in cents passed: too many to be a few slips, too few for the limit."""
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"pay": rng.normal(50, 8, rows), "children": rng.poisson(1.2, rows)})
+    assert vm.Outliers().run(df).status == "pass"
+    slips = np.arange(rows) % every == 0
+    df.loc[slips, "pay"] *= 100
+    df.loc[slips, "children"] = 99  # not asked
+    res = vm.Outliers().run(df)
+    assert res.status == "warn" and res.metrics["far_values"] == 2 * slips.sum()
+    assert (res.rows == slips).all()
+
+
+def test_a_long_tail_is_not_a_mistake():
+    """Up to 10% of extreme values are what skewed columns have."""
+    rng = np.random.default_rng(0)
+    votes = pd.DataFrame({"votes": np.exp(rng.standard_t(4, 3000) * 1.5)})
+    res = vm.Outliers().run(votes)
+    assert res.status == "pass" and 0.05 < res.metrics["max_outlier_share"] < 0.1
+
+
 def test_a_date_that_is_a_slip():
     for form in FORMS:
         df = pd.DataFrame({"seen": days(500, form=form)})

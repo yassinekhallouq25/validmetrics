@@ -38,7 +38,7 @@ class Outliers(DataCheck):
         "max_outlier_share": ("Highest share of extreme values", "pct"),
         "columns_with_outliers": ("Columns with extreme values", "int"),
     }
-    MANY = 0.05  # from this share on, extreme values are a problem even when none is absurd
+    MANY = 0.1  # from this share on, extreme values are a problem even when none is absurd
     YEARS = 20  # so far from all that is plausible has a date to be
     FEW = 20  # values don't tell what is usual
 
@@ -108,7 +108,9 @@ class Outliers(DataCheck):
                 continue
             # The numbers behind a text, such as its length, can't be typing errors.
             typed = c == ctx.frames.base(c)
-            ends = plausible_range(here, len(here)) if typed else (-np.inf, np.inf)
+            ends = (-np.inf, np.inf)
+            if typed:
+                ends = plausible_range(here, len(here), groups=True)
             far = (v < ends[0]) | (v > ends[1])
             yield c, v, far, self._usual_range(v[np.isfinite(v) & ~far]), None
 
