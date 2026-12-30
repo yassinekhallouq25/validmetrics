@@ -83,6 +83,8 @@ With more than 10 classes, `ClassBalance` warns below half of an equal share. Fo
 
 `Outliers` counts a value as far beyond the rest in two cases. Nothing in the tail of the column leads there, such as to a single age of 999. Or up to 10% of the values lie five times as far from the middle as all others, such as 3% of the amounts in cents, or 99 for "not asked".
 
+`DuplicateColumns` counts copies in `duplicate_columns`: the same values, however they are stored, such as 1 and 1.0. Only those warn, and only those get code that drops them. Columns that group the rows alike, such as a city and its code, are in `equivalent_columns`, and near copies in `almost_duplicate_columns`. Look at what those mean before you drop one.
+
 `FilledGaps` only judges columns with at least 100 values, 50 of them different, and says which ones it left out. One value has to be in 1% of the values that are there, and eight times as common as the next one. Zero, the lowest and the highest value can be real for many rows, such as an income of 0. When one of them stands out, the summary names it, and `common_columns` counts these columns, but the check doesn't warn. `ValueSpikes` finds them when they are new.
 
 `RepeatedIds` needs to know the ID: `vm.Dataset(df, index="order_id")`. With a date column, only rows with the same ID and the same date count, because a customer can come back. When a date is missing, nobody can tell, and the check warns about that too. When an ID has several rows in more than 30% of the table, it is meant to, and nothing is judged. For a key that has to be unique, whatever the date: `vm.RepeatedIds(strict=True)`. It fails for any repeated or missing ID. There is code to remove rows only when they are equal to the earlier one in every column.

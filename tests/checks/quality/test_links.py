@@ -63,7 +63,8 @@ def test_duplicate_columns():
     res = vm.DuplicateColumns().run(vm.Dataset(df))
     pairs = {tuple(row[:2]) for row in res.blocks[0]["rows"]}
     assert pairs == {("a", "copy"), ("g", "renamed"), ("b", "almost")}
-    assert res.metrics["duplicate_columns"] == 2
+    assert res.metrics["duplicate_columns"] == 1
+    assert res.metrics["equivalent_columns"] == 1
 
 
 def test_a_copy_can_be_saved_in_another_way(recwarn):
@@ -98,7 +99,11 @@ def test_a_wide_table_is_searched_in_one_go(monkeypatch):
     df["copy"], df["other names"] = df["number 7"], df["rare 7"].map({0: "no", 1: "yes"})
     df["almost"] = df["mostly 0 7"].where(rng.random(500) > 0.004, 5)
     res = vm.DuplicateColumns().run(vm.Dataset(df))
-    assert res.metrics == {"duplicate_columns": 2, "almost_duplicate_columns": 1} and len(looks) < 9
+    assert (
+        res.metrics
+        == {"duplicate_columns": 1, "equivalent_columns": 1, "almost_duplicate_columns": 1}
+        and len(looks) < 9
+    )
 
 
 def test_copies_are_looked_for_in_all_rows():
@@ -126,3 +131,27 @@ def test_two_codes_are_no_copy_of_one_number(texts):
     for one in (df, df[["b", "a"]]):
         res = vm.DuplicateColumns().run(one)
         assert res.status == "pass" and not res.fix
+
+
+def test_a_dependency_is_not_a_deletion_candidate():
+    df = pd.DataFrame({"region": ["north", "south"] * 100, "price": [100, 200] * 100})
+    result = vm.DuplicateColumns().run(df)
+    assert result.metrics["equivalent_columns"] == 1
+    assert result.metrics["duplicate_columns"] == 0 and not result.fix
+    result = vm.DuplicateColumns().run(df.assign(copy=df.price))
+    assert result.fix == 'df = df.drop(columns=["copy"])'
+    assert result.metrics["equivalent_columns"] == result.metrics["duplicate_columns"] == 1
+
+
+@pytest.mark.parametrize("kind", ["int32", "float64", "Int64", "category", "str"])
+def test_a_copy_can_be_stored_in_another_way(kind):
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"a": rng.integers(0, 40, 300), "z": rng.normal(size=300)})
+    res = vm.DuplicateColumns().run(df.assign(b=df["a"].astype(kind)))
+    assert res.status == "warn" and res.fix == 'df = df.drop(columns=["b"])'
+
+
+def test_matching_objects_with_different_types_are_not_safe_to_drop():
+    df = pd.DataFrame({"a": [True, "a"] * 50, "b": [1, "a"] * 50}, dtype=object)
+    result = vm.DuplicateColumns().run(df)
+    assert not result.fix and result.metrics["duplicate_columns"] == 0

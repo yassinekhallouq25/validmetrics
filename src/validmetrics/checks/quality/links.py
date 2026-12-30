@@ -84,9 +84,20 @@ def _worth_comparing(coded: dict, seed: int) -> Iterator[tuple]:
         found.append(i)
 
 
+def _exact_copy(a: pd.Series, b: pd.Series) -> bool:
+    """Whether two columns hold the same values, however they are stored: 1 is 1.0 too. The names
+    for the codes of another column are no copy, and in a mix of types, True is not 1."""
+    if not np.array_equal(_Coded.of(a).values, _Coded.of(b).values):
+        return False
+    if not a.dtype == b.dtype == object:
+        return True
+    return all(isinstance(x, bool) == isinstance(y, bool) for x, y in zip(a, b))
+
+
 class _Repeat(NamedTuple):
     column: str
     repeated_by: str
+    relationship: str
     same: float  # share of the rows
 
 
@@ -94,9 +105,10 @@ class DuplicateColumns(DataCheck):
     name = "Duplicate columns"
     aka = "identical columns"
     question = "Do two columns hold exactly the same data?"
-    advice = "Drop one of each pair."
+    advice = "Drop one of each pair with the same values. Of the others, look at the meaning first."
     labels = {
         "duplicate_columns": ("Columns that repeat another", "int"),
+        "equivalent_columns": ("Columns with the same grouping", "int"),
         "almost_duplicate_columns": ("Columns that nearly repeat another", "int"),
     }
 
@@ -114,19 +126,27 @@ class DuplicateColumns(DataCheck):
             raise Unavailable("Needs at least two features that vary")
         repeats, useless = [], []
         for a, others in _worth_comparing(coded, ctx.seed):
+            best = None
             for b in others:
                 same = coded[a].same_as(coded[b])
-                if same >= 0.99 and len(some) < len(df):  # look at the other rows too
+                if same >= 0.99 and len(some) < len(df):
                     same = _Coded.of(df[a]).same_as(_Coded.of(df[b]))
-                if same == 1 or same >= 0.99 and coded[a].can_be_close:
-                    repeats.append(_Repeat(str(b), str(a), same))
-                    if same == 1:
-                        useless.append(a)
+                if same == 1 and _exact_copy(ctx.current.given[a], ctx.current.given[b]):
+                    best = _Repeat(str(b), str(a), "Same values", same)
+                    useless.append(a)
                     break
+                if same == 1 and (best is None or best.same < 1):
+                    best = _Repeat(str(b), str(a), "Same grouping", same)
+                elif same >= 0.99 and coded[a].can_be_close and (best is None or same > best.same):
+                    best = _Repeat(str(b), str(a), "Nearly equal", same)
+            if best is not None:
+                repeats.append(best)
         repeats.sort(key=lambda r: -r.same)
+        equivalent = sum(r.relationship == "Same grouping" for r in repeats)
         metrics = {
             "duplicate_columns": len(useless),
-            "almost_duplicate_columns": len(repeats) - len(useless),
+            "equivalent_columns": equivalent,
+            "almost_duplicate_columns": len(repeats) - len(useless) - equivalent,
         }
         return Measured(metrics, repeats=repeats, useless=useless)
 
@@ -134,14 +154,27 @@ class DuplicateColumns(DataCheck):
         repeats, exact = found.repeats, found.metrics["duplicate_columns"]
         if not repeats:
             return Shown("No column repeats another.")
+        parts = []
         if exact:
-            summary = f"{says(exact, 'column', 'repeat')} another one."
-        else:
-            summary = f"{plural(len(repeats), 'column')} almost the same as another."
-        cols = [("Column", "feature"), ("Repeated by", "feature"), ("Same rows", "pct")]
-        notes = {r.repeated_by: [(f"Repeats {r.column}", True)] for r in repeats}
+            parts.append(f"{says(exact, 'column', 'repeat')} another one.")
+        equivalent = found.metrics["equivalent_columns"]
+        if equivalent:
+            parts.append(
+                f"{says(equivalent, 'column', 'group')} rows like another column. "
+                "Their values or meanings may differ."
+            )
+        near = found.metrics["almost_duplicate_columns"]
+        if near:
+            parts.append(f"{plural(near, 'column')} almost the same as another.")
+        cols = [
+            ("Column", "feature"),
+            ("Related column", "feature"),
+            ("Relationship", "str"),
+            ("Match", "pct"),
+        ]
+        notes = {r.repeated_by: [(f"{r.relationship} ({r.column})", True)] for r in repeats}
         table = B.table("Matching columns", cols, [list(r) for r in repeats])
-        return Shown(summary, [table], notes, fix=dropping(found.useless))
+        return Shown(" ".join(parts), [table], notes, fix=dropping(found.useless))
 
 
 class _Link(NamedTuple):
