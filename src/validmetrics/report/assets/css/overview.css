@@ -112,8 +112,12 @@
   font-size: 14px;
 }
 .caption strong {
+  flex: none;
+  max-width: 70%; /* a long name of a column leaves room for the finding */
+  overflow: hidden;
   color: var(--slab-ink);
   font-weight: 600;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .caption span {
