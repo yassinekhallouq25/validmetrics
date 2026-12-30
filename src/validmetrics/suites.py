@@ -161,7 +161,7 @@ def release_suite() -> Suite:
 
 def monitoring_suite() -> Suite:
     """The checks worth repeating on every production batch. ``Monitor`` runs them."""
-    data = [C.HiddenMissing, C.DuplicateRows, C.MixedTypes]
+    data = [C.HiddenMissing, C.DuplicateRows, C.RepeatedIds, C.MixedTypes, C.BrokenRules]
     drift = [c for c in C.DRIFT if c is not C.StatisticsChange]
     quality = [C.MissingPredictions, C.ClassificationQuality, C.RegressionQuality, C.WeakSegments]
     return _build("Monitoring", C.BATCH, data, drift, quality)

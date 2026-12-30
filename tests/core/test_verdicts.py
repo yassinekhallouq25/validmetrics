@@ -14,7 +14,7 @@ def test_nothing_judged_is_no_pass():
     cur, _ = pair01()
     skipped = vm.drift_suite().run(cur)
     assert skipped.judged == 0 and not skipped.passed
-    with pytest.raises(vm.ValidationFailed, match="All 12 checks were skipped .*needs a ref"):
+    with pytest.raises(vm.ValidationFailed, match="All 13 checks were skipped .*needs a ref"):
         skipped.raise_if_failed()
     free = vm.Suite("Look", [vm.ColumnProfile(), vm.LabelDrift()]).run(cur)
     with pytest.raises(vm.ValidationFailed, match="1 check has no limit, and 1 was skipped"):

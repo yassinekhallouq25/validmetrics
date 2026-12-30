@@ -7,6 +7,7 @@ from .links import CorrelationChange, PowerChange
 from .multivariate import MultivariateDrift
 from .ranges import OutOfRange
 from .schema import SchemaMatch
+from .spikes import ValueSpikes
 
 # In the order in which a suite runs them.
 CHECKS = [
@@ -17,6 +18,7 @@ CHECKS = [
     CorrelationChange,
     NewCategories,
     OutOfRange,
+    ValueSpikes,
     LabelDrift,
     NewLabels,
     PowerChange,

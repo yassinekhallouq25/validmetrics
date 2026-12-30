@@ -77,7 +77,7 @@ In `checks/`, the families don't use each other. Each has a `base.py` with what 
 |---|---|---|
 | `quality/` | Is one table sound? | `columns.py`, `rows.py`, `labels.py`, `strings.py`, `gaps.py`, `extremes.py`, `dates.py`, `fitting.py` for columns that belong together, `links.py` for columns that go together, `leaks.py` for what gives the label away |
 | `split.py` | Is a train/test split fair? | |
-| `drift/` | Has the data moved? | `schema.py`, `distributions.py`, `multivariate.py`, `categories.py`, `ranges.py`, `gaps.py`, `links.py` for correlations and predictive power |
+| `drift/` | Has the data moved? | `schema.py`, `distributions.py`, `multivariate.py`, `categories.py`, `ranges.py`, `spikes.py` for values that became common, `gaps.py`, `links.py` for correlations and predictive power |
 | `model/` | How good is the model? | `classification.py`, `probabilities.py`, `regression.py`, `multilabel.py`, `gaps.py` for missing predictions, `segments.py`, `groups.py`, `over_time.py`, `rivals.py` for other models, `inside.py` for the model itself<br>`scoring.py` and `per_row.py` with what several of them need |
 | `batch.py` | Did a batch arrive as it should? | |
 | `rules.py`, `by_group.py` | Your own rules, and any check once per group | |

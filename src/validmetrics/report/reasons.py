@@ -54,6 +54,7 @@ REASONS = {
     "same.",
     "NewCategories": "The model has never seen these values, so it ignores them or guesses.",
     "OutOfRange": "The model has never seen such values, so its answers there are guesses.",
+    "ValueSpikes": "So many equal values are rarely real. The model takes them for measurements.",
     "LabelDrift": "What you predict is more or less common than before, so old thresholds and "
     "scores may no longer fit.",
     "NewLabels": "The model can't predict a class that it never saw, so it is wrong on all of "

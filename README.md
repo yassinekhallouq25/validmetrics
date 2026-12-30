@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Find what is wrong with your data and your model before your users do.</b><br>
-  58 checks for tables, in one report that you can click through.
+  64 checks for tables, in one report that you can click through.
 </p>
 
 <p align="center">

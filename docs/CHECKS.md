@@ -1,6 +1,6 @@
 # Checks
 
-58 checks for tables: 53 in five groups, and 5 that need settings from you. The limits are defaults; change them with `.expect(...)`. "Reference" is the data you compare with, usually the training set or an earlier batch.
+64 checks for tables: 59 in five groups, and 5 that need settings from you. The limits are defaults; change them with `.expect(...)`. "Reference" is the data you compare with, usually the training set or an earlier batch.
 
 - [All checks](#all-checks)
 - [What a pass covers](#what-a-pass-covers)
@@ -56,6 +56,7 @@ Three of them offer code that changes values. It only touches what is wrong for 
 
 - `HiddenMissing` replaces what can only be a gap, such as 'N/A', '?', 0000-00-00 or an age of -999. Under "Check first" is what can have a meaning of its own: a word such as 'none', 'NA' or 'missing', a '-', a -1 that comes right after 0, a 999, or a date such as 1900-01-01. Where it is a gap, name it: `vm.HiddenMissing(also=["none", 999, "1900-01-01"])`.
 - `SpellingVariants` merges the same words, such as 'New York', 'new-york' and 'NEW YORK '. "Check first" says that the difference can matter: a space or a sign beside a digit (A15, A 15 and A-15), an accent ('valide' and 'validé'), two words written as one ('West Side' and 'Westside'), or the case of one or two letters ('AA' and 'Aa'). `NewCategories` goes by the same rules.
+- `MixedTypes` also finds numbers with a decimal comma, such as 12,50 or 1.234,50, that were read as text. The code turns them into numbers, unless all have three digits after the comma: 1,200 can also be 1200.
 - `MixedTypes` makes a column all numbers when nothing gets lost by it. An 'unknown' is no loss, but '1,200', '5+', 'V57', the code 007 and a 'free' that stands for 0 are. So is a long number that would be rounded, and so are two texts that would become one number, such as '1.1' and '1.10'.
 
 In the label of a classification, and in a feature with up to 10 different values, words such as 'none' are often the name of a category, and so is -1 beside 0 and 1. There, they only count when they are rare, in less than 5% of the rows. When they are common, they are among what was not checked. A '-' doesn't count when the other categories are signs as well, such as '+'.
@@ -100,11 +101,14 @@ Rows are nearly equal when all categories are the same and no number is off by m
 | `CorrelationChange` | Do features still move together the way they did? | Changed correlations: warns if it is not 0 |
 | `NewCategories` | Does the current data contain categories the reference never had? | Highest share beyond what rare values explain: warns if it is not 0%, fails above 5% |
 | `OutOfRange` | Do numbers fall outside the range the reference had? | Values far outside the known range: warns if it is not 0; Highest share of values outside, beyond chance: warns above 0.5%, fails above 10% |
+| `ValueSpikes` | Does one number come up far more often than before? | Columns with a suddenly common value: warns if it is not 0 |
 | `LabelDrift` | Has the thing you predict changed? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2 |
 | `NewLabels` | Are there classes the reference never had? | Share of rows with a new class: warns if it is not 0%, fails above 0.5% |
 | `PowerChange` | Does each feature tell as much about the label as it did before? | Largest change in single-feature power: warns at or above 20%; Features whose link with the label turned around: warns if it is not 0 |
 | `PredictionDrift` | Is the model answering differently from before? | Drift strength: warns at or above 1, fails at or above 2; Largest change of one class, as a factor: warns at or above 2; Share of rows with a prediction, on both sides: warns below 95% |
 | `StatisticsChange` | How far did the average and the spread of each number move? | For information |
+
+`ValueSpikes` finds a sensor that got stuck, a default for unknown values, or a new limit that cuts off larger ones. One number has to gain two points of the rows and be three times as common as before, beyond chance. It also has to stand out from the other numbers of the batch. When many rows share a measurement, such as all flights of an hour the temperature, many numbers become more common, and that is no problem. The check looks at columns with more than 50 different numbers. In the others, `FeatureDrift` sees it.
 
 `StatisticsChange` measures how far an average moved in spreads of the reference (`mean_shift`). A column that was constant there has no spread. When it moves, the report shows both averages, and `mean_shift` has no value.
 
@@ -186,6 +190,7 @@ These checks go through several things, and can't always check all of them. The 
 | `NewCategories` | category features | columns without a value in the current data |
 | `OutOfRange` | number features | the same, and columns with fewer than 20 values in the reference |
 | `PowerChange` | features | columns without a value on one side |
+| `ValueSpikes` | features with numbers | columns with up to 50 different numbers in the reference, and those with fewer than 50 values on one side |
 | `CorrelatedFeatures` | pairs of features | all beyond the first 60 columns (`max_columns`), and pairs with fewer than 20 rows that have both |
 | `CorrelationChange` | pairs of features | the same with 40 columns, and columns that hardly vary on one side |
 | `HiddenMissing` | columns | those where 'none', 'missing' or -1 is so common that it can be a category |
@@ -312,6 +317,7 @@ What each package calls its check. *Old* means Evidently's older tests and metri
 | Correlations that changed | – | TestCorrelationChanges (old) | `CorrelationChange` |
 | New categories | NewCategoryTrainTest, StringMismatchComparison | TestCatColumnsOutOfListValues (old) | `NewCategories` |
 | Numbers outside the known range | – | TestNumColumnsOutOfRangeValues (old) | `OutOfRange` |
+| One value that became common | – | TestMostCommonValueShare (old) | `ValueSpikes` |
 | Drift of the label | LabelDrift | ValueDrift | `LabelDrift` |
 | New classes in the label | NewLabelTrainTest | TestValueList (old) | `NewLabels` |
 | Features that predict the label differently | FeatureLabelCorrelationChange | TestTargetFeaturesCorrelations (old) | `PowerChange` |
@@ -477,6 +483,16 @@ Most false alarms in this kind of tool come from small samples. These rules keep
 - **Out-of-range values and separation scores** have limits that depend on the number of rows.
 - **Absurd values** always count, even a single age of 999. What is absurd depends on how fast the rest of the column thins out, so the long tail of incomes or prices is not.
 - **Calibration** gaps are compared with those that perfect probabilities would show in as many rows.
+
+For the checks and limits that came last, I made 120 tables with nothing wrong in them, with 300 or 3,000 rows and a model for classes or amounts. None of the new checks warned, and no quality check failed. I also ran the new checks on 228 real tables from R packages, each cut in two at random. Four tables got a warning: two for `FilledGaps` and two for `BrokenRules`, such as an age that is not the age at entry plus the time since then. Next to them, I broke tables in 46 ways and compared them with a healthy one, such as gaps filled with the average, three weeks that are missing, or a total that no longer adds up. 44 are found. The other two are categories that changed places without much effect on the model.
+
+A single table on its own tells less. These still go unnoticed there:
+
+- gaps filled with 0, or with the lowest value of a column. `ValueSpikes` finds them next to a reference where they are new.
+- days and months that changed places in some rows, as long as the dates stay possible.
+- a few postal codes that lost a digit. A rule of your own finds them, in `RowRules`.
+
+On 30 weeks of [real flights](PRODUCTION.md#on-real-data), the new checks on dates, rules, filled gaps and sudden values gave 2 warnings in all, both from `ValueSpikes`.
 
 I tested the full suite on 108 random datasets with nothing wrong in them, from 200 to 5,000 rows: 6 of about 4,900 results were false alarms. Two checks also fired 33 times for a real reason. The test models were weaker near their decision boundary (`WeakSegments`), and some were barely better than a small tree (`BaselineComparison`).
 
