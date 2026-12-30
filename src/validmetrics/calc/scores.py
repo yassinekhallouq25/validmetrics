@@ -269,6 +269,9 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
     err = pred - y
     actual = s.y + float(s.start)
     size, some = np.abs(err), actual != 0
+    # Errors keep the precision of centered integers. Restore the origin only
+    # for the denominator, in the same power-of-two units as the errors.
+    amounts = np.abs(np.ldexp(actual, -power)).sum()
 
     def back(v):
         return np.ldexp(v, power)
@@ -285,7 +288,7 @@ def regression_scores(s: Scored, scorers: Optional[dict] = None) -> dict:
         "mape": np.abs((s.pred - s.y)[some] / actual[some]).mean() if some.any() else None,
         # All errors together as a share of all amounts together, so small amounts and zeros count
         # for no more than they are.
-        "wape": size.sum() / np.abs(y).sum() if np.abs(y).sum() else None,
+        "wape": size.sum() / amounts if amounts else None,
         "r2": M.r2_score(y, pred) if len(y) > 1 else None,
         "bias": back(err.mean()),
     }

@@ -161,3 +161,14 @@ def test_a_model_that_plays_safe():
     assert len(line) == 10 and line[0][1] > 0 > line[-1][1]
     few = vm.RegressionErrors().run(ds(df[:50].assign(p=x[:50]), prediction="p"))
     assert few.metrics["lean_by_size"] is None
+
+
+@pytest.mark.parametrize("offset", [2**60, -(2**60)])
+@pytest.mark.parametrize("vary", [1, 2])
+def test_wape_uses_original_amounts(offset, vary):
+    x = np.arange(1000)
+    y = offset + x % vary
+    data = ds(pd.DataFrame({"x": x, "y": y, "p": y + 1}), prediction="p", task="regression")
+    result = vm.RegressionQuality().expect("wape", vm.lt(0.01)).run(data)
+    assert result.status == "pass"
+    assert result.metrics["wape"] == pytest.approx(1 / abs(offset), abs=0)
