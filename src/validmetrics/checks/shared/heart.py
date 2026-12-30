@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -47,18 +47,72 @@ def knows_by_heart(ctx, same_answers: bool = False) -> bool:
         return False
     X = encode(pd.concat([old.table, now.table], ignore_index=True), ctx.frames.kinds)
     half, end = len(old.y) // 2, len(old.y)
-    tree, unit = _small_tree(X.iloc[:half], old.y[:half], now.classify, ctx.seed)
-    said = unit.back(tree.predict(X.iloc[half:]))
-    answers = said[end - half :]
-    before, some = old.typical_loss(said[: end - half], slice(half, None))
-    after, more = now.typical_loss(answers)
+    fresh, trees = X.iloc[end:], []
+    # Each half teaches one tree and tests the other. With a single tree, the answer would depend
+    # on which rows it got.
+    for learn, test in ((slice(half), slice(half, end)), (slice(half, end), slice(half))):
+        tree, unit = _small_tree(X.iloc[learn], old.y[learn], now.classify, ctx.seed)
+        trees.append(_Tree.of(tree, unit, (X.iloc[test], test), fresh, old, now))
+    if _harder(trees, now) or not _beats(trees, now, lost_order, _decide_alike(old, now)):
+        return False
+    return not (same_answers and any(t.drifted for t in trees))
+
+
+class _Tree(NamedTuple):
+    """What a small tree tells about both datasets."""
+
+    before: float  # its typical loss on the rows of the reference that it did not learn from
+    after: float  # the same on the current rows
+    noise: float  # how much the first two vary
+    loss: float  # what the model is compared by
+    order: Optional[float]  # ROC AUC on the current rows
+    drifted: bool  # whether its answers moved
+
+    @classmethod
+    def of(cls, tree, unit: Unit, held: tuple, fresh: pd.DataFrame, old, now) -> _Tree:
+        """held: the rows of the reference that it did not learn from, and where they are"""
+        (table, rows), answers = held, unit.back(tree.predict(fresh))
+        before, some = old.typical_loss(unit.back(tree.predict(table)), rows)
+        after, more = now.typical_loss(answers)
+        order = None
+        if now.proba is not None:
+            order = now.order(chances_of(tree, fresh, now.classes))[0]
+        noise = float(np.hypot(some, more))
+        return cls(before, after, noise, now.loss(answers)[0], order, _drifted(tree, table, fresh))
+
+
+def _harder(trees: list, now: _Side) -> bool:
+    """Whether the current rows are harder to predict than the reference was."""
+    before, after, noise = (np.mean([t[k] for t in trees]) for k in range(3))
     least = 0.05 * (1 - before if now.classify else before)
-    harder = after - before > max(least, 1.64 * np.hypot(some, more))
-    if harder or now.loss(now.said)[0] >= now.loss(answers)[0]:
+    return bool(after - before > max(least, 1.64 * noise))
+
+
+def _beats(trees: list, now: _Side, lost_order: bool, alike: bool) -> bool:
+    """Whether the model still does better than each tree, which learned from half of the rows.
+
+    lost_order: whether its probabilities are what got worse. Then they have to be better
+    alike:      whether it makes classes from them as before. Then it is enough when they are. The
+                trees give each class the same weight, and so they find more rows of a rare one
+    """
+    classes = now.loss(now.said)[0] < min(t.loss for t in trees)
+    ours = None if now.proba is None else now.order()[0]
+    theirs = [t.order for t in trees]
+    order = ours is not None and None not in theirs and ours > max(theirs)
+    return bool(order and (classes or alike)) if lost_order else bool(classes or order and alike)
+
+
+def _decide_alike(old: _Side, now: _Side) -> bool:
+    """Whether both sides got their classes from the probabilities in the same way: one threshold
+    explains all of them, or the most likely class was taken."""
+    if old.proba is None or now.proba is None:
         return False
-    if lost_order and now.order()[0] <= now.order(_chances(tree, X.iloc[end:], now.classes))[0]:
-        return False
-    return not (same_answers and _drifted(tree, X.iloc[half:end], X.iloc[end:]))
+    names = np.array(now.classes)
+    if len(names) != 2:
+        return all((names[s.proba.argmax(axis=1)] == s.said).mean() > 0.99 for s in (old, now))
+    p = np.concatenate([old.proba[:, 1], now.proba[:, 1]])
+    yes = np.concatenate([old.said, now.said]) == names[1]
+    return bool(yes.all() or not yes.any() or p[~yes].max() <= p[yes].min())
 
 
 class _Side(NamedTuple):
@@ -129,9 +183,9 @@ def _lost_order(old: _Side, now: _Side) -> bool:
     return before - after > max(0.15 * before, 2.33 * np.hypot(some, more))
 
 
-def _chances(tree, X: pd.DataFrame, classes: tuple) -> np.ndarray:
+def chances_of(tree, X: pd.DataFrame, classes: Sequence) -> np.ndarray:
     """The probabilities of a tree, with a column for each of these classes."""
-    found = pd.DataFrame(tree.predict_proba(X), columns=tree.classes_)
+    found = pd.DataFrame(tree.predict_proba(X), columns=[str(c) for c in tree.classes_])
     return found.reindex(columns=list(classes), fill_value=0.0).to_numpy()
 
 

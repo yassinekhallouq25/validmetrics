@@ -121,3 +121,20 @@ def test_you_can_say_whether_the_model_learned_from_the_reference(answer, status
     assert res.status == status and ("trained_on=False" in res.summary) == (answer is None)
     with pytest.raises(ValueError, match="trained_on"):
         side(1, trained_on="no")
+
+
+def test_the_seed_does_not_decide_whether_it_fails():
+    """Two small trees tell whether the data got harder. One alone depended on its rows."""
+    train, new = (table(seed, False, 3000) for seed in (0, 1))
+    for d in (train, new):  # a rare class, where trees that weigh both alike find more of it
+        rng = np.random.default_rng(len(d))
+        d["y"] = np.where(
+            d["a"] + 0.5 * d["c"] * d["d"] + rng.normal(size=len(d)) * 1.5 > 2, "yes", "no"
+        )
+    model = RandomForestClassifier(60, min_samples_leaf=8, random_state=0)
+    model.fit(train[list("abcde")], train["y"])
+    said = {
+        quality(False).run(ds(new), ds(train), model=model, seed=seed, positive="yes").status
+        for seed in range(6)
+    }
+    assert said == {"warn"}
