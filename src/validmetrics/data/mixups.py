@@ -26,7 +26,8 @@ from ..calc.values import (
 from ..snippets import source
 from ..wording import capital, clip, plural, some
 
-NOISE = 1e-3  # how far the sum of numbers with few bits is from 1, such as those of a float16
+NOISE = 5.5e-6  # so far is the sum of a thousand numbers with 32 bits from 1
+STORED = 1e-7  # and so far is one of them from the decimal number that it stands for
 FEW = 20  # rows. With fewer, a poor model explains what looks like a mix-up
 _SIDES = ("current", "reference")
 _HELD_OUT = ("test", "valid")  # how the name of such a dataset starts
@@ -330,7 +331,7 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
     """The same numbers, when they can be probabilities. A gap in a row stays a gap.
 
     They have to lie between 0 and 1. With one column per class, each row has to add up to 1, apart
-    from what rounding explains. ``name`` starts the message otherwise.
+    from what rounding explains (see ``corrected``). ``name`` starts the message otherwise.
     """
     if not len(p) or np.isnan(p).all():
         return p
@@ -343,76 +344,95 @@ def as_probabilities(p: np.ndarray, name: str) -> np.ndarray:
             f"{name}: values go from {low:.3g} to {high:.3g}, and a probability lies between 0 and "
             f"1. {hint}"
         )
-    p = np.clip(p, 0, 1)
+    p = np.clip(p.astype(float), 0, 1)
     if p.shape[1] > 1:
-        off = _impossible(p)
+        off = ~_room(p, 1 - p.sum(axis=1))[2] & ~np.isnan(p).any(axis=1)
         if off.any():
             raise ValueError(
                 f"{name}: {off.sum():,} of {len(p):,} rows don't add up to 1, such as one with "
-                f"{p[off][0].sum():.3g}. Give one column for every class, or divide each row by "
+                f"{p[off][0].sum():.6g}. Give one column for every class, or divide each row by "
                 "its sum."
             )
     return p
 
 
-def add_up(p: np.ndarray) -> np.ndarray:
-    """Rounded probabilities that add up to 1 again, so that all scores rest on the same ones.
+def corrected(p: np.ndarray) -> tuple:
+    """(probabilities that add up to 1, True for each row that didn't as it came). All scores rest
+    on the same ones, and what is told about them comes from here as well.
 
-    Each number moves by the same amount, and none by more than rounding can explain: 0.3 stays
-    between 0.25 and 0.35. So the order in a row stays too. With two classes, that of the positive
-    one stays as it is, because a threshold is about that. A second column changes nothing then.
+    Each number moves by the same share of what rounding could have done to it, and by no more. So
+    0.3 stays between 0.25 and 0.35, and the order in a row stays too. A row that is off by the
+    noise of its numbers stays as it is. One with a gap has none.
+
+    With two classes, that of the positive one counts as it came, because a threshold is about that.
     """
-    uneven = np.abs(p.sum(axis=1) - 1) > 1e-9  # less is noise, which would part equal ones
-    if not uneven.any():
-        return p
-    p, rows = p.copy(), p[uneven]
+    p = np.where(np.isnan(p).any(axis=1, keepdims=True), np.nan, p)
     if p.shape[1] == 2:
-        p[uneven, 0] = 1 - rows[:, 1]
-        return p
-    lack, half = 1 - rows.sum(axis=1), _half_a_step(rows)
-    down, up = _room(rows, half)
-    room = np.where(lack[:, None] > 0, up, down)
-    known = half > 0  # the others were not rounded, and are off by next to nothing
-    room[~known] = rows[~known]
-    p[uneven] = rows + (lack / room.sum(axis=1))[:, None] * room
-    return p
+        return np.column_stack([1 - p[:, 1], p[:, 1]]), np.abs(p.sum(axis=1) - 1) > NOISE
+    lack = 1 - p.sum(axis=1)
+    off = np.abs(lack) > NOISE
+    if off.any():
+        down, up, _ = _room(p[off], lack[off])
+        room = np.where(lack[off, None] > 0, up, down)
+        p[off] += (lack[off] / room.sum(axis=1))[:, None] * room
+    return p, off
 
 
-def rebuilt(p: np.ndarray) -> np.ndarray:
-    """True for each row of rounded numbers that don't add up to 1."""
-    if p.shape[1] == 1:
-        return np.zeros(len(p), dtype=bool)
-    return (np.abs(p.sum(axis=1) - 1) > 5e-7) & (_half_a_step(p) > 0)
+def _room(p: np.ndarray, lack: np.ndarray) -> tuple:
+    """(how much lower and how much higher each number can have been before it was rounded, and True
+    for each row that can have added up to 1 then). One that adds up as it is needs no room.
 
-
-def _impossible(p: np.ndarray) -> np.ndarray:
-    """True for each row that no probabilities can become by rounding, whatever they were.
-
-    Each number was at most half a step higher or lower. When even the lowest that they can have
-    been add up to more than 1, or the highest to less, there is no way.
+    lack: what each row falls short of 1
     """
-    total, half = p.sum(axis=1), _half_a_step(p)
-    down, up = _room(p, half)
-    off = (total - down.sum(axis=1) > 1 + NOISE) | (total + up.sum(axis=1) < 1 - NOISE)
-    # A row of zeros doesn't tell how it was rounded. The others do.
-    empty, finest = total == 0, half[total > 0].min(initial=0.5)
-    return off | empty & (finest * p.shape[1] < 1 - NOISE or not (total > 0).any())
+    down, up, fine = np.zeros(p.shape), np.zeros(p.shape), np.abs(lack) <= NOISE
+    for way in (_by_decimals, _by_digits, _by_half_floats):
+        rest = np.flatnonzero(~fine)
+        if not len(rest):
+            break
+        lower, higher = way(p[rest])
+        lower, higher = np.minimum(lower, p[rest]), np.minimum(higher, 1 - p[rest])
+        fits = (lack[rest] >= -lower.sum(axis=1) - STORED) & (
+            lack[rest] <= higher.sum(axis=1) + STORED
+        )
+        down[rest[fits]], up[rest[fits]] = lower[fits], higher[fits]
+        fine[rest[fits]] = True
+    empty = lack == 1
+    if empty.any():  # a row of zeros doesn't tell how it was rounded, and the others do
+        others, _ = _by_decimals(p[~empty])
+        fine[empty] = len(others) > 0 and others.min() * p.shape[1] >= 1 - STORED
+    return down, up, fine
 
 
-def _room(p: np.ndarray, half: np.ndarray) -> tuple:
-    """How much (lower, higher) each number can have been before it was rounded."""
-    half = half[:, None]
-    return np.minimum(half, p), np.minimum(half, 1 - p)
-
-
-def _half_a_step(p: np.ndarray) -> np.ndarray:
-    """How far rounding can move the numbers of each row, or 0 for numbers that were not rounded.
-    Rows can come from places that round differently."""
-    half = np.zeros(len(p))
+def _by_decimals(p: np.ndarray) -> tuple:
+    """How much (lower, higher) each number can have been before it was rounded to a number of
+    decimals. 0 where a row has more than six. Rows can come from places that round differently."""
+    half = np.zeros(p.shape)
     for places in (6, 5, 4, 3, 2, 1):
-        steps = p * 10**places
-        half[(np.abs(steps - np.round(steps)) < 1e-3).all(axis=1)] = 0.5 / 10**places
-    return half
+        half[(np.abs(p - p.round(places)) <= STORED).all(axis=1)] = 0.5 / 10**places
+    return half, half
+
+
+def _by_digits(p: np.ndarray) -> tuple:
+    """The same for three to six significant digits: 0.333 and 0.0123 both have three."""
+    # Just below 0.1, the last of three digits is worth less than just above it.
+    below, above = (
+        np.floor(np.log10(np.maximum(p, 1e-300) * (1 + sign * STORED))) for sign in (-1, 1)
+    )
+    digits = np.zeros((len(p), 1))
+    for n in (6, 5, 4, 3):
+        step = 10.0 ** (above - n + 1)
+        same = np.abs(p - np.round(p / step) * step) <= STORED * p
+        digits[same.all(axis=1)] = n
+    known = (digits > 0) & (p > 0)
+    return tuple(np.where(known, 0.5 * 10.0 ** (size - digits + 1), 0) for size in (below, above))
+
+
+def _by_half_floats(p: np.ndarray) -> tuple:
+    """The same for numbers with 16 bits, which have a little more than three digits. Half of it is
+    how they are stored, and half is that the model divided such numbers."""
+    same = (p == p.astype("float16")).all(axis=1, keepdims=True)
+    half = np.where(same, p * 2.0**-10, 0.0)
+    return half, half
 
 
 def of_another_class(p: np.ndarray, own: np.ndarray) -> bool:

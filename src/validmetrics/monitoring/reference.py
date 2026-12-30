@@ -211,13 +211,14 @@ def _importance(context: Context) -> dict:
 
 def _with_answers(context: Context) -> Dataset:
     """The dataset with more columns: the prediction, and the probabilities."""
-    ds, said = context.current, context.predictions.raw()[0]
-    proba = context.predictions.as_given()  # so that a report can still tell which were rounded
+    ds, (said, proba) = context.current, context.predictions.raw()
     out, columns = ds.with_df(ds.df), {PREDICTION: said}
     out.prediction = PREDICTION
-    if proba is not None and len(context.classes) == 2:
+    told = context.predictions.rebuilt().any()  # a report can still tell how they came
+    if proba is not None and len(context.classes) == 2 and not told:
         columns[PROBA], out.proba = proba[:, 1], PROBA
     elif proba is not None:
+        proba = context.predictions.as_given()
         out.proba = {c: f"{PROBA}_{c}" for c in context.classes}
         columns.update({f"{PROBA}_{c}": proba[:, i] for i, c in enumerate(context.classes)})
     taken = [c for c in columns if c in ds.df.columns]

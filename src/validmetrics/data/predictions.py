@@ -30,6 +30,7 @@ class Predictions:
         self.threshold = threshold
         self._raw: dict = {}
         self._given: dict = {}
+        self._rebuilt: dict = {}
         self._truth: dict = {}
         self._scored: dict = {}
         self._chances: dict = {}
@@ -75,10 +76,8 @@ class Predictions:
 
     def rebuilt(self, which: str = "current") -> np.ndarray:
         """True for each row whose probabilities don't add up to 1 as you gave them."""
-        given = self.as_given(which)
-        if given is None:
-            return np.zeros(len(self._raw[which][0]), dtype=bool)
-        return mixups.rebuilt(given)
+        self._every_row(which)
+        return self._rebuilt[which]
 
     def with_proba(self, which: str = "current") -> np.ndarray:
         """True for each row that has probabilities."""
@@ -129,7 +128,8 @@ class Predictions:
         for the rows that have one)."""
         if self.threshold is None:
             return self.in_one_form(self._said_by_model(table))
-        proba = self._from_model(table)
+        given = self._from_model(table)
+        proba = None if given is None else mixups.corrected(given)[0]
         return self.in_one_form(self._decided(proba), proba)
 
     def in_one_form(self, said: Any, made_from: Optional[np.ndarray] = None) -> tuple:
@@ -164,10 +164,9 @@ class Predictions:
             given, proba, made_from = None, None, None
             if self._target.task == "classification":
                 given = self._from_model(table) if ds.proba is None else self._from_columns(ds)
-            if given is not None:  # a row that lacks one of them has none
-                whole = np.isfinite(given).all(axis=1, keepdims=True)
-                given = np.where(whole, given, np.nan)
-                proba = mixups.add_up(given)
+            rebuilt = np.zeros(len(ds), dtype=bool)
+            if given is not None:
+                proba, rebuilt = mixups.corrected(given)
             if self.threshold is not None:
                 said, made_from = self._decided(proba), proba
             elif ds.prediction is not None:
@@ -180,6 +179,7 @@ class Predictions:
                 said = classes[proba.argmax(axis=1)]
             pred, there = self.in_one_form(said, made_from)
             self._raw[which], self._given[which] = (pred, proba, there), given
+            self._rebuilt[which] = rebuilt
         return self._raw[which]
 
     def _labels(self, which: str) -> tuple:

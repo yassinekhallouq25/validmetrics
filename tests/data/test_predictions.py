@@ -8,7 +8,7 @@ import pytest
 
 import validmetrics as vm
 from samples import ds, frame, frame01, with_scores
-from validmetrics.data.mixups import add_up, as_probabilities
+from validmetrics.data.mixups import as_probabilities, corrected
 
 
 def test_stored_predictions_match_the_model(model):
@@ -324,7 +324,7 @@ def test_a_row_of_zeros_needs_enough_classes_for_its_neighbours():
     """60 classes can all be below 0.05, and not all below 0.005."""
     one, two = np.zeros((2, 60)), np.zeros((2, 60))
     one[0, :2], two[0, :3] = 0.5, [0.25, 0.25, 0.5]
-    assert add_up(as_probabilities(one, "p"))[1] == pytest.approx(1 / 60)
+    assert corrected(as_probabilities(one, "p"))[0][1] == pytest.approx(1 / 60)
     with pytest.raises(ValueError, match="don't add up to 1"):
         as_probabilities(two, "p")
 
@@ -336,7 +336,7 @@ def test_no_probability_leaves_its_rounding(classes, places):
     rng, half = np.random.default_rng(classes), 0.5 / 10**places
     exact = np.vstack([rng.dirichlet(np.full(classes, a), 1500) for a in (0.1, 0.5, 5)])
     given = exact.round(places)
-    p = add_up(as_probabilities(given, "p"))
+    p = corrected(as_probabilities(given, "p"))[0]
     assert p.sum(axis=1) == pytest.approx(1)
     assert np.abs(p - given).max() <= half + 1e-9 and p.min() >= 0 and p.max() <= 1
     order = np.argsort(given, axis=1, kind="stable")
@@ -365,8 +365,9 @@ def test_many_classes_can_be_rounded(classes, places):
 
 
 def test_rows_with_a_gap_have_no_sum():
-    p = np.array([[np.nan, 0.4], [0.3, np.nan]])
-    assert np.array_equal(add_up(as_probabilities(p, "p")), p, equal_nan=True)
+    p = np.array([[np.nan, 0.4, 0.2], [0.3, 0.3, 0.4]])
+    fixed, off = corrected(as_probabilities(p, "p"))
+    assert np.isnan(fixed[0]).all() and (fixed[1] == p[1]).all() and not off.any()
 
 
 def test_what_rounding_took_is_shared_by_all():
@@ -374,10 +375,66 @@ def test_what_rounding_took_is_shared_by_all():
     dividing by the sum would make a 1 of the lone 0.2."""
     p = np.zeros((3, 21))
     p[0, :2], p[1, 0], p[2, :20] = 0.5, 0.2, 0.1
-    one, two, three = add_up(p)
+    (one, two, three), off = corrected(p)
+    assert off.tolist() == [False, True, True]
     assert (one == p[0]).all() and three == pytest.approx([0.05] * 20 + [0])
     assert two == pytest.approx([0.2 + 0.8 / 21, *[0.8 / 21] * 20])
-    assert add_up(np.array([[0.3, 0.3, 0.3, 0]]))[0] == pytest.approx([0.325] * 3 + [0.025])
+    assert corrected(np.array([[0.3, 0.3, 0.3, 0]]))[0][0] == pytest.approx([0.325] * 3 + [0.025])
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        [0.3333, 0.3333, 0.3324],  # at most 0.99915
+        [0.33333333, 0.33333333, 0.33253334],  # written with 8 decimals
+        [0.3335, 0.3335, 0.3338],  # at least 1.00065
+        [0.333333, 0.333333, 0.333325],
+        [0.33, 0.33, 0.323],
+        [0.5, 0.25, 0.234],
+    ],
+)
+def test_no_tolerance_beyond_the_decimals(row):
+    """0.001 was allowed for all rows, whatever they were rounded to."""
+    with pytest.raises(ValueError, match="don't add up to 1"):
+        as_probabilities(np.array([row]), "p")
+
+
+@pytest.mark.parametrize("classes", [2, 3, 10, 100])
+@pytest.mark.parametrize("kind", ["32 bits", "16 bits", "%.3g", "%.4g", "%.7g", "%.5f as 32 bits"])
+def test_how_numbers_are_stored_is_no_reason_to_refuse_them(classes, kind):
+    rng = np.random.default_rng(classes)
+    logits = rng.normal(size=(1000, classes)).astype("float32") * 3
+    p = np.exp(logits - logits.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    if kind == "16 bits":
+        p = p.astype("float16")
+    elif kind == "%.5f as 32 bits":
+        p = p.astype(float).round(5).astype("float32")
+    elif kind != "32 bits":
+        p = np.array([[float(kind % v) for v in row] for row in p])
+    given = as_probabilities(p, "p")
+    fixed, off = corrected(given)
+    assert fixed.sum(axis=1) == pytest.approx(1, abs=6e-6)
+    # Of two classes, that of the first is worked out from the other one.
+    step = {"16 bits": 1e-3, "%.3g": 5e-3, "%.4g": 5e-4}.get(kind, 1e-5)
+    assert np.abs(fixed - given)[:, 1:].max() <= step
+    if kind in ("32 bits", "%.7g"):  # nothing to tell about noise
+        assert not off.any()
+
+
+@pytest.mark.parametrize("places", [1, 2, 3, 4, 5, 6, 8])
+@pytest.mark.parametrize("classes", [3, 6, 40])
+def test_what_is_corrected_is_what_is_told(classes, places):
+    exact = np.random.default_rng(places).dirichlet(np.full(classes, 0.5), 2000)
+    given = as_probabilities(exact.round(places), "p")
+    fixed, off = corrected(given)
+    assert np.array_equal((fixed != given).any(axis=1), off)
+    assert np.abs(fixed - given).max() <= 0.5 / 10**places + 1e-9
+    df = pd.DataFrame(given, columns=[f"p{i}" for i in range(classes)])
+    names = {str(i): f"p{i}" for i in range(classes)}
+    data = vm.Dataset(df.assign(y=np.resize([*names], 2000)), "y", proba=names, features=[])
+    for check in (vm.ClassificationQuality(), vm.Calibration()):
+        assert check.run(data).metrics["rebuilt_probas"] == off.sum()
 
 
 def test_a_report_tells_which_scores_rest_on_corrected_probabilities():
