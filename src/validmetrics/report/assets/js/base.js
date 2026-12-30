@@ -54,8 +54,11 @@ function fmt(v, kind) {
           : clamp(p, -most, most).toFixed(1)) + "%"
     );
   }
-  if (kind === "int" || Number.isInteger(v)) return Math.round(v).toLocaleString("en-US");
-  if (Math.abs(v) >= 999.5) return Math.round(v).toLocaleString("en-US");
+  if (kind === "int") return count(Math.round(v));
+  if (Number.isInteger(v) || Math.abs(v) >= 999.5) {
+    const n = Math.round(v); // 2024 can be a year
+    return Math.abs(n) < 1e4 ? String(n) : count(n);
+  }
   return String(+v.toPrecision(3));
 }
 
@@ -195,7 +198,8 @@ function marking(marks, kind) {
   const [by, end] = kind === "pct" ? [100, "%"] : [1, ""],
     step = (by * (Math.max(...marks) - Math.min(...marks))) / (marks.length - 1),
     places = clamp(Math.ceil(-Math.log10(step) - 1e-6), 0, 15),
-    digits = { minimumFractionDigits: places, maximumFractionDigits: places };
+    useGrouping = Math.max(...marks.map(Math.abs)) >= 1e4,
+    digits = { minimumFractionDigits: places, maximumFractionDigits: places, useGrouping };
   return (v) => (by * v).toLocaleString("en-US", digits) + end;
 }
 // Where to put the middle of a text so that it doesn't reach over the edge.

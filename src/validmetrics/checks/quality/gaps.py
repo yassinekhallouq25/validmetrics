@@ -429,5 +429,8 @@ def _counted(gaps: pd.Series) -> dict:
     if pt.is_numeric_dtype(gaps):
         endless = {np.inf: "infinity", -np.inf: "-infinity"}
         counts = gaps.astype(float).value_counts()
-        return {endless.get(v, fmt_value(v)): int(n) for v, n in counts.items()}
+        return {
+            endless.get(v) or (str(int(v)) if v.is_integer() else fmt_value(v)): int(n)
+            for v, n in counts.items()
+        }
     return {repr(k): int(n) for k, n in strings(gaps).value_counts().items()}

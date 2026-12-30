@@ -12,7 +12,7 @@ from validmetrics.wording import fmt_ends, fmt_value
     [
         ([1.5, 20, 34590.7], math.inf, ["1.5", "20", "34,591"]),
         ([48.80003, 48.8121, 48.8249], math.inf, ["48.80", "48.81", "48.82"]),
-        ([999.5, 1000.25, 1000.75], 1, ["999.500", "1,000.25", "1,000.75"]),
+        ([999.5, 1000.25, 1000.75], 1, ["999.500", "1000.25", "1000.75"]),
         ([-0.00012341, -0.00012349], math.inf, ["-0.0001234", "-0.0001235"]),
         ([48.875], 100, ["48.9"]),
         ([48.875], 0.1, ["48.875"]),  # 48.9 would be the end of the city
@@ -29,11 +29,16 @@ def test_a_huge_number_stays_short():
 
 
 def test_a_number_just_below_a_thousand():
-    assert [fmt_value(v) for v in (999.4, 999.6, -999.6, 1000.4)] == [
-        "999",
-        "1,000",
-        "-1,000",
-        "1,000",
+    assert [fmt_value(v) for v in (999.4, 999.6, -999.6)] == ["999", "1000", "-1000"]
+
+
+def test_a_year_has_no_comma():
+    """A count has one, and so does every long number."""
+    said = [fmt_value(v) for v in (2024, 1977.5, 9999.4, 9999.5, 10_000, -12_345.6)]
+    assert said == ["2024", "1978", "9999", "10,000", "10,000", "-12,346"]
+    assert fmt_value(2024, "int") == "2,024" and fmt_ends([1977.25, 1977.5], 1) == [
+        "1977.25",
+        "1977.50",
     ]
 
 

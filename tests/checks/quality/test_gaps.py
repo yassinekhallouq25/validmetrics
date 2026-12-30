@@ -50,7 +50,7 @@ def test_infinite_values_and_your_own_words_for_a_gap():
     df.loc[:4, "city"], df.loc[10:11, "ratio"] = " TBD", 7777
     res = vm.HiddenMissing(also=["tbd", 7777]).run(vm.Dataset(df))
     assert [row[0] for row in res.blocks[1]["rows"]] == ["ratio", "city"]
-    assert res.blocks[1]["rows"][0][2] == "infinity (3), 7,777 (2), -infinity (1)"
+    assert res.blocks[1]["rows"][0][2] == "infinity (3), 7777 (2), -infinity (1)"
 
 
 @pytest.mark.parametrize("form", FORMS)

@@ -43,7 +43,10 @@ class Names:
 
 
 def fmt_value(v: Any, fmt: str = "num") -> str:
-    """A number as people read it. Formats: num, int, pct, score (always three decimals)."""
+    """A number as people read it. Formats: num, int, pct, score (always three decimals).
+
+    A num can be a year, so it has no comma below 10,000. An int counts something.
+    """
     if v is None or isinstance(v, float) and not math.isfinite(v):
         return "n/a"
     if isinstance(v, str):
@@ -57,9 +60,16 @@ def fmt_value(v: Any, fmt: str = "num") -> str:
         if 99.95 <= abs(p) < 100:  # one row of 10,000 is missing, so this is not all of them
             return f"{math.copysign(99.9, p)}%"
         return f"{p:.2g}%" if abs(p) < 1 else f"{p:.1f}%"
-    if fmt == "int" or float(v).is_integer() and abs(v) < 1e15:
+    if fmt == "int":
         return f"{int(v):,}"
-    return f"{v:,.0f}" if 999.5 <= abs(v) < 1e15 else f"{v:.3g}"
+    if (float(v).is_integer() or abs(v) >= 999.5) and abs(v) < 1e15:
+        return _with_commas(v, 0)
+    return f"{v:.3g}"
+
+
+def _with_commas(v: float, places: int) -> str:
+    """1977.5 and 12,345.6."""
+    return f"{v:.{places}f}" if abs(v) < 9999.5 else f"{v:,.{places}f}"
 
 
 def in_points(difference: float) -> str:
@@ -88,7 +98,7 @@ def fmt_ends(ends: Sequence[float], spread: float = math.inf) -> list:
 def _in_digits(v: float, digits: int) -> str:
     if abs(v) < 1:
         return f"{v:.{digits}g}"
-    return f"{v:,.{max(0, digits - len(str(int(abs(v)))))}f}"
+    return _with_commas(v, max(0, digits - len(str(int(abs(v))))))
 
 
 def plural(n: int, word: str, many: str = "") -> str:
